@@ -1,0 +1,152 @@
+import SwiftUI
+import XCTest
+@testable import MiMundo
+
+/// What VoiceOver gets from the map: which countries are listed (the Rust
+/// core's `listed_countries` decides), and what each is called.
+@MainActor
+final class MapAccessibilityTests: XCTestCase {
+    private var atlas: Atlas!
+    private var layout: MapLayout!
+    private let size = CGSize(width: 1000, height: 700)
+
+    override func setUp() async throws {
+        atlas = try await TestSupport.atlas()
+        layout = MapLayout(atlas: atlas, size: size, insets: MapInsets(top: 80))
+    }
+
+    private func country(_ name: String) throws -> AtlasCountry {
+        try XCTUnwrap(atlas.countries.first { $0.name == name }, name)
+    }
+
+    /// Looking at one country, close enough for its neighbours to be big.
+    private func camera(on name: String) throws -> MapCamera {
+        layout.camera(fitting: try country(name).mainBounds)
+    }
+
+    private func inside(_ frame: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        let area = CGRect(x: 0, y: 80, width: size.width, height: size.height - 80)
+        XCTAssertTrue(area.insetBy(dx: -0.01, dy: -0.01).contains(frame), "\(frame)", file: file, line: line)
+    }
+
+    func testExploringListsNamedCountriesWithFramesInsideTheView() throws {
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: MapAccessibilityRules())
+        XCTAssertTrue(elements.contains { $0.label == "France" })
+        XCTAssertTrue(elements.contains { $0.label == "Germany" })
+        XCTAssertFalse(elements.contains { $0.label == "Japan" }, "off screen")
+        XCTAssertEqual(Set(elements.map(\.id)).count, elements.count, "each country once")
+        for e in elements {
+            inside(e.frame)
+            XCTAssertGreaterThanOrEqual(e.frame.width, 43.99)
+            XCTAssertGreaterThanOrEqual(e.frame.height, 43.99)
+            XCTAssertEqual(e.value, "")
+        }
+    }
+
+    func testTheFrameIsWhereTheCountryIsDrawn() throws {
+        let camera = try camera(on: "France")
+        let france = try country("France")
+        let element = try XCTUnwrap(MapAccessibility.elements(atlas: atlas, layout: layout, camera: camera,
+                                                              rules: MapAccessibilityRules())
+            .first { $0.id == france.id })
+        let drawn = france.mainBounds.applying(layout.mapToScreen(camera))
+        XCTAssertTrue(element.frame.insetBy(dx: -0.01, dy: -0.01).contains(drawn.intersection(
+            CGRect(x: 0, y: 80, width: size.width, height: size.height - 80))))
+    }
+
+    func testZoomedOutOnlyCountriesBigEnoughToSeeAreListed() {
+        let whole = MapAccessibility.elements(atlas: atlas, layout: layout, camera: MapCamera(),
+                                              rules: MapAccessibilityRules())
+        XCTAssertFalse(whole.isEmpty)
+        XCTAssertLessThan(whole.count, atlas.countries.count, "specks are left out")
+        XCTAssertTrue(whole.contains { $0.label == "Brazil" })
+        for e in whole { inside(e.frame) }
+    }
+
+    func testZoomingInListsFewerCountriesAndTheOnesLeftAreHere() throws {
+        let near = try camera(on: "Luxembourg")
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: near,
+                                                 rules: MapAccessibilityRules())
+        XCTAssertTrue(elements.contains { $0.label == "Luxembourg" })
+        XCTAssertFalse(elements.contains { $0.label == "Brazil" })
+        XCTAssertLessThan(elements.count, 25)
+    }
+
+    func testTheSelectedCountryIsSelected() throws {
+        let france = try country("France")
+        var rules = MapAccessibilityRules()
+        rules.selected = france.id
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: rules)
+        XCTAssertEqual(elements.filter(\.isSelected).map(\.label), ["France"])
+    }
+
+    func testQuizOffersOnlyItsCountriesAndNeverReadsOutOnesStillToFind() throws {
+        let france = try country("France"), spain = try country("Spain"), germany = try country("Germany")
+        let rules = MapAccessibilityRules(
+            mode: .quiz,
+            marks: [france.id: .todo, spain.id: .right, germany.id: .missed],
+            quizTargets: [france.id],
+            namedCountries: [spain.id, germany.id])
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: rules)
+        XCTAssertEqual(Set(elements.map(\.id)), [france.id, spain.id, germany.id], "no other country")
+        let todo = try XCTUnwrap(elements.first { $0.id == france.id })
+        XCTAssertEqual(todo.label, "Country 1 of 1", "the answer stays hidden")
+        XCTAssertEqual(todo.value, "To do")
+        XCTAssertFalse(elements.map(\.label).contains("France"))
+        XCTAssertEqual(elements.first { $0.id == spain.id }?.label, "Spain")
+        XCTAssertEqual(elements.first { $0.id == spain.id }?.value, "Answered, all right")
+        XCTAssertEqual(elements.first { $0.id == germany.id }?.value, "Answered, with a mistake")
+    }
+
+    func testSecretCountriesAreNumberedSoTheyCanBeToldApart() throws {
+        let ids = ["France", "Spain", "Germany"].map { try! country($0).id }
+        let rules = MapAccessibilityRules(mode: .quiz, marks: Dictionary(uniqueKeysWithValues: ids.map { ($0, .todo) }),
+                                          quizTargets: Set(ids), namedCountries: [])
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: rules)
+        XCTAssertEqual(elements.map(\.label).sorted(), ["Country 1 of 3", "Country 2 of 3", "Country 3 of 3"])
+    }
+
+    func testAQuizTargetTooSmallToSeeIsStillListed() throws {
+        let monaco = try country("Monaco")
+        let rules = MapAccessibilityRules(mode: .quiz, marks: [monaco.id: .todo], quizTargets: [monaco.id],
+                                          namedCountries: [])
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: layout.clamped(MapCamera(
+            center: CGPoint(x: monaco.mainBounds.midX, y: monaco.mainBounds.midY), zoom: 1.2)), rules: rules)
+        XCTAssertEqual(elements.map(\.id), [monaco.id])
+        inside(elements[0].frame)
+    }
+
+    func testPickingSaysWhichAreChosen() throws {
+        let france = try country("France")
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: MapAccessibilityRules(mode: .picking, chosen: [france.id]))
+        XCTAssertEqual(elements.first { $0.id == france.id }?.value, "Chosen")
+        XCTAssertEqual(elements.first { $0.label == "Germany" }?.value, "Not chosen")
+    }
+
+    func testTheMapSaysWhatItIsAndHowMuchIsLeft() {
+        XCTAssertEqual(MapAccessibility.label(rules: MapAccessibilityRules()), "World map")
+        let quiz = MapAccessibilityRules(mode: .quiz, quizTargets: [1, 2, 3])
+        XCTAssertEqual(MapAccessibility.label(rules: quiz), "World map, 3 countries to find")
+        XCTAssertEqual(MapAccessibility.label(rules: MapAccessibilityRules(mode: .quiz, quizTargets: [1])),
+                       "World map, 1 country to find")
+        XCTAssertEqual(MapAccessibility.value(camera: MapCamera(), listedCount: 40), "Whole world, 40 countries in view")
+        XCTAssertEqual(MapAccessibility.value(camera: MapCamera(center: .zero, zoom: 4.2), listedCount: 1),
+                       "Zoomed in 4 times, 1 country in view")
+    }
+
+    /// Zoom actions use the same camera functions as the buttons.
+    func testTheZoomActionsMoveTheCameraWithinTheCoresLimits() throws {
+        var camera = layout.clamped(MapCamera())
+        let center = CGPoint(x: size.width / 2, y: 80 + (size.height - 80) / 2)
+        camera = layout.zoomed(camera, by: 2, around: center)
+        XCTAssertEqual(camera.zoom, 2, accuracy: 1e-9)
+        camera = layout.zoomed(camera, by: 0.5, around: center)
+        camera = layout.zoomed(camera, by: 0.5, around: center)
+        XCTAssertEqual(camera.zoom, MapCamera.minZoom, "can't zoom out past the whole world")
+    }
+}

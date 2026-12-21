@@ -107,6 +107,28 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(earned, 20, "Name + capital are 10 points each")
     }
 
+    // Nightly only (not in the PR smoke list): VoiceOver reaches the quiz's
+    // countries on the map. (The seeded quiz already has France's name
+    // answered, so the map may say it; unit tests cover the secret ones.)
+    func testQuizMapCountriesAreElementsYouCanActivate() {
+        let app = launch(seeded: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["Play today's quiz"])
+
+        let map = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'World map, 1 country to find'")).firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: patient), "The map says how much is left")
+
+        let country = app.buttons["France"]
+        XCTAssertTrue(country.waitForExistence(timeout: patient), "The country to find is an element")
+        XCTAssertTrue((map.value as? String)?.contains("in view") == true,
+                      "Value was \(String(describing: map.value))")
+        XCTAssertGreaterThanOrEqual(country.frame.width, 44)
+
+        country.tap() // activating it asks its question, like tapping the map
+        XCTAssertTrue(app.buttons["Pick an answer"].waitForExistence(timeout: patient))
+    }
+
     // 3. The freehand pad: open, draw, "Check my flag" visible and tappable.
     func testFreehandPadCheckButtonIsVisibleAndTappable() {
         let app = launch(seeded: true)

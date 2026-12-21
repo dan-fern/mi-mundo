@@ -12,6 +12,13 @@ pub const MAX_FIT_ZOOM: f64 = 24.0;
 const WORLD_MARGIN: f64 = 0.94;
 /// A tap within this many points of a small quiz target picks it.
 pub const FINGERTIP: f64 = 22.0;
+/// A country must be this many points across on screen to be listed for
+/// VoiceOver (unless a quiz is looking for it).
+pub const MIN_LISTED_SIDE: f64 = 6.0;
+/// VoiceOver elements are at least this many points each way.
+pub const MIN_TOUCH_SIDE: f64 = 44.0;
+/// VoiceOver reads countries in rows this many points tall.
+const ROW_BAND: f64 = 60.0;
 /// Fitting a region leaves this share of its size as margin on each side…
 const FIT_PADDING: f64 = 0.12;
 /// …and at least this much, in map units, so a point still gets some.
@@ -237,6 +244,96 @@ pub fn nearby_small_target(targets: Vec<ScreenTarget>, x: f64, y: f64) -> Option
         .map(|(index, _)| index)
 }
 
+/// A country VoiceOver can reach: which one, and where to put its element.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ListedCountry {
+    pub index: u32,
+    /// Screen rectangle for the accessibility element, inside the area
+    /// below the top bar and at least [`MIN_TOUCH_SIDE`] points each way.
+    pub frame: MapRect,
+}
+
+/// Which countries on screen VoiceOver lists, where their elements go, and
+/// in what order (requirements §6, accessibility). `countries` are the
+/// candidates' main landmasses in screen points, as drawn now.
+///
+/// A country is listed when part of it is on screen below the top bar and
+/// at least [`MIN_LISTED_SIDE`] points across there, so a zoomed-out world
+/// lists the countries you can see, not 40 specks. Ids in `always` (a
+/// quiz's countries to find) are listed however small. Frames are the
+/// visible part, grown to a touch-sized square around tiny countries and
+/// kept inside the view. Order is reading order: rows [`ROW_BAND`] points
+/// tall from the top, then left to right.
+#[uniffi::export]
+pub fn listed_countries(
+    view: MapViewport,
+    countries: Vec<ScreenTarget>,
+    always: Vec<u32>,
+) -> Vec<ListedCountry> {
+    let area = MapRect {
+        min_x: 0.0,
+        min_y: view.top_inset,
+        max_x: view.width,
+        max_y: view.height.max(view.top_inset + 1.0),
+    };
+    let mut listed: Vec<ListedCountry> = countries
+        .iter()
+        .filter_map(|c| {
+            let b = c.bounds;
+            // f64::max ignores a NaN, so check the box itself.
+            if ![b.min_x, b.min_y, b.max_x, b.max_y]
+                .iter()
+                .all(|v| v.is_finite())
+            {
+                return None;
+            }
+            let seen = MapRect {
+                min_x: b.min_x.max(area.min_x),
+                min_y: b.min_y.max(area.min_y),
+                max_x: b.max_x.min(area.max_x),
+                max_y: b.max_y.min(area.max_y),
+            };
+            // `!(x >= 0)` also rejects NaN.
+            if !(seen.width() >= 0.0 && seen.height() >= 0.0) {
+                return None;
+            }
+            if seen.width().max(seen.height()) < MIN_LISTED_SIDE && !always.contains(&c.index) {
+                return None;
+            }
+            Some(ListedCountry {
+                index: c.index,
+                frame: touchable(seen, area),
+            })
+        })
+        .collect();
+    let key = |l: &ListedCountry| ((l.frame.mid_y() / ROW_BAND).floor(), l.frame.mid_x());
+    listed.sort_by(|a, b| {
+        let (ka, kb) = (key(a), key(b));
+        ka.0.total_cmp(&kb.0)
+            .then(ka.1.total_cmp(&kb.1))
+            .then(a.index.cmp(&b.index))
+    });
+    listed
+}
+
+/// `rect` grown to at least [`MIN_TOUCH_SIDE`] each way around its middle,
+/// then slid back inside `area` (or shrunk to it, if `area` is smaller).
+fn touchable(rect: MapRect, area: MapRect) -> MapRect {
+    let fit = |min: f64, max: f64, low: f64, high: f64| {
+        let side = (max - min).max(MIN_TOUCH_SIDE).min(high - low);
+        let start = ((min + max) / 2.0 - side / 2.0).min(high - side).max(low);
+        (start, start + side)
+    };
+    let (min_x, max_x) = fit(rect.min_x, rect.max_x, area.min_x, area.max_x);
+    let (min_y, max_y) = fit(rect.min_y, rect.max_y, area.min_y, area.max_y);
+    MapRect {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +551,157 @@ mod tests {
         }
     }
 
+    // MARK: Countries VoiceOver lists
+
+    fn box_at(index: u32, x: f64, y: f64, w: f64, h: f64) -> ScreenTarget {
+        ScreenTarget {
+            index,
+            bounds: MapRect {
+                min_x: x,
+                min_y: y,
+                max_x: x + w,
+                max_y: y + h,
+            },
+        }
+    }
+
+    fn ids(list: &[ListedCountry]) -> Vec<u32> {
+        list.iter().map(|l| l.index).collect()
+    }
+
+    #[test]
+    fn countries_off_screen_or_under_the_top_bar_are_not_listed() {
+        let view = ipad(); // 744 x 1133, bar to y = 60
+        let all = vec![
+            box_at(1, 100.0, 200.0, 80.0, 80.0),
+            box_at(2, 900.0, 200.0, 80.0, 80.0), // right of the view
+            box_at(3, 100.0, -100.0, 80.0, 80.0), // above the view
+            box_at(4, 100.0, 10.0, 80.0, 40.0),  // wholly under the bar
+            box_at(5, 100.0, 1200.0, 80.0, 80.0), // below the view
+        ];
+        assert_eq!(ids(&listed_countries(view, all, vec![])), vec![1]);
+    }
+
+    #[test]
+    fn a_country_half_under_the_bar_is_listed_by_its_visible_part() {
+        let view = ipad();
+        let l = listed_countries(view, vec![box_at(1, 100.0, 20.0, 100.0, 100.0)], vec![]);
+        assert_eq!(l.len(), 1);
+        assert_eq!((l[0].frame.min_y, l[0].frame.max_y), (60.0, 120.0));
+        assert_eq!((l[0].frame.min_x, l[0].frame.max_x), (100.0, 200.0));
+    }
+
+    #[test]
+    fn specks_are_left_out_unless_something_is_looking_for_them() {
+        let view = ipad();
+        let all = vec![
+            box_at(1, 300.0, 300.0, 5.9, 2.0),
+            box_at(2, 400.0, 300.0, 6.0, 1.0),
+            box_at(3, 500.0, 300.0, 1.0, 6.0),
+        ];
+        assert_eq!(
+            ids(&listed_countries(view, all.clone(), vec![])),
+            vec![2, 3]
+        );
+        assert_eq!(ids(&listed_countries(view, all, vec![1])), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn a_speck_only_just_peeking_in_is_judged_by_what_shows() {
+        // 100 wide but only 3 points of it below the top bar edge-on.
+        let view = ipad();
+        let edge = box_at(1, 100.0, 57.0, 100.0, 6.0);
+        assert!(
+            listed_countries(view, vec![edge], vec![]).len() == 1,
+            "100 across"
+        );
+        let corner = box_at(2, -97.0, 57.0, 100.0, 100.0);
+        // visible part is 3 x 97: still 97 across in one direction.
+        assert_eq!(ids(&listed_countries(view, vec![corner], vec![])), vec![2]);
+        let sliver = box_at(3, -97.0, 57.0, 100.0, 3.0);
+        assert!(
+            listed_countries(view, vec![sliver], vec![]).is_empty(),
+            "3 x 3 visible"
+        );
+    }
+
+    #[test]
+    fn tiny_countries_get_a_touch_sized_frame_around_them() {
+        let view = ipad();
+        let l = listed_countries(view, vec![box_at(1, 300.0, 400.0, 8.0, 8.0)], vec![]);
+        let f = l[0].frame;
+        assert!(
+            close(f.max_x - f.min_x, MIN_TOUCH_SIDE) && close(f.max_y - f.min_y, MIN_TOUCH_SIDE)
+        );
+        assert!(
+            close(f.mid_x(), 304.0) && close(f.mid_y(), 404.0),
+            "centred on it"
+        );
+    }
+
+    #[test]
+    fn a_touch_frame_slides_back_inside_the_view() {
+        let view = ipad();
+        let l = listed_countries(
+            view,
+            vec![
+                box_at(1, 0.0, 70.0, 8.0, 8.0),
+                box_at(2, 736.0, 1125.0, 8.0, 8.0),
+            ],
+            vec![],
+        );
+        for item in &l {
+            let f = item.frame;
+            assert!(f.min_x >= 0.0 && f.max_x <= 744.0 && f.min_y >= 60.0 && f.max_y <= 1133.0);
+            assert!(close(f.max_x - f.min_x, MIN_TOUCH_SIDE));
+        }
+    }
+
+    #[test]
+    fn a_view_smaller_than_a_touch_target_still_gets_frames_inside_it() {
+        let tiny = MapViewport {
+            width: 30.0,
+            height: 100.0,
+            top_inset: 80.0,
+            world: WORLD,
+        };
+        let l = listed_countries(tiny, vec![box_at(1, 5.0, 85.0, 10.0, 10.0)], vec![]);
+        let f = l[0].frame;
+        assert!(f.min_x >= 0.0 && f.max_x <= 30.0 && f.min_y >= 80.0 && f.max_y <= 100.0);
+    }
+
+    #[test]
+    fn countries_are_listed_row_by_row_then_left_to_right() {
+        let view = ipad();
+        let all = vec![
+            box_at(1, 400.0, 300.0, 80.0, 40.0), // row of y ~320 (band 5)
+            box_at(2, 50.0, 330.0, 80.0, 40.0),  // same row, further left
+            box_at(3, 600.0, 100.0, 80.0, 40.0), // higher row
+            box_at(4, 50.0, 700.0, 80.0, 40.0),  // lower row
+        ];
+        assert_eq!(ids(&listed_countries(view, all, vec![])), vec![3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn nonsense_boxes_are_skipped_not_fatal() {
+        let view = ipad();
+        let bad = ScreenTarget {
+            index: 9,
+            bounds: MapRect {
+                min_x: f64::NAN,
+                min_y: f64::NAN,
+                max_x: f64::NAN,
+                max_y: f64::NAN,
+            },
+        };
+        let inverted = box_at(8, 200.0, 200.0, -50.0, -50.0);
+        let ok = box_at(1, 100.0, 200.0, 80.0, 80.0);
+        assert_eq!(
+            ids(&listed_countries(view, vec![bad, inverted, ok], vec![9, 8])),
+            vec![1]
+        );
+    }
+
     #[test]
     fn fitting_the_whole_world_zooms_out_no_further_than_one() {
         let c = camera_fitting(ipad(), WORLD);
@@ -551,6 +799,25 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn listed_frames_always_sit_inside_the_visible_area(
+            view in arb_view(),
+            boxes in proptest::collection::vec(
+                (-500.0..2500.0f64, -500.0..2500.0f64, 0.0..800.0f64, 0.0..800.0f64), 0..40),
+        ) {
+            let all: Vec<ScreenTarget> = boxes.iter().enumerate()
+                .map(|(i, &(x, y, w, h))| box_at(i as u32, x, y, w, h)).collect();
+            let always: Vec<u32> = (0..40).step_by(3).collect();
+            let listed = listed_countries(view, all.clone(), always);
+            prop_assert!(listed.len() <= all.len());
+            for l in &listed {
+                let f = l.frame;
+                prop_assert!(f.min_x >= -1e-9 && f.max_x <= view.width + 1e-9);
+                prop_assert!(f.min_y >= view.top_inset - 1e-9 && f.max_y <= view.height.max(view.top_inset + 1.0) + 1e-9);
+                prop_assert!(f.max_x >= f.min_x && f.max_y >= f.min_y);
+            }
+        }
+
         #[test]
         fn a_clamped_camera_always_shows_only_world_or_centres_it(view in arb_view(), c in arb_cam()) {
             let c = camera_clamped(view, c);
