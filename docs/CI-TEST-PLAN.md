@@ -77,6 +77,10 @@ Done: target `MiMundoUITests`, driven by the DEBUG-only launch arguments
 France quiz), see `Sources/UITestLaunch.swift`. About 1.5 min locally, so CI
 runs them on pushes to `main` and nightly, not on PRs.
 
+Since then: two more flows (the colour hint, and the rewards shop, which
+adds `-uiTestRewards`: two rewards and 20 points for Kit). PRs run the two
+drawing-pad flows and the shop; main and nightly run all five.
+
 ## Phase D: CI plumbing
 
 - Add `xcodebuild test` to the workflow (the build is already there, so it reuses the build products).

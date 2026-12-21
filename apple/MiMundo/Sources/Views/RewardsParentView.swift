@@ -10,8 +10,10 @@ struct RewardsParentView: View {
     @Query(sort: \Profile.createdAt) private var profiles: [Profile]
     @State private var adding = false
     @State private var editing: Reward?
+    @State private var removing: Reward?
 
     private var rewards: [Reward] { allRewards.filter { $0.removedAt == nil } }
+    private var removedRewards: [Reward] { allRewards.filter { $0.removedAt != nil } }
     private var waiting: [Redemption] { redemptions.filter(\.isWaiting) }
     private var history: [Redemption] { redemptions.filter { !$0.isWaiting } }
 
@@ -26,24 +28,24 @@ struct RewardsParentView: View {
                     Text("Nothing to hand out right now.").foregroundStyle(.secondary)
                 }
                 ForEach(waiting) { redemption in
+                    let who = kidName(redemption.profileID)
                     HStack {
-                        RedemptionRow(redemption: redemption, kidName: kidName(redemption.profileID))
+                        RedemptionRow(redemption: redemption, kidName: who)
                         Spacer()
+                        // Both visible: undo shouldn't hide behind a swipe.
+                        Button("Undo") { Rewards.cancel(redemption, in: context) }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Undo \(who)'s \(redemption.rewardName), give the points back")
                         Button("Given") { Rewards.markGiven(redemption, in: context) }
                             .buttonStyle(.borderedProminent)
-                    }
-                    .swipeActions {
-                        Button("Undo, give points back", systemImage: "arrow.uturn.backward") {
-                            Rewards.cancel(redemption, in: context)
-                        }
-                        .tint(.orange)
+                            .accessibilityLabel("\(who)'s \(redemption.rewardName) given")
                     }
                 }
             } header: {
                 Text("To hand out")
             } footer: {
                 if !waiting.isEmpty {
-                    Text("Swipe one to undo it and give the points back.")
+                    Text("Undo gives the points back. Tapped Given by mistake? Swipe it in History to put it back here.")
                 }
             }
 
@@ -66,16 +68,38 @@ struct RewardsParentView: View {
                     }
                     .buttonStyle(.plain)
                     .swipeActions {
-                        Button("Remove", systemImage: "trash", role: .destructive) {
-                            reward.removedAt = .now
-                            context.saveOrRollback("remove reward")
-                        }
+                        Button("Remove", systemImage: "trash") { removing = reward }
+                            .tint(.red)
+                    }
+                    .contextMenu {
+                        Button("Edit", systemImage: "pencil") { editing = reward }
+                        Button("Remove", systemImage: "trash", role: .destructive) { removing = reward }
                     }
                 }
                 Button {
                     adding = true
                 } label: {
                     Label("Add a reward", systemImage: "plus.circle.fill")
+                }
+            }
+
+            if !removedRewards.isEmpty {
+                Section {
+                    ForEach(removedRewards) { reward in
+                        HStack(spacing: 12) {
+                            Text(reward.emoji).font(.title)
+                            Text(reward.name).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Put back") {
+                                reward.removedAt = nil
+                                context.saveOrRollback("restore reward")
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("Put \(reward.name) back in the shop")
+                        }
+                    }
+                } header: {
+                    Text("Taken out of the shop")
                 }
             }
 
@@ -92,11 +116,30 @@ struct RewardsParentView: View {
                                 Text("Undone, points back").font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
+                        .swipeActions {
+                            if redemption.givenAt != nil {
+                                Button("Not given yet", systemImage: "arrow.uturn.backward") {
+                                    Rewards.markNotGiven(redemption, in: context)
+                                }
+                                .tint(.orange)
+                            }
+                        }
                     }
                 }
             }
         }
         .navigationTitle("Rewards")
+        .confirmationDialog("Take \(removing?.name ?? "") out of the shop?",
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button("Take it out", role: .destructive) {
+                removing?.removedAt = .now
+                context.saveOrRollback("remove reward")
+                removing = nil
+            }
+        } message: {
+            Text("The kids won't see it any more. Anything already bought stays. You can put it back later.")
+        }
         .sheet(isPresented: $adding) {
             RewardEditor(title: "Add a reward", saveTitle: "Add") { name, emoji, cost in
                 context.insert(Reward(name: name, emoji: emoji, cost: cost))
@@ -142,7 +185,10 @@ private struct RewardEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var emoji: String
-    @State private var cost: Int
+    /// Typed as text: a number field bound straight to an Int only takes
+    /// the value on Return, and the number pad has none, so Save could use
+    /// a stale cost.
+    @State private var costText: String
 
     init(title: String, saveTitle: String, name: String = "", emoji: String = Reward.emojiChoices[0],
          cost: Int = 100, onSave: @escaping (String, String, Int) -> Void) {
@@ -151,10 +197,12 @@ private struct RewardEditor: View {
         self.onSave = onSave
         _name = State(initialValue: name)
         _emoji = State(initialValue: emoji)
-        _cost = State(initialValue: cost)
+        _costText = State(initialValue: String(cost))
     }
 
-    private var valid: (name: String, cost: Int)? { Rewards.validated(name: name, cost: cost) }
+    private var valid: (name: String, cost: Int)? {
+        Rewards.validated(name: name, costText: costText)
+    }
 
     var body: some View {
         NavigationStack {
@@ -163,7 +211,7 @@ private struct RewardEditor: View {
                     TextField("e.g. Ice cream", text: $name)
                         .accessibilityIdentifier("rewardName")
                     LabeledContent("Points") {
-                        TextField("Points", value: $cost, format: .number)
+                        TextField("Points", text: $costText)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .accessibilityIdentifier("rewardCost")
@@ -188,7 +236,7 @@ private struct RewardEditor: View {
                 }
                 Section {
                 } footer: {
-                    Text("For a sense of scale: a right first-try answer is worth 10 points by default, a drawn flag 15.")
+                    Text("From \(Reward.costRange.lowerBound) to \(Reward.costRange.upperBound.formatted()) points. For a sense of scale: a right first-try answer is worth 10 points by default, a drawn flag 15.")
                 }
             }
             .navigationTitle(title)

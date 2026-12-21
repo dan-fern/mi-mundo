@@ -11,12 +11,14 @@ struct ChildHomeView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingSwitch = false
+    @State private var shopping = false
 
     var body: some View {
         ExploreMapView(profileID: child.id) { topBar }
             // A kid opening the app on a new day moves the queue on, even if
             // no parent looks at it.
             .onAppear { QuizQueue.refresh(in: context) }
+            .sheet(isPresented: $shopping) { RewardShopView(kid: child) }
     }
 
     /// Everything fits in landscape; on a narrow screen (portrait, big text)
@@ -50,7 +52,7 @@ struct ChildHomeView: View {
                 }
             }
             TodayQuizButton(profile: child, compact: compact)
-            PointsButton(kid: child, compact: compact)
+            PointsButton(kid: child, compact: compact) { shopping = true }
             Button {
                 confirmingSwitch = true
             } label: {

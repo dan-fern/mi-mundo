@@ -171,22 +171,7 @@ struct ParentHomeView: View {
 
     /// All-or-nothing: if anything fails, nothing is deleted.
     private func deleteForever(_ kid: Profile) {
-        let kidID = kid.id
-        do {
-            try context.delete(model: Visit.self, where: #Predicate { $0.childID == kidID })
-            try context.delete(model: Session.self, where: #Predicate { $0.profileID == kidID })
-            try context.delete(model: QuizAnswer.self, where: #Predicate { $0.profileID == kidID })
-            try context.delete(model: QuizAttempt.self, where: #Predicate { $0.profileID == kidID })
-            try context.delete(model: Redemption.self, where: #Predicate { $0.profileID == kidID })
-            context.delete(kid)
-            try context.save()
-            // If they were the one who tried today's quiz, the queue
-            // mustn't move on tomorrow because of them.
-            QuizQueue.recountKidAttempts(in: context)
-        } catch {
-            dataLog.error("Delete kid failed: \(error, privacy: .public)")
-            context.rollback()
-        }
+        Profiles.deleteForever(kid, in: context)
         kidToDelete = nil
     }
 }
@@ -201,7 +186,8 @@ private struct KidRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kid.name).font(.headline)
                     WithBalance(profileID: kid.id) { balance in
-                        Text("Played \(summary.daysPlayedLast7) of the last 7 days · streak \(summary.streak) · \(balance.available) points")
+                        // The real balance: it can be below zero (§5.3).
+                        Text("Played \(summary.daysPlayedLast7) of the last 7 days · streak \(summary.streak) · \(balance.net) points")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

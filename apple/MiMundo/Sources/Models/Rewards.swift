@@ -68,6 +68,8 @@ extension SchemaV7 {
 
 extension Reward {
     static let costRange = 1...10_000
+    /// Long enough for "Pick the movie on Friday", short enough to fit a card.
+    static let maxNameLength = 40
     static let emojiChoices = ["🍦", "🍪", "🍕", "🎬", "🎮", "📚", "🧸", "🎨", "⚽️", "🛝", "🌙", "🎁"]
 }
 
@@ -76,10 +78,14 @@ struct PointsBalance: Equatable {
     var earned: Int
     var spent: Int
 
-    /// What's left to spend. Never below zero: a parent overturning a flag
-    /// drawing after the points were spent can take earned below spent, and
-    /// a kid shouldn't see a debt.
-    var available: Int { max(earned - spent, 0) }
+    /// The real balance. It can go below zero (§5.3): a parent marking a
+    /// flag drawing wrong after its points were spent takes earned below
+    /// spent, and later points pay that back first. Parents see this.
+    var net: Int { earned - spent }
+
+    /// What's left to spend, as the kid sees it: never below zero, so a kid
+    /// never sees a debt.
+    var available: Int { max(net, 0) }
 
     func canAfford(_ cost: Int) -> Bool { cost > 0 && cost <= available }
 }
@@ -92,12 +98,14 @@ enum Rewards {
             spent: redemptions.reduce(0) { $0 + ($1.isCancelled ? 0 : $1.cost) })
     }
 
+    /// Throws if either fetch fails, rather than guessing: a failed fetch of
+    /// redemptions read as "nothing spent" would let a kid overspend.
     @MainActor
-    static func balance(for profileID: UUID, in context: ModelContext) -> PointsBalance {
-        let answers = (try? context.fetch(FetchDescriptor<QuizAnswer>(
-            predicate: #Predicate { $0.profileID == profileID }))) ?? []
-        let redemptions = (try? context.fetch(FetchDescriptor<Redemption>(
-            predicate: #Predicate { $0.profileID == profileID }))) ?? []
+    static func balance(for profileID: UUID, in context: ModelContext) throws -> PointsBalance {
+        let answers = try context.fetch(FetchDescriptor<QuizAnswer>(
+            predicate: #Predicate { $0.profileID == profileID }))
+        let redemptions = try context.fetch(FetchDescriptor<Redemption>(
+            predicate: #Predicate { $0.profileID == profileID }))
         return balance(answers: answers, redemptions: redemptions)
     }
 
@@ -117,7 +125,8 @@ enum Rewards {
                        now: Date = .now) -> Result<Redemption, RedeemError> {
         guard !kid.isParent else { return .failure(.notAKid) }
         guard reward.removedAt == nil else { return .failure(.notInTheShop) }
-        guard balance(for: kid.id, in: context).canAfford(reward.cost) else { return .failure(.notEnoughPoints) }
+        guard let balance = try? balance(for: kid.id, in: context) else { return .failure(.couldNotSave) }
+        guard balance.canAfford(reward.cost) else { return .failure(.notEnoughPoints) }
         let redemption = Redemption(profileID: kid.id, reward: reward, redeemedAt: now)
         context.insert(redemption)
         return context.saveOrRollback("redeem reward") ? .success(redemption) : .failure(.couldNotSave)
@@ -129,6 +138,16 @@ enum Rewards {
         guard redemption.isWaiting else { return false }
         redemption.givenAt = now
         return context.saveOrRollback("give reward")
+    }
+
+    /// Puts a redemption marked given by mistake back on the to-hand-out
+    /// list. The points stay spent.
+    @MainActor
+    @discardableResult
+    static func markNotGiven(_ redemption: Redemption, in context: ModelContext) -> Bool {
+        guard redemption.givenAt != nil, redemption.cancelledAt == nil else { return false }
+        redemption.givenAt = nil
+        return context.saveOrRollback("ungive reward")
     }
 
     /// Undoes a redemption that hasn't been handed over: the points go back.
@@ -144,8 +163,17 @@ enum Rewards {
     /// form can't be saved yet.
     static func validated(name: String, cost: Int) -> (name: String, cost: Int)? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, Reward.costRange.contains(cost) else { return nil }
+        guard !trimmed.isEmpty, trimmed.count <= Reward.maxNameLength, Reward.costRange.contains(cost) else { return nil }
         return (trimmed, cost)
+    }
+
+    /// The same, for the cost as typed: digits only (spaces around are
+    /// fine), so "", "12a" or "-5" can't be saved.
+    static func validated(name: String, costText: String) -> (name: String, cost: Int)? {
+        let digits = costText.trimmingCharacters(in: .whitespaces)
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber),
+              let cost = Int(digits) else { return nil }
+        return validated(name: name, cost: cost)
     }
 }
 

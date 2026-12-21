@@ -47,3 +47,31 @@ extension Profile {
     /// Avatar choices offered when creating a profile.
     static let emojiChoices = ["🦊", "🐼", "🦁", "🐸", "🐙", "🦄", "🐢", "🐧", "🦖", "🐬", "🦉", "🐝"]
 }
+
+enum Profiles {
+    /// Deletes a kid and everything recorded about them, all or nothing: if
+    /// anything fails, nothing is deleted. Returns whether it worked.
+    @MainActor
+    @discardableResult
+    static func deleteForever(_ kid: Profile, in context: ModelContext) -> Bool {
+        let kidID = kid.id
+        do {
+            try context.delete(model: Visit.self, where: #Predicate { $0.childID == kidID })
+            try context.delete(model: Session.self, where: #Predicate { $0.profileID == kidID })
+            try context.delete(model: QuizAnswer.self, where: #Predicate { $0.profileID == kidID })
+            try context.delete(model: QuizAttempt.self, where: #Predicate { $0.profileID == kidID })
+            try context.delete(model: FlagDrawing.self, where: #Predicate { $0.profileID == kidID })
+            try context.delete(model: Redemption.self, where: #Predicate { $0.profileID == kidID })
+            context.delete(kid)
+            try context.save()
+            // If they were the one who tried today's quiz, the queue
+            // mustn't move on tomorrow because of them.
+            QuizQueue.recountKidAttempts(in: context)
+            return true
+        } catch {
+            dataLog.error("Delete kid failed: \(error, privacy: .public)")
+            context.rollback()
+            return false
+        }
+    }
+}

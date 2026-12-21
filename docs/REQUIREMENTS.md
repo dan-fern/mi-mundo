@@ -221,19 +221,22 @@ Grading:
 ### 3.5 Rewards shop
 - Spend points on parent-defined rewards (often real-world, e.g. ice cream).
 - Redemptions are logged for the parent.
-- A parent sets each reward's name, picture (from a set of emoji) and cost
-  (1–10,000 points). Removing one takes it out of the shop; what was
-  already bought keeps its name and cost.
-- A kid's points to spend are everything their answers have earned, less
-  what they've bought. Parents have no balance (§3.8). If a parent marks a
-  drawn flag wrong after its points were spent, the balance shows 0, never
-  a debt.
+- A parent sets each reward's name (up to 40 letters), picture (from a set
+  of emoji) and cost (1–10,000 points). Taking one out of the shop asks
+  first and can be undone ("Put back"); what was already bought keeps its
+  name and cost.
+- A kid's balance is everything their answers have earned, less what
+  they've bought. Parents have no balance (§3.8). It can go below zero
+  (§5.3: a parent marks a drawn flag wrong after its points were spent);
+  later points pay that back first. The kid sees 0, never a debt; parents
+  see the real figure next to each kid.
 - The kid confirms before spending ("Spend 15 points on Sticker?"), then
   sees "Show a grown-up to get it." What hasn't been handed over yet is
   listed in the shop as waiting for a grown-up.
 - In parent mode, Rewards lists what's waiting (a badge shows how many),
-  with **Given** to mark it handed over, or swipe to undo it and give the
-  points back (only before it's given). A history shows the rest.
+  with **Given** to mark it handed over and **Undo** to cancel it and give
+  the points back. A reward marked given by mistake can be swiped back to
+  waiting from History (its points stay spent).
 
 ### 3.6 Personal board (not a competition)
 Shows the child's own:
@@ -331,6 +334,7 @@ stats here than in child mode:
   scoring inputs (base points, attempt, multiple choice) when it's made.
 - A reward balance may go negative (e.g. after an override is reversed);
   most rewards are redeemed outside the app, so this is an accepted edge case.
+  The kid sees 0, and later points pay it back first (§3.5).
 
 ### 5.4 Quiz queue
 So a parent can set up practice ahead of time (e.g. before work travel):

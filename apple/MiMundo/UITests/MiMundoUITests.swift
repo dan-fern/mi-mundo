@@ -168,7 +168,7 @@ final class MiMundoUITests: XCTestCase {
     }
 
     // 5. The rewards shop: spend points on what you can afford, not on
-    // what you can't.
+    // what you can't; then a parent sees it waiting and hands it over.
     func testKidSpendsPointsInTheRewardsShop() {
         let app = launch(seeded: true, rewards: true)
         tap(app.buttons["Kit"])
@@ -189,5 +189,18 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertFalse(again.isEnabled, "5 points left: not enough for another")
         tap(app.buttons["Done"])
         XCTAssertTrue(app.buttons["Rewards shop, 5 points"].waitForExistence(timeout: patient))
+
+        // Parent side: it's waiting, and Given clears it.
+        tap(app.buttons["Switch player"])
+        // The confirmation: a popover on iPad (an action sheet elsewhere).
+        let confirm = app.popovers.buttons["Switch player"]
+        tap(confirm.waitForExistence(timeout: 5) ? confirm : app.sheets.buttons["Switch player"])
+        tap(app.buttons["Pat, grown-up, needs PIN"])
+        enterPIN("1234", in: app)
+        tap(app.buttons["Rewards"])
+        tap(app.buttons["Kit's Sticker given"])
+        XCTAssertTrue(app.staticTexts["Nothing to hand out right now."].waitForExistence(timeout: patient))
+        XCTAssertTrue(app.staticTexts["Given \(Date.now.formatted(date: .abbreviated, time: .omitted))"]
+            .waitForExistence(timeout: patient), "It moves to History as given")
     }
 }

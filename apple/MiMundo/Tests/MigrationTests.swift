@@ -115,7 +115,7 @@ final class MigrationTests: XCTestCase {
             let container = try openCurrent(store)
             let context = container.mainContext
             let kid = try XCTUnwrap(try context.fetch(FetchDescriptor<Profile>()).first { $0.id == F.kidID })
-            let earned = Rewards.balance(for: F.kidID, in: context).earned
+            let earned = try! Rewards.balance(for: F.kidID, in: context).earned
             XCTAssertGreaterThan(earned, 0, "the fixture's kid earned points before rewards existed")
             let reward = Reward(name: "Ice cream", emoji: "🍦", cost: earned)
             context.insert(reward)
@@ -124,7 +124,7 @@ final class MigrationTests: XCTestCase {
         }
         let reopened = try openCurrent(store)
         XCTAssertEqual(try reopened.mainContext.fetchCount(FetchDescriptor<Redemption>()), 1)
-        XCTAssertEqual(Rewards.balance(for: F.kidID, in: reopened.mainContext).available, 0)
+        XCTAssertEqual(try! Rewards.balance(for: F.kidID, in: reopened.mainContext).available, 0)
     }
 
     func testV4AnswersAndAttemptKeepTheirStats() throws {

@@ -2,17 +2,17 @@ import SwiftData
 import SwiftUI
 
 /// The kid's points, as a button in their top bar that opens the shop.
+/// The sheet itself lives in ChildHomeView: this button exists once per
+/// ViewThatFits layout, so state kept here would be lost (closing the shop)
+/// whenever the bar switches layout, e.g. when the balance gets shorter.
 struct PointsButton: View {
     let kid: Profile
     var compact = false
-
-    @State private var shopping = false
+    let onOpen: () -> Void
 
     var body: some View {
         WithBalance(profileID: kid.id) { balance in
-            Button {
-                shopping = true
-            } label: {
+            Button(action: onOpen) {
                 Label {
                     Text(compact ? "\(balance.available)" : "\(balance.available) points")
                         .monospacedDigit()
@@ -27,9 +27,6 @@ struct PointsButton: View {
             .accessibilityLabel("Rewards shop, \(balance.available) points")
             .accessibilityIdentifier("pointsButton")
         }
-        .sheet(isPresented: $shopping) {
-            RewardShopView(kid: kid)
-        }
     }
 }
 
@@ -41,9 +38,8 @@ struct RewardShopView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(filter: #Predicate<Reward> { $0.removedAt == nil }, sort: \Reward.cost) private var rewards: [Reward]
     @Query private var redemptions: [Redemption]
-    @State private var confirming: Reward?
     @State private var bought: Redemption?
-    @State private var failed = false
+    @State private var failure: Rewards.RedeemError?
 
     init(kid: Profile) {
         self.kid = kid
@@ -66,7 +62,7 @@ struct RewardShopView: View {
                         } else {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 16)], spacing: 16) {
                                 ForEach(rewards) { reward in
-                                    RewardCard(reward: reward, balance: balance) { confirming = reward }
+                                    RewardCard(reward: reward, balance: balance) { buy(reward) }
                                 }
                             }
                         }
@@ -82,20 +78,11 @@ struct RewardShopView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .confirmationDialog(
-                "Spend \(confirming?.cost ?? 0) points on \(confirming?.name ?? "")?",
-                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("Yes, get it!") {
-                    if let confirming { buy(confirming) }
-                }
-                Button("Not now", role: .cancel) {}
-            }
-            .alert("Couldn't get that", isPresented: $failed) {
+            .alert("Couldn't get that", isPresented: Binding(get: { failure != nil },
+                                                            set: { if !$0 { failure = nil } })) {
                 Button("OK") {}
             } message: {
-                Text("You might not have enough points yet.")
+                Text(failure.map(Self.message) ?? "")
             }
             .sheet(item: $bought) { redemption in
                 BoughtView(redemption: redemption)
@@ -120,6 +107,7 @@ struct RewardShopView: View {
     private var waitingList: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Waiting for a grown-up").font(.title3.bold())
+                .accessibilityAddTraits(.isHeader)
             ForEach(waiting) { redemption in
                 HStack(spacing: 12) {
                     Text(redemption.rewardEmoji).font(.largeTitle)
@@ -137,9 +125,16 @@ struct RewardShopView: View {
     private func buy(_ reward: Reward) {
         switch Rewards.redeem(reward, by: kid, in: context) {
         case .success(let redemption): bought = redemption
-        case .failure: failed = true
+        case .failure(let error): failure = error
         }
-        confirming = nil
+    }
+
+    static func message(_ error: Rewards.RedeemError) -> String {
+        switch error {
+        case .notEnoughPoints: "You need a few more points for that one."
+        case .notInTheShop: "A grown-up just took that one out of the shop."
+        case .notAKid, .couldNotSave: "Something went wrong. Please try again, or ask a grown-up."
+        }
     }
 }
 
@@ -148,16 +143,20 @@ private struct RewardCard: View {
     let balance: PointsBalance
     let onBuy: () -> Void
 
+    /// Asked here, not by the shop, so on iPad the popover points at this
+    /// card.
+    @State private var confirming = false
+
     private var affordable: Bool { balance.canAfford(reward.cost) }
 
     var body: some View {
-        Button(action: onBuy) {
+        Button { confirming = true } label: {
             VStack(spacing: 10) {
                 Text(reward.emoji).font(.system(size: 64))
                 Text(reward.name)
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(3)
                 Text("\(reward.cost) points")
                     .font(.subheadline.bold())
                     .monospacedDigit()
@@ -174,6 +173,11 @@ private struct RewardCard: View {
         }
         .buttonStyle(.plain)
         .disabled(!affordable)
+        .confirmationDialog("Spend \(reward.cost) points on \(reward.name)?", isPresented: $confirming,
+                            titleVisibility: .visible) {
+            Button("Yes, get it!", action: onBuy)
+            Button("Not now", role: .cancel) {}
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(affordable
             ? "\(reward.name), \(reward.cost) points"

@@ -14,10 +14,11 @@ Versions: [Semantic Versioning](https://semver.org/).
   under Parent home → Rewards; kids spend points from a points button in
   their top bar and see what's waiting for a grown-up. Parents mark each
   one given, or undo it to give the points back. A kid's points are
-  everything their answers earned less what they've spent, never shown
-  below zero. Schema v7 adds rewards and redemptions (lightweight
-  migration; new v6 fixture). Deleting a kid forever also deletes their
-  redemptions.
+  everything their answers earned less what they've spent; a kid never
+  sees below zero, parents see the real figure (§5.3). Schema v7 adds
+  rewards and redemptions (lightweight migration; new v6 fixture).
+  Deleting a kid forever also deletes their redemptions and their flag
+  drawings (drawings were left behind before).
 - Review of PRs #13–#15 (six reviewers): quiz questions can't be re-rolled
   by tapping away and back; wrong answers skip countries already answered,
   measure distance across the ±180° line and from capitals, and never

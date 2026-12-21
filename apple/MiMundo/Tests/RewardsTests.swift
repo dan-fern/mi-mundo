@@ -34,7 +34,7 @@ final class RewardsTests: XCTestCase {
         return reward
     }
 
-    private var balance: PointsBalance { Rewards.balance(for: family.kid.id, in: context) }
+    private var balance: PointsBalance { try! Rewards.balance(for: family.kid.id, in: context) }
 
     // MARK: - Balance
 
@@ -94,7 +94,9 @@ final class RewardsTests: XCTestCase {
         XCTAssertTrue(family.fetchAll(Redemption.self).isEmpty)
     }
 
-    func testTwoQuickBuysCantOverspend() throws {
+    /// The second buy is checked against what's left after the first, not
+    /// against the balance the shop opened with.
+    func testASecondBuyIsCheckedAgainstWhatsLeft() throws {
         try earn(30)
         let ice = try reward(cost: 20)
         XCTAssertNoThrow(try Rewards.redeem(ice, by: family.kid, in: context).get())
@@ -149,6 +151,52 @@ final class RewardsTests: XCTestCase {
         XCTAssertEqual(balance.available, 20)
     }
 
+    func testMarkingGivenByMistakeCanBePutBackButKeepsThePointsSpent() throws {
+        try earn(20)
+        let redemption = try Rewards.redeem(try reward(cost: 20), by: family.kid, in: context).get()
+        XCTAssertFalse(Rewards.markNotGiven(redemption, in: context), "not given yet")
+        XCTAssertTrue(Rewards.markGiven(redemption, in: context))
+        XCTAssertTrue(Rewards.markNotGiven(redemption, in: context))
+        XCTAssertTrue(redemption.isWaiting)
+        XCTAssertEqual(balance.available, 0)
+        XCTAssertTrue(Rewards.cancel(redemption, in: context), "back on the list, so it can be undone again")
+        XCTAssertEqual(balance.available, 20)
+        XCTAssertFalse(Rewards.markNotGiven(redemption, in: context), "an undone one isn't given")
+    }
+
+    func testTheRealBalanceCanGoBelowZeroButTheKidSeesZero() {
+        let owing = PointsBalance(earned: 10, spent: 25)
+        XCTAssertEqual(owing.net, -15)
+        XCTAssertEqual(owing.available, 0)
+        XCTAssertEqual(PointsBalance(earned: 40, spent: 25).available, 15, "later points pay it back first")
+    }
+
+    // MARK: - Deleting a kid
+
+    func testDeletingAKidForeverTakesTheirRedemptionsAndDrawingsButNotAnotherKids() throws {
+        let other = Profile(name: "Sib", emoji: "🐸", role: .child)
+        context.insert(other)
+        try earn(30)
+        try earn(30, by: other)
+        let ice = try reward(cost: 10)
+        _ = try Rewards.redeem(ice, by: family.kid, in: context).get()
+        _ = try Rewards.redeem(ice, by: other, in: context).get()
+        for who in [family.kid, other] {
+            context.insert(FlagDrawing(answerID: UUID(), profileID: who.id, countryID: "FRA",
+                                       content: .freehand(FlagSketch()), scorePercent: 50, autoCorrect: false,
+                                       drawnAt: TestSupport.morning))
+        }
+        try context.save()
+
+        XCTAssertTrue(Profiles.deleteForever(family.kid, in: context))
+
+        XCTAssertEqual(family.fetchAll(Redemption.self).map(\.profileID), [other.id])
+        XCTAssertEqual(family.fetchAll(FlagDrawing.self).map(\.profileID), [other.id])
+        XCTAssertEqual(Set(family.fetchAll(QuizAnswer.self).map(\.profileID)), [other.id])
+        XCTAssertEqual(try Rewards.balance(for: other.id, in: context).available, 20)
+        XCTAssertEqual(family.fetchAll(Reward.self).count, 1, "the shop's rewards stay")
+    }
+
     // MARK: - The parent's form
 
     func testRewardFormNeedsANameAndACostInRange() {
@@ -158,6 +206,18 @@ final class RewardsTests: XCTestCase {
         XCTAssertEqual(Rewards.validated(name: "  Ice cream \n", cost: 1)?.name, "Ice cream")
         XCTAssertEqual(Rewards.validated(name: "Trip", cost: Reward.costRange.upperBound)?.cost,
                        Reward.costRange.upperBound)
+        XCTAssertNotNil(Rewards.validated(name: String(repeating: "a", count: Reward.maxNameLength), cost: 5))
+        XCTAssertNil(Rewards.validated(name: String(repeating: "a", count: Reward.maxNameLength + 1), cost: 5))
+    }
+
+    /// The cost as typed: the field is text, so Save never uses a stale
+    /// number, and anything that isn't a plain number can't be saved.
+    func testRewardFormReadsTheCostAsTyped() {
+        XCTAssertEqual(Rewards.validated(name: "Ice cream", costText: "25")?.cost, 25)
+        XCTAssertEqual(Rewards.validated(name: "Ice cream", costText: " 25 ")?.cost, 25)
+        for bad in ["", " ", "12a", "-5", "+5", "1,000", "1.5", "٣", "0", "10001", "99999999999999999999"] {
+            XCTAssertNil(Rewards.validated(name: "Ice cream", costText: bad), "\(bad) shouldn't save")
+        }
     }
 }
 
