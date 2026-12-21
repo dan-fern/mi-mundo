@@ -230,62 +230,19 @@ jobs:
             -resultBundlePath build/MiMundo.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
-      # Unit tests (migrations, answers, queue rules, hosted by the app) and
-      # the UI tests run at the same time, each on its own simulator: the unit
-      # tests take ~2 min (mostly booting a simulator), the UI tests ~5, so
-      # running them one after the other wasted ~2 min of a ~10 min job.
-      # Both read the one build above. Unit-test coverage is summarised below
-      # (no thresholds; the trend is what we watch).
-      # Five UI smoke flows (first run, play a country, freehand flag pad,
-      # colour hint, rewards shop). About 2.5 min locally, so likely 5+ on a
-      # runner: all five on main and nightly. PRs run the two drawing-pad
-      # flows and the shop (about 100 s locally): they also answer the name
-      # and capital questions on the way, so a PR that breaks answering,
-      # the pad's layout, the colour hint (it costs points) or spending
-      # points doesn't go green.
-      # A failed UI test gets one retry: the simulator sometimes loses the app
-      # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
-      # that fails twice still fails the job.
-      - name: Swift unit and UI tests on two iPad simulators
-        env:
-          # PRs: the two drawing-pad flows and the shop. Main and nightly: all.
-          UI_TESTS: ${{ github.event_name == 'pull_request' && '-only-testing:MiMundoUITests/MiMundoUITests/testFreehandPadCheckButtonIsVisibleAndTappable -only-testing:MiMundoUITests/MiMundoUITests/testColourHintMarksTheFlagsColoursAndStaysUsed -only-testing:MiMundoUITests/MiMundoUITests/testKidSpendsPointsInTheRewardsShop' || '-only-testing:MiMundoUITests' }}
+      # Unit tests (migrations, answers, queue rules), hosted by the app.
+      # Coverage is summarised below (no thresholds; the trend is what we watch).
+      - name: Swift tests on iPad simulator
         run: |
-          # A copy of the picked simulator for the unit tests (same model and
-          # iOS, so results don't depend on which half ran where).
-          UNIT_SIM=$(xcrun simctl clone "$SIM" "MiMundo unit tests")
-          echo "Unit tests on $UNIT_SIM, UI tests on $SIM"
-          xcodebuild test-without-building \
-            -quiet \
-            -project apple/MiMundo/MiMundo.xcodeproj \
-            -scheme MiMundo \
-            -destination "platform=iOS Simulator,id=$UNIT_SIM" \
-            -only-testing:MiMundoTests \
-            -enableCodeCoverage YES \
-            -resultBundlePath build/MiMundoTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO > build/unit-tests.log 2>&1 &
-          unit_pid=$!
-          # shellcheck disable=SC2086 # UI_TESTS is several arguments.
           xcodebuild test-without-building \
             -quiet \
             -project apple/MiMundo/MiMundo.xcodeproj \
             -scheme MiMundo \
             -destination "platform=iOS Simulator,id=$SIM" \
-            $UI_TESTS \
-            -retry-tests-on-failure \
-            -test-iterations 2 \
-            -resultBundlePath build/MiMundoUITests.xcresult \
-            CODE_SIGNING_ALLOWED=NO || ui_status=$?
-          wait "$unit_pid" || unit_status=$?
-          echo "::group::Unit test output"
-          cat build/unit-tests.log
-          echo "::endgroup::"
-          if [[ -n "${unit_status:-}" ]]; then
-            echo "::error::Swift unit tests failed (exit $unit_status); see 'Unit test output' above."
-            tail -40 build/unit-tests.log
-          fi
-          [[ -n "${ui_status:-}" ]] && echo "::error::UI tests failed (exit $ui_status)."
-          exit $(( ${unit_status:-0} || ${ui_status:-0} ))
+            -only-testing:MiMundoTests \
+            -enableCodeCoverage YES \
+            -resultBundlePath build/MiMundoTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Swift coverage summary
         run: |
@@ -311,6 +268,46 @@ jobs:
           path: build/swift-coverage.*
           retention-days: 30
           if-no-files-found: ignore
+
+      # Five UI smoke flows (first run, play a country, freehand flag pad,
+      # colour hint, rewards shop). About 2.5 min locally, so likely 5+ on a
+      # runner: all five on main and nightly. PRs run the two drawing-pad
+      # flows and the shop (about 100 s locally): they also answer the name
+      # and capital questions on the way, so a PR that breaks answering,
+      # the pad's layout, the colour hint (it costs points) or spending
+      # points doesn't go green.
+      # A failed UI test gets one retry: the simulator sometimes loses the app
+      # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
+      # that fails twice still fails the job.
+      - name: UI smoke tests on iPad simulator (flag pad)
+        if: github.event_name == 'pull_request'
+        run: |
+          xcodebuild test-without-building \
+            -quiet \
+            -project apple/MiMundo/MiMundo.xcodeproj \
+            -scheme MiMundo \
+            -destination "platform=iOS Simulator,id=$SIM" \
+            -only-testing:MiMundoUITests/MiMundoUITests/testFreehandPadCheckButtonIsVisibleAndTappable \
+            -only-testing:MiMundoUITests/MiMundoUITests/testColourHintMarksTheFlagsColoursAndStaysUsed \
+            -only-testing:MiMundoUITests/MiMundoUITests/testKidSpendsPointsInTheRewardsShop \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
+            -resultBundlePath build/MiMundoUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: UI tests on iPad simulator
+        if: github.event_name != 'pull_request'
+        run: |
+          xcodebuild test-without-building \
+            -quiet \
+            -project apple/MiMundo/MiMundo.xcodeproj \
+            -scheme MiMundo \
+            -destination "platform=iOS Simulator,id=$SIM" \
+            -only-testing:MiMundoUITests \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
+            -resultBundlePath build/MiMundoUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Upload build results on failure
         if: failure()
