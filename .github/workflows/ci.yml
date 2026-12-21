@@ -195,6 +195,9 @@ jobs:
       # locally): they also answer the name and capital questions on the
       # way, so a PR that breaks answering, the pad's layout or the colour
       # hint (it costs points) doesn't go green.
+      # A failed UI test gets one retry: the simulator sometimes loses the app
+      # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
+      # that fails twice still fails the job.
       - name: UI smoke tests on iPad simulator (flag pad)
         if: github.event_name == 'pull_request'
         run: |
@@ -205,6 +208,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIM" \
             -only-testing:MiMundoUITests/MiMundoUITests/testFreehandPadCheckButtonIsVisibleAndTappable \
             -only-testing:MiMundoUITests/MiMundoUITests/testColourHintMarksTheFlagsColoursAndStaysUsed \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
@@ -217,6 +222,8 @@ jobs:
             -scheme MiMundo \
             -destination "platform=iOS Simulator,id=$SIM" \
             -only-testing:MiMundoUITests \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
