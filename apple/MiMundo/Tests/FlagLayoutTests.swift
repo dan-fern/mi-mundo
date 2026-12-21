@@ -8,6 +8,7 @@ import XCTest
 /// shared record: this checks it against the shapes the app draws, and the
 /// Rust test `layout_region_counts_match_the_swift_shapes` checks it against
 /// the core. (Future work: move the geometry into Rust so there is one list.)
+@MainActor
 final class FlagLayoutTests: XCTestCase {
     func testEveryLayoutsRegionCountMatchesTheFixture() throws {
         let fixture = URL(fileURLWithPath: #filePath)

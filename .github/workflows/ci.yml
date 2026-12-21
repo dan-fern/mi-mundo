@@ -98,7 +98,7 @@ jobs:
   # core/.cargo/mutants.toml. ~1,600 mutants in 4 shards of ~30 min each,
   # side by side; too slow for every PR (it was 30 of a PR run's 31 min).
   mutants:
-    name: Rust mutation tests (${{ matrix.shard }}/4)
+    name: Rust mutation tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 120
