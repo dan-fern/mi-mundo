@@ -7,10 +7,10 @@ struct MapCamera: Equatable, Sendable {
     var center: CGPoint = .zero
     var zoom: CGFloat = 1
 
-    // The limits themselves are the Rust core's (`camera_clamped`); these
-    // are for the zoom buttons' enabled state.
-    static let minZoom: CGFloat = 1
-    static let maxZoom: CGFloat = 80
+    // The Rust core's limits (`camera_zoom_limits`, kept by
+    // `camera_clamped`), for the zoom buttons' enabled state.
+    static let minZoom = CGFloat(cameraZoomLimits().min)
+    static let maxZoom = CGFloat(cameraZoomLimits().max)
     /// Above this zoom the detailed (1:50m) outlines are drawn.
     static let fineDetailZoom: CGFloat = 2.5
 }
@@ -232,7 +232,8 @@ struct WorldMapView: View {
             next = layout.panned(next, by: CGSize(width: drag.translation.width - base.translation.width,
                                                  height: drag.translation.height - base.translation.height))
         }
-        return layout.clamped(next)
+        // zoomed and panned already clamp; this covers a frame with neither.
+        return value.first == nil && value.second == nil ? layout.clamped(next) : next
     }
 
     /// A quiz target whose main landmass is within a fingertip (22 pt) of
@@ -405,11 +406,13 @@ struct MapCanvas: View, Animatable {
     }
 
     private func draw(in context: inout GraphicsContext) {
-        let k = layout.pointsPerUnit(camera)
-        let visible = layout.visibleMapRect(camera)
+        // One trip to the core per frame: the transform, and what's on screen.
+        let toScreen = layout.mapToScreen(camera)
+        let k = toScreen.a
+        let visible = CGRect(origin: .zero, size: layout.size).applying(toScreen.inverted())
         let hairline = 1 / k
         var map = context
-        map.concatenate(layout.mapToScreen(camera))
+        map.concatenate(toScreen)
 
         map.fill(atlas.outline, with: .color(Self.ocean))
         map.stroke(atlas.graticule, with: .color(.white.opacity(0.28)), lineWidth: 0.7 * hairline)
@@ -443,7 +446,7 @@ struct MapCanvas: View, Animatable {
             map.stroke(path, with: .color(Self.todoEdge),
                        style: StrokeStyle(lineWidth: 3 * hairline, lineJoin: .round))
             // Tiny targets (islands, city states) get a ring to aim at.
-            let box = country.bounds.applying(layout.mapToScreen(camera))
+            let box = country.bounds.applying(toScreen)
             if max(box.width, box.height) < 18 {
                 let ring = CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34)
                 context.stroke(Path(ellipseIn: ring), with: .color(.white), lineWidth: 5)
@@ -456,7 +459,7 @@ struct MapCanvas: View, Animatable {
             let path = fine ? country.fine : country.coarse
             map.fill(path, with: .color(Self.chosenFill), style: FillStyle(eoFill: true))
             map.stroke(path, with: .color(Self.chosenEdge), lineWidth: 2 * hairline)
-            let box = country.bounds.applying(layout.mapToScreen(camera))
+            let box = country.bounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 16, y: box.midY - 16, width: 32, height: 32)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.chosenEdge), lineWidth: 3)
@@ -470,7 +473,7 @@ struct MapCanvas: View, Animatable {
                        lineWidth: 3 * hairline)
             // Tiny countries (a few points across): add a ring so the
             // selection is visible at all.
-            let box = selection.bounds.applying(layout.mapToScreen(camera))
+            let box = selection.bounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 18, y: box.midY - 18, width: 36, height: 36)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.highlightEdge), lineWidth: 3)

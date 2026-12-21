@@ -1,10 +1,12 @@
 //! The rewards shop's rules (requirements §3.5): a kid's balance, what they
 //! can afford, and what a parent may set up as a reward.
 
-/// Cheapest and dearest a reward may be, in points.
+/// Cheapest a reward may be, in points: nothing is free.
 pub const REWARD_COST_MIN: i64 = 1;
+/// Dearest a reward may be, in points.
 pub const REWARD_COST_MAX: i64 = 10_000;
-/// Long enough for "Pick the movie on Friday", short enough to fit a card.
+/// Longest a reward's name may be, in letters: long enough for "Pick the
+/// movie on Friday", short enough to fit a card. `u32` to cross to Swift.
 pub const REWARD_NAME_MAX_LETTERS: u32 = 40;
 
 /// A kid's points.
@@ -74,12 +76,15 @@ pub fn reward_affordable(balance: RewardBalance, cost: i64) -> bool {
 }
 
 /// The reward a parent typed, ready to save, or `None` if Save should stay
-/// off: the name trimmed, not empty and at most
-/// [`REWARD_NAME_MAX_LETTERS`] letters; the cost in range.
+/// off: the name trimmed of whitespace, not empty and at most
+/// [`REWARD_NAME_MAX_LETTERS`] letters; the cost in range. Letters are
+/// counted as a reader sees them (grapheme clusters, as Swift counts), so
+/// "🧑‍🍳" or "🇫🇷" is one letter.
 #[uniffi::export]
 pub fn reward_form(name: String, cost: i64) -> Option<RewardForm> {
+    use unicode_segmentation::UnicodeSegmentation;
     let name = name.trim();
-    let letters = name.chars().count();
+    let letters = name.graphemes(true).count();
     let fits = letters > 0 && letters <= REWARD_NAME_MAX_LETTERS as usize;
     (fits && (REWARD_COST_MIN..=REWARD_COST_MAX).contains(&cost)).then(|| RewardForm {
         name: name.to_string(),
@@ -88,27 +93,33 @@ pub fn reward_form(name: String, cost: i64) -> Option<RewardForm> {
 }
 
 /// [`reward_form`] for the cost as typed in a text field: plain digits only
-/// (spaces around them are fine), so "", "12a", "-5", "+5" or "1,000"
-/// can't be saved.
+/// (whitespace around them is fine, as for the name), so "", "12a", "-5",
+/// "+5" or "1,000" can't be saved.
 #[uniffi::export]
 pub fn reward_form_typed(name: String, cost_text: String) -> Option<RewardForm> {
-    let digits = cost_text.trim_matches(|c: char| c == ' ' || c == '\t');
+    let digits = cost_text.trim();
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     reward_form(name, digits.parse().ok()?)
 }
 
-/// Cheapest and dearest a reward may be, for the parent's form.
-#[uniffi::export]
-pub fn reward_cost_limits() -> Vec<i64> {
-    vec![REWARD_COST_MIN, REWARD_COST_MAX]
+/// The limits the parent's form shows (and [`reward_form`] checks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct RewardLimits {
+    pub cost_min: i64,
+    pub cost_max: i64,
+    pub name_max_letters: u32,
 }
 
-/// Longest a reward's name may be, in letters.
+/// The limits the parent's form shows (and [`reward_form`] checks).
 #[uniffi::export]
-pub fn reward_name_max_letters() -> u32 {
-    REWARD_NAME_MAX_LETTERS
+pub fn reward_limits() -> RewardLimits {
+    RewardLimits {
+        cost_min: REWARD_COST_MIN,
+        cost_max: REWARD_COST_MAX,
+        name_max_letters: REWARD_NAME_MAX_LETTERS,
+    }
 }
 
 #[cfg(test)]
@@ -200,8 +211,24 @@ mod tests {
     }
 
     #[test]
+    fn emoji_and_accents_count_as_one_letter_each() {
+        // A family (5 scalars), a flag (2), a chef (3), "é" decomposed (2).
+        for one in ["👨‍👩‍👧", "🇫🇷", "🧑‍🍳", "e\u{301}"] {
+            assert!(reward_form(one.repeat(40), 5).is_some(), "{one} ×40");
+            assert_eq!(reward_form(one.repeat(41), 5), None, "{one} ×41");
+        }
+    }
+
+    #[test]
     fn the_typed_cost_must_be_plain_digits() {
-        for (typed, cost) in [("25", 25), (" 25\t", 25), ("007", 7), ("10000", 10_000)] {
+        for (typed, cost) in [
+            ("25", 25),
+            (" 25\t", 25),
+            ("25\n", 25),
+            ("\u{a0}25", 25), // a no-break space, as Swift's trim allowed
+            ("007", 7),
+            ("10000", 10_000),
+        ] {
             assert_eq!(
                 reward_form_typed("Ice cream".into(), typed.into()).map(|f| f.cost),
                 Some(cost),
@@ -219,7 +246,7 @@ mod tests {
             "٣",
             "0",
             "10001",
-            "25\n",
+            "2 5",
             "99999999999999999999",
         ] {
             assert_eq!(
@@ -232,8 +259,14 @@ mod tests {
 
     #[test]
     fn the_limits_the_form_shows_are_the_ones_it_checks() {
-        assert_eq!(reward_cost_limits(), vec![REWARD_COST_MIN, REWARD_COST_MAX]);
-        assert_eq!(reward_name_max_letters(), REWARD_NAME_MAX_LETTERS);
+        let limits = reward_limits();
+        assert_eq!(
+            (limits.cost_min, limits.cost_max),
+            (REWARD_COST_MIN, REWARD_COST_MAX)
+        );
+        assert_eq!(limits.name_max_letters, REWARD_NAME_MAX_LETTERS);
+        assert!(reward_form("x".into(), limits.cost_min).is_some());
+        assert!(reward_form("x".into(), limits.cost_max + 1).is_none());
     }
 
     proptest! {

@@ -302,12 +302,14 @@ extension QuestionKind {
 }
 
 extension AtlasCountry {
-    /// What the answer rules need to know about this country.
-    var choiceCountry: ChoiceCountry {
+    /// What the answer rules need to know about this country. `hasFlag`
+    /// looks up an image, so it's only checked for flag questions (the
+    /// only ones that use it).
+    func choiceCountry(for kind: QuestionKind) -> ChoiceCountry {
         let anchor = capitals.first ?? CGPoint(x: CGFloat(meta.labelX), y: CGFloat(meta.labelY))
         return ChoiceCountry(index: meta.index, code: meta.id, iso2: meta.iso2, name: name,
                              capitals: facts?.capitals ?? [], independent: facts?.independent == true,
-                             hasFlag: hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y))
+                             hasFlag: kind == .flag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y))
     }
 }
 
@@ -319,8 +321,8 @@ extension Atlas {
     /// and the order, come from `seed`.
     func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
                  seed: UInt64) -> (correct: String, all: [String], countries: [String: AtlasCountry]) {
-        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry,
-                                   others: countries.map(\.choiceCountry), excluding: Array(excluding),
+        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(for: kind),
+                                   others: countries.map { $0.choiceCountry(for: kind) }, excluding: Array(excluding),
                                    mapWidth: Double(bounds.width), seed: seed)
         let byIndex = Dictionary(countries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var owners: [String: AtlasCountry] = [:]

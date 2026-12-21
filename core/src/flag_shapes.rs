@@ -43,15 +43,15 @@ impl Flag {
         one(self.rect(0.0, 0.0, 1.0, 1.0))
     }
     fn h_stripes(&self, n: u32, from: f64) -> Vec<FlagRegion> {
-        let n = f64::from(n);
-        (0..n as u32)
-            .map(|i| one(self.rect(from, f64::from(i) / n, 1.0 - from, 1.0 / n)))
+        let share = 1.0 / f64::from(n);
+        (0..n)
+            .map(|i| one(self.rect(from, f64::from(i) * share, 1.0 - from, share)))
             .collect()
     }
     fn v_stripes(&self, n: u32) -> Vec<FlagRegion> {
-        let n = f64::from(n);
-        (0..n as u32)
-            .map(|i| one(self.rect(f64::from(i) / n, 0.0, 1.0 / n, 1.0)))
+        let share = 1.0 / f64::from(n);
+        (0..n)
+            .map(|i| one(self.rect(f64::from(i) * share, 0.0, share, 1.0)))
             .collect()
     }
     /// Bars `arm` of the height thick (so both look as thick); the upright
@@ -288,31 +288,33 @@ mod tests {
         flag_region_at(layout.into(), W, H, fx * W, fy * H)
     }
 
-    /// Each region's visible share of the flag and its centre (fractions,
-    /// 2 decimals), sampled on a 120 × 90 grid of a 4:3 flag: a compact
-    /// fingerprint of the shapes, so any change to them shows up.
+    /// Each region's visible cell count and its centre (in thousandths of
+    /// the width and height), sampled at the centres of a 120 × 90 grid on
+    /// a 4:3 flag: a compact fingerprint of the shapes, so any change to
+    /// them shows up. All integer maths, so it can't flip on rounding.
     fn fingerprint(layout: &str) -> String {
-        let (cols, rows) = (120u32, 90u32);
+        let (cols, rows) = (120u64, 90u64);
         let n = flag_layout_shapes(layout.into(), W, H).len();
-        let mut sums = vec![(0u32, 0.0f64, 0.0f64); n];
+        // Per region: cells, and the sums of 2·col+1 and 2·row+1 (cell
+        // centres in half-cells).
+        let mut sums = vec![(0u64, 0u64, 0u64); n];
         for row in 0..rows {
             for col in 0..cols {
-                let fx = (f64::from(col) + 0.5) / f64::from(cols);
-                let fy = (f64::from(row) + 0.5) / f64::from(rows);
+                let fx = (col as f64 + 0.5) / cols as f64;
+                let fy = (row as f64 + 0.5) / rows as f64;
                 let i = at(layout, fx, fy).unwrap() as usize;
                 sums[i].0 += 1;
-                sums[i].1 += fx;
-                sums[i].2 += fy;
+                sums[i].1 += 2 * col + 1;
+                sums[i].2 += 2 * row + 1;
             }
         }
         sums.iter()
-            .map(|(count, x, y)| {
-                let c = f64::from((*count).max(1));
+            .map(|&(cells, x, y)| {
+                let c = cells.max(1);
                 format!(
-                    "{:.2}@{:.2},{:.2}",
-                    f64::from(*count) / f64::from(cols * rows),
-                    x / c,
-                    y / c
+                    "{cells}@{},{}",
+                    x * 1000 / (2 * cols * c),
+                    y * 1000 / (2 * rows * c)
                 )
             })
             .collect::<Vec<_>>()
@@ -322,62 +324,53 @@ mod tests {
     /// Pinned from the shapes as moved from Swift (which had drawn them
     /// since the outline mode shipped).
     const FINGERPRINTS: [(&str, &str); 26] = [
-        ("plain", "1.00@0.50,0.50"),
-        ("h2", "0.50@0.50,0.25 0.50@0.50,0.75"),
-        ("h3", "0.33@0.50,0.17 0.33@0.50,0.50 0.33@0.50,0.83"),
-        (
-            "h4",
-            "0.24@0.50,0.12 0.26@0.50,0.37 0.24@0.50,0.62 0.26@0.50,0.87",
-        ),
+        ("plain", "10800@500,500"),
+        ("h2", "5400@500,250 5400@500,750"),
+        ("h3", "3600@500,166 3600@500,500 3600@500,833"),
+        ("h4", "2640@500,122 2760@500,372 2640@500,622 2760@500,872"),
         (
             "h5",
-            "0.20@0.50,0.10 0.20@0.50,0.30 0.20@0.50,0.50 0.20@0.50,0.70 0.20@0.50,0.90",
+            "2160@500,100 2160@500,300 2160@500,500 2160@500,700 2160@500,900",
         ),
-        ("v2", "0.50@0.25,0.50 0.50@0.75,0.50"),
-        ("v3", "0.33@0.17,0.50 0.33@0.50,0.50 0.33@0.83,0.50"),
-        ("nordic", "0.71@0.52,0.50 0.29@0.45,0.50"),
-        (
-            "nordic-bordered",
-            "0.56@0.54,0.50 0.22@0.46,0.50 0.22@0.44,0.50",
-        ),
-        ("cross", "0.82@0.50,0.50 0.18@0.50,0.50"),
+        ("v2", "5400@250,500 5400@750,500"),
+        ("v3", "3600@166,500 3600@500,500 3600@833,500"),
+        ("nordic", "7696@521,500 3104@445,500"),
+        ("nordic-bordered", "6080@536,500 2344@462,500 2376@444,500"),
+        ("cross", "8856@500,500 1944@497,496"),
         (
             "cross-quartered",
-            "0.19@0.22,0.21 0.19@0.78,0.21 0.19@0.22,0.79 0.19@0.78,0.79 0.25@0.50,0.50",
+            "2014@220,211 2014@779,211 2014@220,788 2014@779,788 2744@500,500",
         ),
         (
             "quarters",
-            "0.25@0.25,0.25 0.25@0.75,0.25 0.25@0.25,0.75 0.25@0.75,0.75",
+            "2700@250,250 2700@750,250 2700@250,750 2700@750,750",
         ),
-        ("disc", "0.79@0.50,0.50 0.21@0.50,0.50"),
+        ("disc", "8508@500,500 2292@500,500"),
         (
             "h3-disc",
-            "0.33@0.50,0.16 0.25@0.50,0.50 0.33@0.50,0.84 0.09@0.50,0.50",
+            "3560@500,164 2660@500,500 3560@500,835 1020@500,500",
         ),
-        ("tri-h2", "0.39@0.60,0.23 0.39@0.60,0.77 0.23@0.15,0.50"),
+        ("tri-h2", "4185@601,225 4185@601,774 2430@149,500"),
         (
             "tri-h3",
-            "0.29@0.56,0.16 0.24@0.64,0.50 0.29@0.56,0.84 0.17@0.12,0.50",
+            "3180@555,159 2550@644,500 3180@555,840 1890@117,500",
         ),
         (
             "tri-h5",
-            "0.18@0.54,0.10 0.15@0.63,0.30 0.12@0.70,0.50 0.15@0.63,0.70 0.18@0.54,0.90 0.23@0.15,0.50",
+            "1965@543,96 1577@633,295 1286@701,500 1577@633,704 1965@543,903 2430@149,500",
         ),
-        ("bar-h2", "0.33@0.17,0.50 0.33@0.67,0.25 0.33@0.67,0.75"),
+        ("bar-h2", "3600@166,500 3600@666,250 3600@666,750"),
         (
             "bar-h3",
-            "0.25@0.12,0.50 0.25@0.62,0.17 0.25@0.62,0.50 0.25@0.62,0.83",
+            "2700@125,500 2700@625,166 2700@625,500 2700@625,833",
         ),
-        ("saltire", "0.33@0.50,0.50 0.31@0.50,0.50 0.35@0.50,0.50"),
-        ("diagonal", "0.35@0.28,0.28 0.30@0.50,0.50 0.35@0.72,0.72"),
-        (
-            "diagonal-down",
-            "0.35@0.72,0.28 0.30@0.50,0.50 0.35@0.28,0.72",
-        ),
-        ("diagonal-split", "0.50@0.33,0.33 0.50@0.67,0.67"),
-        ("canton", "0.75@0.58,0.58 0.25@0.25,0.25"),
-        ("canton-h2", "0.31@0.69,0.25 0.50@0.50,0.75 0.19@0.19,0.25"),
-        ("diamond", "0.65@0.50,0.50 0.25@0.50,0.50 0.10@0.50,0.50"),
+        ("saltire", "3616@500,500 3352@500,500 3832@500,500"),
+        ("diagonal", "3800@279,279 3200@500,500 3800@720,720"),
+        ("diagonal-down", "3800@720,279 3200@500,500 3800@279,720"),
+        ("diagonal-split", "5400@333,333 5400@666,666"),
+        ("canton", "8100@583,583 2700@250,250"),
+        ("canton-h2", "3375@687,250 5400@500,750 2025@187,250"),
+        ("diamond", "6980@500,500 2696@500,500 1124@500,500"),
     ];
 
     #[test]

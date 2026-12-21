@@ -1,3 +1,4 @@
+import MiMundoCore
 import SwiftUI
 import XCTest
 @testable import MiMundo
@@ -53,5 +54,19 @@ final class FlagLayoutTests: XCTestCase {
         let crossCount = FlagLayoutShape.regions("cross", in: CGRect(origin: .zero, size: size)).count
         XCTAssertEqual(FlagOutlineCanvas.region(at: CGPoint(x: 150, y: 100), layout: "cross", size: size),
                        crossCount - 1)
+    }
+
+    /// What grading compares against: the outline rasterised onto the
+    /// grading grid. A canton (red box top left on blue) catches a flipped
+    /// or offset rasterisation on either axis.
+    func testTheOutlineIsRasterisedTheRightWayUpForGrading() throws {
+        let cells = FlagGrid.outline(FlagOutlineSpec(layout: "canton", colors: ["blue", "red"], emblem: false))
+        XCTAssertEqual(cells.count, FlagGrid.width * FlagGrid.height)
+        let palette = flagPalette()
+        let red = try XCTUnwrap(palette.firstIndex(of: "red")), blue = try XCTUnwrap(palette.firstIndex(of: "blue"))
+        func cell(_ col: Int, _ row: Int) -> Int { Int(cells[row * FlagGrid.width + col]) }
+        XCTAssertEqual(cell(5, 5), red, "top left is the canton")
+        XCTAssertEqual(cell(FlagGrid.width - 5, 5), blue, "top right")
+        XCTAssertEqual(cell(5, FlagGrid.height - 5), blue, "bottom left")
     }
 }

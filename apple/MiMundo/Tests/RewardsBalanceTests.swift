@@ -67,6 +67,21 @@ final class RewardsBalanceTests: XCTestCase {
         XCTAssertEqual(balance(of: sibling), PointsBalance(earned: 50, spent: 0))
     }
 
+    /// Damaged data reaches the core as it is: a negative award counts as
+    /// nothing, and a huge one doesn't wrap around.
+    func testOddAwardsAreHandedToTheCoreUnchanged() throws {
+        try answer(30)
+        let answers = family.fetchAll(QuizAnswer.self)
+        answers[0].pointsAwarded = -50
+        try answer(20, number: 2) // the 2nd sitting pays ¾: 15
+        try context.save()
+        XCTAssertEqual(balance().earned, 15)
+        answers[0].pointsAwarded = Int.max
+        try context.save()
+        XCTAssertEqual(balance().earned, Int.max, "saturates instead of overflowing")
+        XCTAssertEqual(balance().available, Int.max)
+    }
+
     func testAKidWithNoPointsCantSpendAnotherKidsPoints() throws {
         let sibling = try secondKid()
         try answer(50, by: sibling)

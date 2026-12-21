@@ -35,7 +35,22 @@ mutation testing (`cargo mutants`, see `core/.cargo/mutants.toml`).
 Swift fetches what a rule needs, passes it to Rust as plain values, and
 saves or shows what comes back. A thin Swift wrapper that turns app types
 into Rust records (and back) is fine and expected; the decision itself
-isn't made there.
+isn't made there. A wrapper's doc comment names the Rust function it calls
+(`reward_form`, `camera_clamped`…), so a reader can find the rule.
+
+Text rules count letters as a reader sees them (grapheme clusters, via
+`unicode-segmentation`), the way Swift's `String.count` does: an emoji or
+a flag is one letter. Limits shown in the app (a name's length, the zoom
+range, the cost range) come from Rust, never a second copy in Swift.
+
+## Still in Swift, to move
+
+Rules written before this standard that still live in Swift. Move each
+when that area is next changed, not for its own sake:
+
+- PIN lockout timing (`PIN.lockout(afterFailures:)`).
+- What a parent's verdict on a drawn flag does to its credit
+  (`FlagDrawing.setVerdict`).
 
 ## Checking a change
 

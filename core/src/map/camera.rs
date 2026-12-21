@@ -12,6 +12,10 @@ pub const MAX_FIT_ZOOM: f64 = 24.0;
 const WORLD_MARGIN: f64 = 0.94;
 /// A tap within this many points of a small quiz target picks it.
 pub const FINGERTIP: f64 = 22.0;
+/// Fitting a region leaves this share of its size as margin on each side…
+const FIT_PADDING: f64 = 0.12;
+/// …and at least this much, in map units, so a point still gets some.
+const MIN_FIT_PADDING: f64 = 0.02;
 
 /// The map view on screen, and the world it shows.
 #[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
@@ -77,10 +81,26 @@ impl MapViewport {
     }
 }
 
-fn clamp(value: f64, low: f64, high: f64) -> f64 {
+fn clamp_lenient(value: f64, low: f64, high: f64) -> f64 {
     // Not f64::clamp: that panics if a NaN sneaks in, and the map must
     // never crash on a bad gesture value.
     value.max(low).min(high)
+}
+
+/// The zoom range, for the app's zoom buttons.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ZoomLimits {
+    pub min: f64,
+    pub max: f64,
+}
+
+/// The zoom range [`camera_clamped`] keeps to, for the app's zoom buttons.
+#[uniffi::export]
+pub fn camera_zoom_limits() -> ZoomLimits {
+    ZoomLimits {
+        min: MIN_ZOOM,
+        max: MAX_ZOOM,
+    }
 }
 
 /// Points per map unit for `camera`.
@@ -95,7 +115,7 @@ pub fn camera_points_per_unit(view: MapViewport, camera: MapCameraState) -> f64 
 #[uniffi::export]
 pub fn camera_clamped(view: MapViewport, camera: MapCameraState) -> MapCameraState {
     let zoom = if camera.zoom.is_finite() {
-        clamp(camera.zoom, MIN_ZOOM, MAX_ZOOM)
+        clamp_lenient(camera.zoom, MIN_ZOOM, MAX_ZOOM)
     } else {
         MIN_ZOOM
     };
@@ -109,7 +129,7 @@ pub fn camera_clamped(view: MapViewport, camera: MapCameraState) -> MapCameraSta
         if half.is_nan() || max - min <= 2.0 * half || !center.is_finite() {
             mid
         } else {
-            clamp(center, min + half, max - half)
+            clamp_lenient(center, min + half, max - half)
         }
     };
     MapCameraState {
@@ -145,7 +165,7 @@ pub fn camera_zoomed(
     let (mid_x, mid_y) = (view.width / 2.0, view.visible_mid_y());
     let map_x = camera.center_x + (anchor_x - mid_x) / k;
     let map_y = camera.center_y + (anchor_y - mid_y) / k;
-    let zoom = clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    let zoom = clamp_lenient(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
     let k = view.fit_scale() * zoom;
     camera_clamped(
         view,
@@ -180,8 +200,8 @@ pub fn camera_panned(
 /// most [`MAX_FIT_ZOOM`].
 #[uniffi::export]
 pub fn camera_fitting(view: MapViewport, rect: MapRect) -> MapCameraState {
-    let pad_x = (rect.width() * 0.12).max(0.02);
-    let pad_y = (rect.height() * 0.12).max(0.02);
+    let pad_x = (rect.width() * FIT_PADDING).max(MIN_FIT_PADDING);
+    let pad_y = (rect.height() * FIT_PADDING).max(MIN_FIT_PADDING);
     let wanted_w = rect.width() + 2.0 * pad_x;
     let wanted_h = rect.height() + 2.0 * pad_y;
     let zoom = (view.width / wanted_w).min(view.visible_height() / wanted_h) / view.fit_scale();

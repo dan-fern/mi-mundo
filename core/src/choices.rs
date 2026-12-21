@@ -68,7 +68,7 @@ pub struct QuestionChoices {
 /// Groups of flags too alike to tell apart as small buttons (by ISO code):
 /// no two from one group are offered together. Wrong answers come from the
 /// nearest countries, so neighbours matter most.
-pub const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
+pub(crate) const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["MC", "ID"],             // red over white
     &["TD", "RO", "AD", "MD"], // blue, yellow, red
     &["CO", "EC", "VE"],       // yellow, blue, red
@@ -80,16 +80,26 @@ pub const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["AU", "NZ"],             // blue ensign with stars
 ];
 
+/// FNV-1a, 64-bit: <http://www.isthe.com/chongo/tech/comp/fnv/>.
+const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
+
+/// Shortest word (in letters) that makes two capitals clash.
+const MIN_CLASH_WORD_LETTERS: usize = 4;
+
+/// The codes whose flags must never be offered with `iso2`'s.
+fn look_alikes_of(iso2: &str) -> impl Iterator<Item = &'static str> + '_ {
+    FLAG_LOOK_ALIKE_GROUPS
+        .iter()
+        .filter(move |group| group.contains(&iso2))
+        .flat_map(|group| group.iter().copied())
+        .filter(move |code| *code != iso2)
+}
+
 /// The ISO codes whose flags must never be offered with `iso2`'s, sorted.
 #[uniffi::export]
 pub fn flag_look_alikes(iso2: String) -> Vec<String> {
-    let mut alike: Vec<String> = FLAG_LOOK_ALIKE_GROUPS
-        .iter()
-        .filter(|group| group.contains(&iso2.as_str()))
-        .flat_map(|group| group.iter())
-        .filter(|code| **code != iso2)
-        .map(|code| code.to_string())
-        .collect();
+    let mut alike: Vec<String> = look_alikes_of(&iso2).map(String::from).collect();
     alike.sort();
     alike.dedup();
     alike
@@ -97,13 +107,81 @@ pub fn flag_look_alikes(iso2: String) -> Vec<String> {
 
 /// Distinctive words of a name (4+ letters, not "city"), lowercased: two
 /// capitals sharing one are too close to call ("Jerusalem", "East
-/// Jerusalem").
+/// Jerusalem"). Letters are counted as a reader sees them (grapheme
+/// clusters), as the app always has; the bundled names are NFC.
 fn words(name: &str) -> Vec<String> {
+    use unicode_segmentation::UnicodeSegmentation;
     name.to_lowercase()
         .split(|c: char| !c.is_alphabetic())
-        .filter(|w| w.chars().count() >= 4 && *w != "city")
+        .filter(|w| w.graphemes(true).count() >= MIN_CLASH_WORD_LETTERS && *w != "city")
         .map(String::from)
         .collect()
+}
+
+/// Squared distance between two anchors, wrapping east-west around a map
+/// `map_width` wide.
+fn distance_squared(a: &ChoiceCountry, b: &ChoiceCountry, map_width: f64) -> f64 {
+    let dx = (a.anchor_x - b.anchor_x).abs();
+    let dx = dx.min(map_width - dx);
+    let dy = a.anchor_y - b.anchor_y;
+    dx * dx + dy * dy
+}
+
+/// The countries that may give a wrong answer, nearest first. Equally near
+/// ones keep the map's order (the sort is stable).
+fn nearest_first<'a>(
+    asked: &ChoiceCountry,
+    others: &'a [ChoiceCountry],
+    excluding: &[u32],
+    map_width: f64,
+) -> Vec<&'a ChoiceCountry> {
+    let mut nearest: Vec<(f64, &ChoiceCountry)> = others
+        .iter()
+        .filter(|c| c.index != asked.index && c.independent && !excluding.contains(&c.index))
+        .map(|c| (distance_squared(c, asked, map_width), c))
+        .collect();
+    nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
+    nearest.into_iter().map(|(_, c)| c).collect()
+}
+
+/// The right answer: the name, the code (flags are drawn from codes), or
+/// the main capital. A country with no capital gives an empty answer; the
+/// app never asks a capital question about one
+/// (`QuizTarget.hasCapitalQuestion`), so this only guards bad data.
+fn correct_answer(kind: AskedAbout, asked: &ChoiceCountry) -> String {
+    match kind {
+        AskedAbout::Name => asked.name.clone(),
+        AskedAbout::Flag => asked.code.clone(),
+        AskedAbout::Capital => asked.capitals.first().cloned().unwrap_or_default(),
+    }
+}
+
+/// Each usable wrong answer and whose it is, nearest first.
+fn wrong_answers(
+    kind: AskedAbout,
+    asked: &ChoiceCountry,
+    nearest: &[&ChoiceCountry],
+) -> Vec<(String, u32)> {
+    match kind {
+        AskedAbout::Name => nearest.iter().map(|c| (c.name.clone(), c.index)).collect(),
+        AskedAbout::Flag => nearest
+            .iter()
+            .filter(|c| c.has_flag && !look_alikes_of(&asked.iso2).any(|code| code == c.iso2))
+            .map(|c| (c.code.clone(), c.index))
+            .collect(),
+        AskedAbout::Capital => {
+            let own: Vec<String> = asked.capitals.iter().flat_map(|c| words(c)).collect();
+            nearest
+                .iter()
+                .filter_map(|c| {
+                    let capital = c.capitals.first()?;
+                    let clash = asked.capitals.contains(capital)
+                        || words(capital).iter().any(|w| own.contains(w));
+                    (!clash).then(|| (capital.clone(), c.index))
+                })
+                .collect()
+        }
+    }
 }
 
 /// The buttons for one question about `asked`.
@@ -121,7 +199,8 @@ fn words(name: &str) -> Vec<String> {
 /// capital question, none is one of `asked`'s own capitals or shares a word
 /// with one (both "Jerusalem" and "East Jerusalem" are arguably right). For
 /// a flag question, only countries with a flag, and never a look-alike
-/// ([`FLAG_LOOK_ALIKE_GROUPS`]).
+/// ([`FLAG_LOOK_ALIKE_GROUPS`]). See [`correct_answer`] for a country with
+/// no capital.
 #[uniffi::export]
 pub fn question_choices(
     kind: AskedAbout,
@@ -131,49 +210,9 @@ pub fn question_choices(
     map_width: f64,
     seed: u64,
 ) -> QuestionChoices {
-    let mut nearest: Vec<(f64, &ChoiceCountry)> = others
-        .iter()
-        .filter(|c| c.index != asked.index && c.independent && !excluding.contains(&c.index))
-        .map(|c| {
-            let mut dx = (c.anchor_x - asked.anchor_x).abs();
-            dx = dx.min(map_width - dx);
-            let dy = c.anchor_y - asked.anchor_y;
-            (dx * dx + dy * dy, c)
-        })
-        .collect();
-    // Stable: equally near countries keep the map's order.
-    nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let nearest: Vec<&ChoiceCountry> = nearest.into_iter().map(|(_, c)| c).collect();
-
-    // (answer, whose) for each usable wrong answer, nearest first.
-    let candidates: Vec<(String, u32)> = match kind {
-        AskedAbout::Name => nearest.iter().map(|c| (c.name.clone(), c.index)).collect(),
-        AskedAbout::Flag => {
-            let alike = flag_look_alikes(asked.iso2.clone());
-            nearest
-                .iter()
-                .filter(|c| c.has_flag && !alike.contains(&c.iso2))
-                .map(|c| (c.code.clone(), c.index))
-                .collect()
-        }
-        AskedAbout::Capital => {
-            let own: Vec<String> = asked.capitals.iter().flat_map(|c| words(c)).collect();
-            nearest
-                .iter()
-                .filter_map(|c| {
-                    let capital = c.capitals.first()?;
-                    let clash = asked.capitals.contains(capital)
-                        || words(capital).iter().any(|w| own.contains(w));
-                    (!clash).then(|| (capital.clone(), c.index))
-                })
-                .collect()
-        }
-    };
-    let correct = match kind {
-        AskedAbout::Name => asked.name.clone(),
-        AskedAbout::Flag => asked.code.clone(),
-        AskedAbout::Capital => asked.capitals.first().cloned().unwrap_or_default(),
-    };
+    let nearest = nearest_first(&asked, &others, &excluding, map_width);
+    let candidates = wrong_answers(kind, &asked, &nearest);
+    let correct = correct_answer(kind, &asked);
     let choices = quiz_choices(
         correct.clone(),
         candidates
@@ -184,17 +223,23 @@ pub fn question_choices(
     );
     let owners = choices
         .iter()
-        .map(|answer| ChoiceOwner {
-            answer: answer.clone(),
-            country_index: if *answer == correct {
-                asked.index
+        .map(|answer| {
+            // Every button is the right answer or one of `candidates`
+            // (quiz_choices only picks from those); a shared answer belongs
+            // to the nearest country giving it.
+            let owner = if *answer == correct {
+                Some(asked.index)
             } else {
-                // The nearest country with that answer.
                 candidates
                     .iter()
                     .find(|(a, _)| a == answer)
-                    .map_or(asked.index, |(_, index)| *index)
-            },
+                    .map(|(_, index)| *index)
+            };
+            debug_assert!(owner.is_some(), "button {answer:?} has no owner");
+            ChoiceOwner {
+                answer: answer.clone(),
+                country_index: owner.unwrap_or(asked.index),
+            }
         })
         .collect();
     QuestionChoices {
@@ -207,16 +252,17 @@ pub fn question_choices(
 /// A seed for one question that stays the same within a sitting, so going
 /// to another country and coming back shows the same four buttons (no
 /// re-rolling until only the right answer keeps turning up), but differs
-/// between sittings. FNV-1a over "attempt|country|kind": stable across
-/// launches and devices.
+/// between sittings. FNV-1a over the UTF-8 of "attempt|country|kind", where
+/// the app passes `attempt` as `UUID.uuidString` (upper case, hyphenated)
+/// and `kind` is "name", "capital" or "flag": stable across launches and
+/// devices.
 #[uniffi::export]
 pub fn question_seed(attempt: String, country: String, kind: AskedAbout) -> u64 {
-    let mut hash: u64 = 0xCBF2_9CE4_8422_2325;
-    for byte in format!("{attempt}|{country}|{}", kind.word()).bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01B3);
-    }
-    hash
+    format!("{attempt}|{country}|{}", kind.word())
+        .bytes()
+        .fold(FNV_OFFSET_BASIS, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME)
+        })
 }
 
 #[cfg(test)]
@@ -452,7 +498,12 @@ mod tests {
     #[test]
     fn the_seed_is_pinned_to_what_the_app_used_before() {
         // FNV-1a of "A|FRA|name": the value the Swift version computed, so
-        // a sitting started before this moved keeps its buttons.
+        // a sitting started before this moved keeps its buttons. The Swift
+        // test `testAQuestionSeedIsPinned` checks the app's side.
+        assert_eq!(
+            question_seed("A".into(), "FRA".into(), AskedAbout::Name),
+            0x682D_6E41_016C_52CE
+        );
         assert_eq!(
             question_seed("A".into(), "FRA".into(), AskedAbout::Name),
             fnv(b"A|FRA|name")
@@ -522,6 +573,18 @@ mod tests {
             prop_assert!((1..=4).contains(&made.choices.len()));
             prop_assert_eq!(made.choices.iter().filter(|c| **c == made.correct).count(), 1);
             prop_assert_eq!(made.owners.len(), made.choices.len());
+            let distinct: std::collections::HashSet<&String> = made.choices.iter().collect();
+            prop_assert_eq!(distinct.len(), made.choices.len(), "no button twice");
+            if kind == AskedAbout::Name {
+                // As many buttons as there are different names to offer, up to 4.
+                let offerable: std::collections::HashSet<&String> = map
+                    .iter()
+                    .filter(|c| c.index != asked.index && c.independent && !excluding.contains(&c.index))
+                    .map(|c| &c.name)
+                    .filter(|name| **name != made.correct)
+                    .collect();
+                prop_assert_eq!(made.choices.len(), 4.min(1 + offerable.len()));
+            }
             let alike = flag_look_alikes(asked.iso2.clone());
             for owner in &made.owners {
                 prop_assert!(made.choices.contains(&owner.answer));

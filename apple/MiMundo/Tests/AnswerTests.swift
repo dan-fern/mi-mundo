@@ -375,4 +375,13 @@ final class AnswerTests: XCTestCase {
         XCTAssertNotEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name),
                           QuestionSeed.make(attempt: sitting, country: "FRA", kind: .flag))
     }
+
+    /// The seed for a fixed sitting, pinned: the app passes `uuidString`
+    /// (upper case, hyphenated), and a change there would quietly re-roll
+    /// every saved sitting's buttons. Same value as the old Swift FNV-1a.
+    func testAQuestionSeedIsPinned() throws {
+        let sitting = try XCTUnwrap(UUID(uuidString: "12345678-9abc-def0-1234-56789abcdef0"))
+        XCTAssertEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name), 0x79A8_E347_72C1_079F)
+        XCTAssertEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .flag), 0x95B1_C004_D163_CBFE)
+    }
 }

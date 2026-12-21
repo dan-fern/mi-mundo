@@ -184,6 +184,19 @@ final class RewardsTests: XCTestCase {
         XCTAssertNil(Rewards.validated(name: "Ice cream", costText: "12a"))
         XCTAssertEqual(Reward.costRange, 1...10_000)
         XCTAssertEqual(Reward.maxNameLength, 40)
+        XCTAssertNotNil(Rewards.validated(name: String(repeating: "👨‍👩‍👧", count: 40), cost: 5),
+                        "an emoji is one letter, as Swift counts")
+    }
+
+    /// Ints reach the core unclamped and come back without trapping.
+    func testExtremeNumbersPassThroughTheCore() {
+        XCTAssertNil(Rewards.validated(name: "x", cost: .min))
+        XCTAssertNil(Rewards.validated(name: "x", cost: .max))
+        XCTAssertTrue(PointsBalance(earned: .max, spent: 0).canAfford(1))
+        let deep = PointsBalance(earned: .min, spent: .max)
+        XCTAssertEqual(deep.net, .min, "saturates")
+        XCTAssertEqual(deep.available, 0)
+        XCTAssertFalse(deep.canAfford(1))
     }
 }
 

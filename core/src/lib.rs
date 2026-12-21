@@ -40,8 +40,8 @@ pub use queue::{
 pub use quiz::{quiz_choices, quiz_stars};
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};
 pub use rewards::{
-    Purchase, RewardBalance, RewardForm, reward_affordable, reward_balance, reward_balance_of,
-    reward_cost_limits, reward_form, reward_form_typed, reward_name_max_letters,
+    Purchase, RewardBalance, RewardForm, RewardLimits, reward_affordable, reward_balance,
+    reward_balance_of, reward_form, reward_form_typed, reward_limits,
 };
 pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
 

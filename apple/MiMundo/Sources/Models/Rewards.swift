@@ -70,28 +70,38 @@ extension SchemaV7 {
 extension Reward {
     /// Cheapest and dearest a reward may be (the Rust core's limits).
     static let costRange: ClosedRange<Int> = {
-        let limits = rewardCostLimits()
-        return Int(limits[0])...Int(limits[1])
+        let limits = rewardLimits()
+        return Int(limits.costMin)...Int(limits.costMax)
     }()
     /// Longest a name may be, in letters (the Rust core's limit).
-    static let maxNameLength = Int(rewardNameMaxLetters())
+    static let maxNameLength = Int(rewardLimits().nameMaxLetters)
     static let emojiChoices = ["🍦", "🍪", "🍕", "🎬", "🎮", "📚", "🧸", "🎨", "⚽️", "🛝", "🌙", "🎁"]
 }
 
 /// A kid's points: everything their answers earned, less what they've
 /// spent. What that leaves and what it buys are the Rust core's rules
 /// (`reward_balance_of`, `reward_affordable`).
+/// Worked out once, when made: views read it on every redraw.
 struct PointsBalance: Equatable {
-    var earned: Int
-    var spent: Int
-
-    private var rules: RewardBalance { rewardBalanceOf(earned: Int64(earned), spent: Int64(spent)) }
-
+    let earned: Int
+    let spent: Int
     /// The real balance. It can go below zero (§5.3); parents see this.
-    var net: Int { Int(rules.net) }
-
+    let net: Int
     /// What's left to spend, as the kid sees it: never below zero.
-    var available: Int { Int(rules.available) }
+    let available: Int
+    private let rules: RewardBalance
+
+    init(earned: Int, spent: Int) {
+        self.init(rewardBalanceOf(earned: Int64(earned), spent: Int64(spent)))
+    }
+
+    init(_ rules: RewardBalance) {
+        self.rules = rules
+        earned = Int(rules.earned)
+        spent = Int(rules.spent)
+        net = Int(rules.net)
+        available = Int(rules.available)
+    }
 
     func canAfford(_ cost: Int) -> Bool { rewardAffordable(balance: rules, cost: Int64(cost)) }
 }
@@ -102,7 +112,7 @@ enum Rewards {
         let totals = rewardBalance(
             awarded: answers.map { Int64($0.pointsAwarded) },
             purchases: redemptions.map { Purchase(cost: Int64($0.cost), cancelled: $0.isCancelled) })
-        return PointsBalance(earned: Int(totals.earned), spent: Int(totals.spent))
+        return PointsBalance(totals)
     }
 
     /// Throws if either fetch fails, rather than guessing: a failed fetch of

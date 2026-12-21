@@ -25,6 +25,21 @@ final class MapLayoutTests: XCTestCase {
         assertEqual(camera.center.applying(layout.mapToScreen(camera)), CGPoint(x: 500, y: 80 + 620 / 2))
     }
 
+    /// The drawing transform uses the core's scale, and north stays up
+    /// (larger map y is lower on screen, larger x further right).
+    func testTheTransformUsesTheCoresScaleTheRightWayRound() {
+        let toScreen = layout.mapToScreen(camera)
+        XCTAssertEqual(toScreen.a, layout.pointsPerUnit(camera), accuracy: 1e-9)
+        XCTAssertEqual(toScreen.d, toScreen.a, accuracy: 1e-9, "same scale both ways")
+        XCTAssertEqual(toScreen.b, 0)
+        XCTAssertEqual(toScreen.c, 0)
+        let here = camera.center.applying(toScreen)
+        let east = CGPoint(x: camera.center.x + 1, y: camera.center.y).applying(toScreen)
+        let below = CGPoint(x: camera.center.x, y: camera.center.y + 1).applying(toScreen)
+        XCTAssertEqual(east.x - here.x, layout.pointsPerUnit(camera), accuracy: 0.01)
+        XCTAssertEqual(below.y - here.y, layout.pointsPerUnit(camera), accuracy: 0.01)
+    }
+
     func testTappingWhereAPointIsDrawnFindsThatPoint() {
         let point = CGPoint(x: camera.center.x + 3, y: camera.center.y - 2)
         let screen = point.applying(layout.mapToScreen(camera))

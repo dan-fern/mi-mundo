@@ -47,6 +47,9 @@ chrono-tz = { version = "0.10.4", default-features = false, features = ["std", "
 # in the last bit between macOS, Linux and CPU types).
 libm = "0.2"
 serde_json = { version = "1", optional = true }
+# Counting letters as a reader sees them (grapheme clusters), as Swift
+# does: "👨‍👩‍👧" is one letter, not five.
+unicode-segmentation = "1"
 uniffi = "0.32.2"
 
 [dev-dependencies]
