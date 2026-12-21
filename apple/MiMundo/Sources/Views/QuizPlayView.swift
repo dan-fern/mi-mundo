@@ -27,8 +27,10 @@ struct QuizPlayView: View {
     @State private var attempt: QuizAttempt?
     @State private var targets: [QuizTarget] = []
     @State private var nothingToAsk = false
-    /// What has been answered this sitting: country → kind → was it right.
-    @State private var answered: [UInt32: [QuestionKind: Bool]] = [:]
+    /// What has been answered this sitting: country → kind → the share of
+    /// its points it earned, in percent (100 right, 75 or 50 for a nearly
+    /// right drawing, 0 to learn).
+    @State private var answered: [UInt32: [QuestionKind: Int]] = [:]
     @State private var points = 0
     @State private var question: ActiveQuestion?
     /// After a wrong name answer: the country that was picked, shown on the
@@ -94,6 +96,12 @@ struct QuizPlayView: View {
             guard let credit = freehand?.grade.credit, credit == .mirrored || credit == .colours else { return nil }
             return credit
         }
+        /// The share of the points earned, in percent (the Rust core's
+        /// credit for a drawing).
+        var creditPercent: Int {
+            if isRight { return 100 }
+            return partialCredit.map { Int(drawCreditPercent(credit: $0)) } ?? 0
+        }
     }
 
     enum FlagMode: Equatable {
@@ -109,7 +117,7 @@ struct QuizPlayView: View {
             }
 
             VStack {
-                topBar
+                topArea
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                         topBarBottom = $0
                     }
@@ -205,19 +213,29 @@ struct QuizPlayView: View {
     }
 
     private var marks: [UInt32: QuizMark] {
-        var marks = Dictionary(uniqueKeysWithValues: targets.map { target in
-            guard isDone(target) else { return (target.id, QuizMark.todo) }
-            let allRight = answered[target.id]?.values.allSatisfy { $0 } ?? false
-            return (target.id, allRight ? QuizMark.right : .missed)
-        })
-        if let wrongPick, marks[wrongPick] == nil { marks[wrongPick] = .missed }
+        var marks: [UInt32: QuizMark] = [:]
+        for target in targets {
+            marks[target.id] = mark(for: target)
+        }
+        if let wrongPick, marks[wrongPick] == nil { marks[wrongPick] = .picked }
         return marks
+    }
+
+    private func mark(for target: QuizTarget) -> QuizMark {
+        guard isDone(target) else { return .todo }
+        let credits: [Int] = Array((answered[target.id] ?? [:]).values)
+        return .done(QuizResult(credits: credits))
     }
 
     /// Countries whose river, lake and landmark names may show: finished,
     /// and named correctly (or never asked for their name).
     private var revealed: Set<UInt32> {
-        Set(targets.filter { isDone($0) && answered[$0.id]?[.name] != false }.map(\.id))
+        Set(targets.filter { isDone($0) && namedRight($0) }.map(\.id))
+    }
+
+    private func namedRight(_ target: QuizTarget) -> Bool {
+        guard let credit = answered[target.id]?[.name] else { return true }
+        return credit >= 100
     }
 
     /// Countries whose own name is drawn: once the name question is behind
@@ -230,6 +248,18 @@ struct QuizPlayView: View {
     }
 
     // MARK: Top bar
+
+    /// The top bar, and under it a key to the results once there are any.
+    private var topArea: some View {
+        VStack(spacing: 10) {
+            topBar
+            let results = QuizResult.present(in: marks)
+            if !results.isEmpty {
+                QuizResultLegend(results: results)
+                    .transition(.opacity)
+            }
+        }
+    }
 
     private var topBar: some View {
         HStack(spacing: 14) {
@@ -295,7 +325,11 @@ struct QuizPlayView: View {
 
     private var remaining: Int { targets.count { !isDone($0) } }
     private var totalQuestions: Int { targets.reduce(0) { $0 + $1.kinds.count } }
-    private var correctCount: Int { answered.values.reduce(0) { $0 + $1.values.count { $0 } } }
+    /// Every answer's credit this sitting, in percent.
+    private var credits: [Int] { answered.values.flatMap(\.values) }
+    /// Right answers, for the stars: a nearly right drawing doesn't count
+    /// (that's a scoring rule; UX review D10 left it as it is).
+    private var correctCount: Int { credits.count { $0 >= 100 } }
 
     private func start() {
         guard attempt == nil, !nothingToAsk, let atlas = atlasStore.atlas else { return }
@@ -314,9 +348,10 @@ struct QuizPlayView: View {
         let earlier = (try? context.fetch(FetchDescriptor<QuizAnswer>(
             predicate: #Predicate { $0.attemptID == attemptID }))) ?? []
         let idOf = Dictionary(targets.map { ($0.country.meta.id, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let drawingCredit = QuizPlay.drawingCredits(for: earlier, in: context)
         for answer in earlier {
             guard let id = idOf[answer.countryID], let kind = answer.kind else { continue }
-            answered[id, default: [:]][kind] = answer.correct
+            answered[id, default: [:]][kind] = answer.correct ? 100 : (drawingCredit[answer.id] ?? 0)
             points += answer.pointsAwarded
         }
         if let bounds = Self.bounds(of: targets.map(\.country)) {
@@ -417,7 +452,7 @@ struct QuizPlayView: View {
         let right = asked.isRight
         withAnimation(reduceMotion ? nil : .snappy) {
             question = asked
-            answered[target.id, default: [:]][asked.kind] = right
+            answered[target.id, default: [:]][asked.kind] = asked.creditPercent
             points += asked.earned
             // Show where the wrong pick is: the country tapped by name, or
             // the country whose flag was picked.

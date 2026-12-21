@@ -15,6 +15,7 @@ pub mod pin;
 pub mod queue;
 pub mod quiz;
 pub mod random_quiz;
+pub mod results;
 pub mod rewards;
 pub mod scoring;
 
@@ -41,6 +42,9 @@ pub use queue::{
 };
 pub use quiz::{quiz_choices, quiz_stars};
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};
+pub use results::{
+    AnswerOutcome, CountryResult, ResultTally, answer_outcome, country_result, result_tally,
+};
 pub use rewards::{
     Purchase, RewardBalance, RewardForm, RewardLimits, reward_affordable, reward_balance,
     reward_balance_of, reward_form, reward_form_typed, reward_limits,
