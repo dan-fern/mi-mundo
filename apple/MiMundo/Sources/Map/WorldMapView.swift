@@ -118,60 +118,71 @@ struct WorldMapView: View {
             // camera once and the canvas animates itself, so this isn't
             // rebuilt per frame.)
             let elements = accessibilityElements(size)
-            MapCanvas(atlas: atlas, camera: camera, selection: selection,
-                      layout: MapLayout(atlas: atlas, size: size, insets: insets),
-                      labelMode: labelMode,
-                      covered: insets.avoid + [Self.controlsRect(in: size)],
-                      chosen: chosen, showsCountryNames: showsCountryNames,
-                      namedCountries: namedCountries, marks: marks,
-                      quizHighlight: quizHighlight)
-                // Map labels are already big; past this they mostly collide
-                // and vanish, so they stop growing (the card keeps growing).
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .contentShape(.rect)
-                .gesture(panAndZoom(size: size))
-                .onChange(of: gestureActive) { _, active in
-                    if !active { gesture = nil }
-                }
-                .onTapGesture(coordinateSpace: .local) { location in
-                    select(at: location, size: size)
-                }
-                .onChange(of: size) { _, newSize in
-                    camera = layout(newSize).clamped(camera)
-                }
-                .onAppear {
-                    if let fit { camera = layout(size).camera(fitting: fit.rect) }
-                }
-                .onChange(of: fit) { _, fit in
-                    guard let fit else { return }
-                    let target = layout(size).camera(fitting: fit.rect)
-                    if reduceMotion {
-                        camera = target
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.6)) { camera = target }
-                    }
-                }
-                .accessibilityElement()
-                .accessibilityLabel(MapAccessibility.label(rules: accessibilityRules))
-                .accessibilityValue(MapAccessibility.value(camera: camera,
-                                                           listedCount: listsCountries ? elements.count : nil))
-                .accessibilityHint(accessibilityHintText)
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: zoom(by: 2, size: size)
-                    case .decrement: zoom(by: 0.5, size: size)
-                    @unknown default: break
-                    }
-                }
-                .accessibilityAction(named: "Show the whole world") { showWholeWorld(size: size) }
-                .accessibilityAction(named: "Look left") { look(by: CGSize(width: size.width / 3, height: 0), size: size) }
-                .accessibilityAction(named: "Look right") { look(by: CGSize(width: -size.width / 3, height: 0), size: size) }
-                .accessibilityAction(named: "Look up") { look(by: CGSize(width: 0, height: size.height / 3), size: size) }
-                .accessibilityAction(named: "Look down") { look(by: CGSize(width: 0, height: -size.height / 3), size: size) }
+            let canvas = MapCanvas(atlas: atlas, camera: camera, selection: selection,
+                                   layout: MapLayout(atlas: atlas, size: size, insets: insets),
+                                   labelMode: labelMode,
+                                   covered: insets.avoid + [Self.controlsRect(in: size)],
+                                   chosen: chosen, showsCountryNames: showsCountryNames,
+                                   namedCountries: namedCountries, marks: marks,
+                                   quizHighlight: quizHighlight)
+            // Map labels are already big; past this they mostly collide
+            // and vanish, so they stop growing (the card keeps growing).
+            let touchable = interactive(canvas.dynamicTypeSize(...DynamicTypeSize.xxxLarge), size: size)
+            readable(touchable, size: size, elements: elements)
                 .overlay { countryElements(elements, size: size) }
                 .overlay(alignment: .bottomLeading) { controls(size: size) }
         }
         .background(MapCanvas.space)
+    }
+
+    /// Pan, pinch, tap, and following the quiz's `fit` and the view's size.
+    private func interactive(_ canvas: some View, size: CGSize) -> some View {
+        canvas
+            .contentShape(.rect)
+            .gesture(panAndZoom(size: size))
+            .onChange(of: gestureActive) { _, active in
+                if !active { gesture = nil }
+            }
+            .onTapGesture(coordinateSpace: .local) { location in
+                select(at: location, size: size)
+            }
+            .onChange(of: size) { _, newSize in
+                camera = layout(newSize).clamped(camera)
+            }
+            .onAppear {
+                if let fit { camera = layout(size).camera(fitting: fit.rect) }
+            }
+            .onChange(of: fit) { _, fit in
+                guard let fit else { return }
+                let target = layout(size).camera(fitting: fit.rect)
+                if reduceMotion {
+                    camera = target
+                } else {
+                    withAnimation(.easeInOut(duration: 0.6)) { camera = target }
+                }
+            }
+    }
+
+    /// What VoiceOver says the map is, and what it can do without gestures.
+    private func readable(_ map: some View, size: CGSize, elements: [MapElement]) -> some View {
+        let value = MapAccessibility.value(camera: camera, listedCount: listsCountries ? elements.count : nil)
+        return map
+            .accessibilityElement()
+            .accessibilityLabel(MapAccessibility.label(rules: accessibilityRules))
+            .accessibilityValue(value)
+            .accessibilityHint(accessibilityHintText)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: zoom(by: 2, size: size)
+                case .decrement: zoom(by: 0.5, size: size)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Show the whole world") { showWholeWorld(size: size) }
+            .accessibilityAction(named: "Look left") { look(by: CGSize(width: size.width / 3, height: 0), size: size) }
+            .accessibilityAction(named: "Look right") { look(by: CGSize(width: -size.width / 3, height: 0), size: size) }
+            .accessibilityAction(named: "Look up") { look(by: CGSize(width: 0, height: size.height / 3), size: size) }
+            .accessibilityAction(named: "Look down") { look(by: CGSize(width: 0, height: -size.height / 3), size: size) }
     }
 
     /// Where the zoom buttons sit (bottom left), so labels avoid them.
