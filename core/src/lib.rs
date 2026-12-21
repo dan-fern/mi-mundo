@@ -3,22 +3,30 @@
 //! Everything marked `#[uniffi::export]` is callable from Swift.
 
 pub mod attendance;
+pub mod choices;
 #[cfg(feature = "mapgen")]
 pub mod datagen;
 pub mod days;
+pub mod flag_shapes;
 pub mod flags;
 pub mod freehand;
 pub mod map;
 pub mod queue;
 pub mod quiz;
 pub mod random_quiz;
+pub mod rewards;
 pub mod scoring;
 
 pub use attendance::{
     AttendanceSummary, attendance_level, attendance_level_for, attendance_summary, day_streak,
     days_played_last_7,
 };
+pub use choices::{
+    AskedAbout, ChoiceCountry, ChoiceOwner, QuestionChoices, flag_look_alikes, question_choices,
+    question_seed,
+};
 pub use days::{game_day, game_day_label};
+pub use flag_shapes::{FlagRegion, FlagShape, flag_layout_shapes, flag_region_at};
 pub use flags::{
     FlagOutlineGrade, flag_colours_match, flag_layout_choices, flag_layout_regions, flag_palette,
     grade_flag_outline,
@@ -31,6 +39,10 @@ pub use queue::{
 };
 pub use quiz::{quiz_choices, quiz_stars};
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};
+pub use rewards::{
+    Purchase, RewardBalance, RewardForm, RewardLimits, reward_affordable, reward_balance,
+    reward_balance_of, reward_form, reward_form_typed, reward_limits,
+};
 pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
 
 uniffi::setup_scaffolding!();

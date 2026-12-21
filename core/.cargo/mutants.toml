@@ -14,4 +14,10 @@ exclude_re = [
     "src/freehand.rs:.*replace < with <= in colour_areas",
     # A colour never graded (g == 0) is never matched (m == 0) either.
     "src/freehand.rs:.*replace > with >= in grade_as_drawn",
+    # Ray casting counts crossings to the left or to the right: same answer;
+    # < or <= differ only exactly on an edge.
+    "src/flag_shapes.rs:.*replace < with (>|<=) in shape_contains",
+    # A zero-width or zero-height ellipse contains nothing either way (the
+    # division gives an infinity or NaN, which fails the test).
+    "src/flag_shapes.rs:.*replace \\|\\| with && in shape_contains",
 ]

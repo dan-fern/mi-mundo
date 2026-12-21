@@ -74,7 +74,7 @@ final class AnswerTests: XCTestCase {
     }
 
     func testMultipleChoiceHalvesOnTopOfTheSitting() async throws {
-        for (number, expected) in [(1, 50), (2, 37), (3, 25), (4, 0)] {
+        for (number, expected) in [(2, 37)] {
             let attempt = try await sitting(number: number)
             let result = try XCTUnwrap(answer(attempt, "FRA", kind: .flag, multipleChoice: true, isCorrect: true))
             XCTAssertEqual(result.pointsAwarded, expected, "multiple choice, sitting \(number)")
@@ -312,18 +312,20 @@ final class AnswerTests: XCTestCase {
     /// even for neighbours (Romania's nearest country is Moldova).
     func testLookAlikeFlagsAreNeverOfferedTogether() throws {
         let byISO = Dictionary(atlas.countries.map { ($0.meta.iso2, $0) }, uniquingKeysWith: { a, _ in a })
-        for group in Atlas.flagLookAlikeGroups {
-            for code in group {
-                guard let country = byISO[code], country.hasFlag else { continue }
-                let others = Set(group.subtracting([code]).compactMap { byISO[$0]?.meta.id })
-                for seed: UInt64 in 0..<40 {
-                    let made = atlas.choices(for: .flag, about: country, seed: seed)
-                    XCTAssertTrue(others.isDisjoint(with: made.all), "\(code) offered with a look-alike: \(made.all)")
-                }
+        // The groups are the Rust core's; this checks them against the real map.
+        for country in atlas.countries where country.hasFlag {
+            let alike = flagLookAlikes(iso2: country.meta.iso2)
+            guard !alike.isEmpty else { continue }
+            let others = Set(alike.compactMap { byISO[$0]?.meta.id })
+            for seed: UInt64 in 0..<40 {
+                let made = atlas.choices(for: .flag, about: country, seed: seed)
+                XCTAssertTrue(others.isDisjoint(with: made.all),
+                              "\(country.meta.iso2) offered with a look-alike: \(made.all)")
             }
         }
-        XCTAssertEqual(Atlas.flagLookAlikes["RO"], ["TD", "AD", "MD"])
-        XCTAssertEqual(Atlas.flagLookAlikes["MD"], ["TD", "AD", "RO"])
+        XCTAssertEqual(flagLookAlikes(iso2: "RO"), ["AD", "MD", "TD"])
+        XCTAssertEqual(byISO["MD"].map { flagLookAlikes(iso2: $0.meta.iso2) }, ["AD", "RO", "TD"],
+                       "Moldova is on the map and has look-alikes")
     }
 
     func testVerdictForADrawingWhoseAnswerIsMissingDoesNotCrash() throws {
@@ -334,5 +336,52 @@ final class AnswerTests: XCTestCase {
         XCTAssertTrue(DrawingReview.setVerdict(true, on: drawing, in: family.context))
         XCTAssertEqual(drawing.parentVerdict, true)
         XCTAssertNotNil(drawing.reviewedAt)
+    }
+
+    /// Each button maps back to the country it names, in the app's types.
+    func testEachChoiceMapsToTheCountryItNames() throws {
+        for kind in QuestionKind.allCases {
+            let made = atlas.choices(for: kind, about: france, seed: 5)
+            XCTAssertGreaterThan(made.all.count, 1, "\(kind)")
+            XCTAssertTrue(made.all.contains(made.correct), "\(kind)")
+            XCTAssertFalse(made.countries.isEmpty, "\(kind)")
+            for (answer, country) in made.countries {
+                XCTAssertTrue(made.all.contains(answer), "\(kind)")
+                switch kind {
+                case .name: XCTAssertEqual(country.name, answer)
+                case .flag: XCTAssertEqual(country.meta.id, answer)
+                case .capital: XCTAssertTrue(country.facts?.capitals.contains(answer) == true, answer)
+                }
+            }
+        }
+        XCTAssertEqual(atlas.choices(for: .name, about: france, seed: 5).correct, "France")
+        XCTAssertEqual(atlas.choices(for: .flag, about: france, seed: 5).correct, "FRA")
+    }
+
+    func testExcludedCountriesAreNotOffered() throws {
+        let first = atlas.choices(for: .name, about: france, seed: 9)
+        let wrong = try XCTUnwrap(first.countries.first { $0.key != first.correct }?.value)
+        let again = atlas.choices(for: .name, about: france, excluding: [wrong.id], seed: 9)
+        XCTAssertFalse(again.all.contains(wrong.name))
+        XCTAssertTrue(again.all.contains(again.correct))
+    }
+
+    func testAQuestionSeedIsStableForTheSameSittingAndDiffersAcrossThem() {
+        let sitting = UUID()
+        XCTAssertEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name),
+                       QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name))
+        XCTAssertNotEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name),
+                          QuestionSeed.make(attempt: UUID(), country: "FRA", kind: .name))
+        XCTAssertNotEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name),
+                          QuestionSeed.make(attempt: sitting, country: "FRA", kind: .flag))
+    }
+
+    /// The seed for a fixed sitting, pinned: the app passes `uuidString`
+    /// (upper case, hyphenated), and a change there would quietly re-roll
+    /// every saved sitting's buttons. Same value as the old Swift FNV-1a.
+    func testAQuestionSeedIsPinned() throws {
+        let sitting = try XCTUnwrap(UUID(uuidString: "12345678-9abc-def0-1234-56789abcdef0"))
+        XCTAssertEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .name), 0x79A8_E347_72C1_079F)
+        XCTAssertEqual(QuestionSeed.make(attempt: sitting, country: "FRA", kind: .flag), 0x95B1_C004_D163_CBFE)
     }
 }

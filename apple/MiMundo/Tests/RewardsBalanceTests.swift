@@ -3,8 +3,9 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// Edge cases of a kid's points balance: whose answers count, what part
-/// credit, retakes and hints award, and which redemptions are spent.
+/// Which records go into a kid's balance: whose answers, which sittings,
+/// which redemptions. The arithmetic is the Rust core's (`reward_balance`,
+/// tested there); these check what the app fetches and hands it.
 @MainActor
 final class RewardsBalanceTests: XCTestCase {
     private var family: Family!
@@ -14,13 +15,10 @@ final class RewardsBalanceTests: XCTestCase {
         family = try Family()
     }
 
-    /// Records one answer for `profile` (the kid by default) in its own
-    /// sitting number `number`. Points are what the scoring rules award:
-    /// base × attempt share (1st full, 2nd ¾, 3rd ½, later 0) × credit.
-    @discardableResult
+    /// Records one right answer for `profile` (the kid by default) in its
+    /// own sitting number `number` (2nd sitting pays ¾).
     private func answer(_ base: Int, by profile: Profile? = nil, number: Int = 1,
-                        creditPercent: Int? = nil, colourHint: Bool = false,
-                        correct: Bool = true, finished: Bool = true) throws -> QuizAnswer {
+                        finished: Bool = true) throws {
         let who = profile ?? family.kid
         let quiz = family.fetchAll(QuizSet.self).first ?? family.addQuiz("Europe")
         let attempt = QuizAttempt(profile: who, quiz: quiz, run: 1, day: 1, number: number,
@@ -28,14 +26,12 @@ final class RewardsBalanceTests: XCTestCase {
         if finished { attempt.finishedAt = TestSupport.lastMinute }
         context.insert(attempt)
         let answer = QuizAnswer(attempt: attempt, countryID: "FRA", kind: .flag,
-                                chosen: correct ? "FRA" : "ESP", chosenCountryID: nil,
+                                chosen: "FRA", chosenCountryID: nil,
                                 correctAnswer: "FRA", choices: [],
                                 basePoints: base, multipleChoice: false,
-                                creditPercent: creditPercent, colourHint: colourHint,
                                 askedAt: nil, answeredAt: TestSupport.morning)
         context.insert(answer)
         try context.save()
-        return answer
     }
 
     private func reward(_ name: String = "Ice cream", cost: Int) throws -> Reward {
@@ -71,6 +67,21 @@ final class RewardsBalanceTests: XCTestCase {
         XCTAssertEqual(balance(of: sibling), PointsBalance(earned: 50, spent: 0))
     }
 
+    /// Damaged data reaches the core as it is: a negative award counts as
+    /// nothing, and a huge one doesn't wrap around.
+    func testOddAwardsAreHandedToTheCoreUnchanged() throws {
+        try answer(30)
+        let answers = family.fetchAll(QuizAnswer.self)
+        answers[0].pointsAwarded = -50
+        try answer(20, number: 2) // the 2nd sitting pays ¾: 15
+        try context.save()
+        XCTAssertEqual(balance().earned, 15)
+        answers[0].pointsAwarded = Int.max
+        try context.save()
+        XCTAssertEqual(balance().earned, Int.max, "saturates instead of overflowing")
+        XCTAssertEqual(balance().available, Int.max)
+    }
+
     func testAKidWithNoPointsCantSpendAnotherKidsPoints() throws {
         let sibling = try secondKid()
         try answer(50, by: sibling)
@@ -79,44 +90,7 @@ final class RewardsBalanceTests: XCTestCase {
         XCTAssertEqual(balance(of: sibling).available, 50)
     }
 
-    func testAParentsAnswersToTheSameQuizNeverCountForTheKid() throws {
-        try answer(10)
-        try answer(40, by: family.parent)
-        XCTAssertEqual(balance(), PointsBalance(earned: 10, spent: 0))
-        XCTAssertEqual(balance(of: family.parent).earned, 40, "the answers are stored, just not spendable")
-    }
-
-    // MARK: - What answers award
-
-    func testWrongAnswerEarnsNothing() throws {
-        try answer(50, correct: false)
-        XCTAssertEqual(balance().earned, 0)
-    }
-
-    func testPartCreditAnswersAddWhatTheyWereAwarded() throws {
-        let mirror = try answer(100, creditPercent: 75)
-        let colours = try answer(100, creditPercent: 50)
-        XCTAssertEqual(mirror.pointsAwarded, 75)
-        XCTAssertEqual(colours.pointsAwarded, 50)
-        XCTAssertEqual(balance().earned, 125)
-    }
-
-    func testRetakesAddWhatEachSittingWasAwarded() throws {
-        try answer(100, number: 1)
-        try answer(100, number: 2)
-        try answer(100, number: 3)
-        try answer(100, number: 4)
-        // 100 + 75 + 50, and the 4th sitting is just for fun.
-        XCTAssertEqual(balance().earned, 225)
-    }
-
-    func testColourHintDeductionsAreInTheBalance() throws {
-        let hinted = try answer(16, colourHint: true)
-        let hintedMirror = try answer(16, creditPercent: 75, colourHint: true)
-        XCTAssertEqual(hinted.pointsAwarded, 12)
-        XCTAssertEqual(hintedMirror.pointsAwarded, 9)
-        XCTAssertEqual(balance().earned, 21)
-    }
+    // MARK: - Which records count
 
     func testAnswersFromAnUnfinishedSittingAlreadyCount() throws {
         try answer(10, finished: true)
@@ -124,16 +98,6 @@ final class RewardsBalanceTests: XCTestCase {
         // 10 + 15 (second sitting pays ¾ of 20)
         XCTAssertEqual(balance().earned, 25)
     }
-
-    func testANegativeAwardInCorruptDataDoesNotReduceEarned() throws {
-        try answer(30)
-        let corrupt = try answer(10)
-        corrupt.pointsAwarded = -50
-        try context.save()
-        XCTAssertEqual(balance().earned, 30)
-    }
-
-    // MARK: - Spending
 
     func testCancelledRedemptionsDontCountButWaitingAndGivenOnesDo() throws {
         try answer(100)
@@ -147,39 +111,4 @@ final class RewardsBalanceTests: XCTestCase {
         XCTAssertEqual(balance().available, 70)
     }
 
-    func testManyRedemptionsSumCorrectly() throws {
-        try answer(100)
-        let sweet = try reward(cost: 7)
-        for _ in 0..<10 {
-            _ = try Rewards.redeem(sweet, by: family.kid, in: context).get()
-        }
-        XCTAssertEqual(family.fetchAll(Redemption.self).count, 10)
-        XCTAssertEqual(balance(), PointsBalance(earned: 100, spent: 70))
-        XCTAssertEqual(balance().available, 30)
-    }
-
-    func testCostEqualToAvailableCanBeBoughtAgainAfterACancellation() throws {
-        try answer(20)
-        let ice = try reward(cost: 20)
-        let first = try Rewards.redeem(ice, by: family.kid, in: context).get()
-        XCTAssertEqual(error(Rewards.redeem(ice, by: family.kid, in: context)), .notEnoughPoints)
-        XCTAssertTrue(Rewards.cancel(first, in: context))
-        XCTAssertNoThrow(try Rewards.redeem(ice, by: family.kid, in: context).get())
-        XCTAssertEqual(balance(), PointsBalance(earned: 20, spent: 20))
-        XCTAssertEqual(balance().available, 0)
-    }
-
-    func testEarningMoreAfterGoingBelowZeroOnlyCountsTheSurplusOverWhatWasSpent() throws {
-        let drawing = try answer(25)
-        _ = try Rewards.redeem(try reward(cost: 25), by: family.kid, in: context).get()
-        // A parent overturns the drawing down to 10 after the points were spent.
-        drawing.pointsAwarded = 10
-        try context.save()
-        XCTAssertEqual(balance(), PointsBalance(earned: 10, spent: 25))
-        XCTAssertEqual(balance().available, 0)
-        // Today's code keeps the debt: earning 20 more leaves 30 - 25.
-        try answer(20, number: 1)
-        XCTAssertEqual(balance(), PointsBalance(earned: 30, spent: 25))
-        XCTAssertEqual(balance().available, 5)
-    }
 }

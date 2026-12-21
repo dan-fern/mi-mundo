@@ -1,4 +1,5 @@
 import Foundation
+import MiMundoCore
 import SwiftData
 import SwiftUI
 
@@ -67,35 +68,51 @@ extension SchemaV7 {
 }
 
 extension Reward {
-    static let costRange = 1...10_000
-    /// Long enough for "Pick the movie on Friday", short enough to fit a card.
-    static let maxNameLength = 40
+    /// Cheapest and dearest a reward may be (the Rust core's limits).
+    static let costRange: ClosedRange<Int> = {
+        let limits = rewardLimits()
+        return Int(limits.costMin)...Int(limits.costMax)
+    }()
+    /// Longest a name may be, in letters (the Rust core's limit).
+    static let maxNameLength = Int(rewardLimits().nameMaxLetters)
     static let emojiChoices = ["🍦", "🍪", "🍕", "🎬", "🎮", "📚", "🧸", "🎨", "⚽️", "🛝", "🌙", "🎁"]
 }
 
-/// A kid's points: everything their answers earned, less what they've spent.
+/// A kid's points: everything their answers earned, less what they've
+/// spent. What that leaves and what it buys are the Rust core's rules
+/// (`reward_balance_of`, `reward_affordable`).
+/// Worked out once, when made: views read it on every redraw.
 struct PointsBalance: Equatable {
-    var earned: Int
-    var spent: Int
+    let earned: Int
+    let spent: Int
+    /// The real balance. It can go below zero (§5.3); parents see this.
+    let net: Int
+    /// What's left to spend, as the kid sees it: never below zero.
+    let available: Int
+    private let rules: RewardBalance
 
-    /// The real balance. It can go below zero (§5.3): a parent marking a
-    /// flag drawing wrong after its points were spent takes earned below
-    /// spent, and later points pay that back first. Parents see this.
-    var net: Int { earned - spent }
+    init(earned: Int, spent: Int) {
+        self.init(rewardBalanceOf(earned: Int64(earned), spent: Int64(spent)))
+    }
 
-    /// What's left to spend, as the kid sees it: never below zero, so a kid
-    /// never sees a debt.
-    var available: Int { max(net, 0) }
+    init(_ rules: RewardBalance) {
+        self.rules = rules
+        earned = Int(rules.earned)
+        spent = Int(rules.spent)
+        net = Int(rules.net)
+        available = Int(rules.available)
+    }
 
-    func canAfford(_ cost: Int) -> Bool { cost > 0 && cost <= available }
+    func canAfford(_ cost: Int) -> Bool { rewardAffordable(balance: rules, cost: Int64(cost)) }
 }
 
 enum Rewards {
     /// Parents have no balance (§3.8): their points are only for comparing.
     static func balance(answers: [QuizAnswer], redemptions: [Redemption]) -> PointsBalance {
-        PointsBalance(
-            earned: answers.reduce(0) { $0 + max($1.pointsAwarded, 0) },
-            spent: redemptions.reduce(0) { $0 + ($1.isCancelled ? 0 : $1.cost) })
+        let totals = rewardBalance(
+            awarded: answers.map { Int64($0.pointsAwarded) },
+            purchases: redemptions.map { Purchase(cost: Int64($0.cost), cancelled: $0.isCancelled) })
+        return PointsBalance(totals)
     }
 
     /// Throws if either fetch fails, rather than guessing: a failed fetch of
@@ -160,20 +177,15 @@ enum Rewards {
     }
 
     /// The trimmed name and a cost inside `Reward.costRange`, or nil if the
-    /// form can't be saved yet.
+    /// form can't be saved yet (`reward_form` in the Rust core).
     static func validated(name: String, cost: Int) -> (name: String, cost: Int)? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.count <= Reward.maxNameLength, Reward.costRange.contains(cost) else { return nil }
-        return (trimmed, cost)
+        rewardForm(name: name, cost: Int64(cost)).map { ($0.name, Int($0.cost)) }
     }
 
-    /// The same, for the cost as typed: digits only (spaces around are
-    /// fine), so "", "12a" or "-5" can't be saved.
+    /// The same, for the cost as typed: plain digits only, so "", "12a" or
+    /// "-5" can't be saved (`reward_form_typed`).
     static func validated(name: String, costText: String) -> (name: String, cost: Int)? {
-        let digits = costText.trimmingCharacters(in: .whitespaces)
-        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber),
-              let cost = Int(digits) else { return nil }
-        return validated(name: name, cost: cost)
+        rewardFormTyped(name: name, costText: costText).map { ($0.name, Int($0.cost)) }
     }
 }
 

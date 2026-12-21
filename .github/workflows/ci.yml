@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Nightly, so the UI tests (main only, below) also catch slow breakage.
+  # Nightly: the slow, thorough checks that would bloat every PR (all five
+  # UI tests, mutation tests of the whole core, 1024-case property tests,
+  # coverage). PRs and pushes keep to the quick ones (~10 min).
   schedule:
     - cron: "17 6 * * *"
   # By hand from the Actions tab (or gh workflow run), e.g. to try a branch.
@@ -22,41 +24,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: Rust checks + iPad simulator build
-    # Apple Silicon runner: the project only builds on arm64 Macs.
-    runs-on: macos-15
-    timeout-minutes: 30
-    env:
-      # Pinned so a runner-image update can't change the toolchain under us.
-      # Bump deliberately (and check the path exists on the image).
-      XCODE_APP: /Applications/Xcode_16.4.app
+  # The Rust core's own checks. Pure Rust, so on Linux: it starts sooner
+  # and costs less than a macOS runner, and a Rust failure shows in a few
+  # minutes instead of after the iPad build. Runs alongside the app job.
+  rust:
+    name: Rust checks
+    runs-on: ubuntu-latest
+    # ~2 min warm, ~6 cold.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      # Flag data vs the flag pictures. About 2 s (needs macOS `sips`), so it
-      # goes first: a mismatch fails the run before the long steps start. It
-      # rewrites FlagLayouts.json, which must come out identical to the commit.
-      - name: Flag layouts match the pictures
-        run: |
-          python3 -I tools/check-flag-layouts.py
-          git diff --exit-code -- apple/MiMundo/Resources/FlagLayouts.json
-
-      - name: Select Xcode
-        run: |
-          sudo xcode-select -s "$XCODE_APP"
-          xcodebuild -version
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      # rustup is preinstalled; core/rust-toolchain.toml makes it install the
-      # pinned Rust version and iOS targets on first use.
-      # PR runs can only restore caches saved from main (or their own ref), so
-      # only main saves: one shared cache instead of a dead one per PR.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+          key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format
@@ -68,12 +50,12 @@ jobs:
         run: cargo clippy --all-targets --features cli,mapgen -- -D warnings
 
       # --features mapgen also runs the map-data generator tests. Property
-      # tests run 64 cases each on PRs and main to keep CI quick, and 256 in
-      # the nightly run (256 is also the local default).
+      # tests run 64 cases each on PRs and main to keep CI quick, and 1024 in
+      # the nightly run (256 is the local default).
       - name: Rust tests
         working-directory: core
         env:
-          PROPTEST_CASES: ${{ github.event_name == 'schedule' && '256' || '64' }}
+          PROPTEST_CASES: ${{ github.event_name == 'schedule' && '1024' || '64' }}
         run: cargo test --features mapgen
 
       # The committed map data must be exactly what the tools produce from the
@@ -108,6 +90,104 @@ jobs:
             tools/wikidata-facts.json tools/wikidata-landmarks.json tools/wikidata-capitals.json tools/facts-overrides.json \
             "$RUNNER_TEMP/Countries.json"
           cmp "$RUNNER_TEMP/Countries.json" apple/MiMundo/Resources/Countries.json
+
+  # Nightly (and by hand): break the whole Rust core in small ways (cargo
+  # mutants) and check a test notices each one. Rules belong in Rust
+  # (docs/ARCHITECTURE.md), so their tests should catch real mistakes.
+  # Mutants that can't change behaviour are listed in
+  # core/.cargo/mutants.toml. ~1,600 mutants in 4 shards of ~30 min each,
+  # side by side; too slow for every PR (it was 30 of a PR run's 31 min).
+  mutants:
+    name: Rust mutation tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: linux
+          save-if: false
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+
+      # Few property-test cases per mutant (each mutant runs every test),
+      # from a fixed seed, so a mutant is caught or missed the same way
+      # every night.
+      - name: Mutation tests
+        working-directory: core
+        env:
+          PROPTEST_CASES: "32"
+          PROPTEST_RNG_SEED: "20261221"
+        run: |
+          cargo mutants --shard ${{ matrix.shard }}/4 -j 3 -o "$RUNNER_TEMP" || status=$?
+          # 2 = mutants missed, 3 = timeouts, 4 = the unmutated tests failed.
+          {
+            echo "**Shard ${{ matrix.shard }}/4: cargo mutants exit ${status:-0}**"
+            for list in missed timeout; do
+              if [[ -s "$RUNNER_TEMP/mutants.out/$list.txt" ]]; then
+                echo "$list:"
+                echo '```'
+                cat "$RUNNER_TEMP/mutants.out/$list.txt"
+                echo '```'
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "${status:-0}"
+
+      - name: Upload mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: ${{ runner.temp }}/mutants.out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build:
+    name: iPad app + Swift tests
+    # Apple Silicon runner: the project only builds on arm64 Macs.
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      # Pinned so a runner-image update can't change the toolchain under us.
+      # Bump deliberately (and check the path exists on the image).
+      XCODE_APP: /Applications/Xcode_16.4.app
+    steps:
+      - uses: actions/checkout@v4
+
+      # Flag data vs the flag pictures. About 2 s (needs macOS `sips`), so it
+      # goes first: a mismatch fails the run before the long steps start. It
+      # rewrites FlagLayouts.json, which must come out identical to the commit.
+      - name: Flag layouts match the pictures
+        run: |
+          python3 -I tools/check-flag-layouts.py
+          git diff --exit-code -- apple/MiMundo/Resources/FlagLayouts.json
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      # rustup is preinstalled; core/rust-toolchain.toml makes it install the
+      # pinned Rust version and iOS targets on first use.
+      # PR runs can only restore caches saved from main (or their own ref), so
+      # only main saves: one shared cache instead of a dead one per PR.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Same path as a fresh clone: builds the XCFramework, bindings and the
       # Xcode project from scratch.

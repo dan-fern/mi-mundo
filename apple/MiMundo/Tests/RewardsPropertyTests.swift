@@ -17,8 +17,9 @@ private struct PropertyRNG: RandomNumberGenerator {
     }
 }
 
-/// Property-style tests for the rewards shop: random inputs from fixed
-/// seeds, checked against invariants and independent models. A failure
+/// Property-style tests of the shop's saved state: random buys, gives and
+/// undos from fixed seeds, checked against an independent model. (The
+/// balance arithmetic has its own property tests in the Rust core.) A failure
 /// message names the seed (and step) so it can be replayed.
 @MainActor
 final class RewardsPropertyTests: XCTestCase {
@@ -44,74 +45,6 @@ final class RewardsPropertyTests: XCTestCase {
                                   startedAt: TestSupport.morning, targets: [])
         family.context.insert(attempt)
         return (quiz, attempt)
-    }
-
-    // MARK: - PointsBalance
-
-    func testAvailableIsNeverNegativeAndIsEarnedLessSpentFloored() {
-        for seed in UInt64(1)...5 {
-            var rng = PropertyRNG(seed: seed)
-            for i in 0..<300 {
-                let earned = Int.random(in: 0...5_000, using: &rng)
-                let spent = Int.random(in: 0...6_000, using: &rng)
-                let balance = PointsBalance(earned: earned, spent: spent)
-                let ctx = "seed \(seed) case \(i) earned \(earned) spent \(spent)"
-                XCTAssertGreaterThanOrEqual(balance.available, 0, ctx)
-                XCTAssertEqual(balance.available, max(earned - spent, 0), ctx)
-                if earned >= spent { XCTAssertEqual(balance.available, earned - spent, ctx) }
-                else { XCTAssertEqual(balance.available, 0, ctx) }
-            }
-        }
-    }
-
-    func testCanAffordIsExactlyOneThroughAvailable() {
-        for seed in UInt64(10)...14 {
-            var rng = PropertyRNG(seed: seed)
-            for i in 0..<300 {
-                let balance = PointsBalance(earned: Int.random(in: 0...200, using: &rng),
-                                            spent: Int.random(in: 0...250, using: &rng))
-                let cost = Int.random(in: -20...260, using: &rng)
-                let ctx = "seed \(seed) case \(i) balance \(balance) cost \(cost)"
-                XCTAssertEqual(balance.canAfford(cost), cost >= 1 && cost <= balance.available, ctx)
-            }
-            // Boundaries around the available amount.
-            let edge = PointsBalance(earned: 50, spent: 20)
-            XCTAssertTrue(edge.canAfford(30), "seed \(seed)")
-            XCTAssertFalse(edge.canAfford(31), "seed \(seed)")
-            XCTAssertFalse(edge.canAfford(0), "seed \(seed)")
-        }
-    }
-
-    // MARK: - Balance from records
-
-    func testBalanceEarnsOnlyNonNegativePointsAndSpendsOnlyUncancelled() throws {
-        for seed in UInt64(20)...23 {
-            var rng = PropertyRNG(seed: seed)
-            let family = try Family()
-            let (quiz, attempt) = makeAttempt(family)
-            var expectedEarned = 0
-            for _ in 0..<40 {
-                let points = Int.random(in: -10...40, using: &rng)
-                earn(points, family: family, quiz: quiz, attempt: attempt)
-                expectedEarned += max(points, 0)
-            }
-            var expectedSpent = 0
-            for _ in 0..<40 {
-                let reward = Reward(name: "R", emoji: "🍦", cost: Int.random(in: 1...50, using: &rng))
-                family.context.insert(reward)
-                let redemption = Redemption(profileID: family.kid.id, reward: reward, redeemedAt: TestSupport.morning)
-                if Bool.random(using: &rng) { redemption.cancelledAt = TestSupport.morning }
-                else { expectedSpent += reward.cost
-                    if Bool.random(using: &rng) { redemption.givenAt = TestSupport.morning } }
-                family.context.insert(redemption)
-            }
-            try family.context.save()
-            let balance = try! Rewards.balance(for: family.kid.id, in: family.context)
-            XCTAssertEqual(balance, PointsBalance(earned: expectedEarned, spent: expectedSpent), "seed \(seed)")
-            let direct = Rewards.balance(answers: family.fetchAll(QuizAnswer.self),
-                                         redemptions: family.fetchAll(Redemption.self))
-            XCTAssertEqual(direct, balance, "seed \(seed)")
-        }
     }
 
     // MARK: - Random operation sequences
@@ -217,36 +150,4 @@ final class RewardsPropertyTests: XCTestCase {
         }
     }
 
-    // MARK: - validated
-
-    func testValidatedAcceptsExactlyTrimmedNonEmptyNamesWithCostsInRange() {
-        let whitespace = [" ", "  ", "\t", "\n", " \n\t "]
-        let letters = ["a", "Z", "é", "7", "🍦", "x y", "Ice cream"]
-        for seed in UInt64(300)...304 {
-            var rng = PropertyRNG(seed: seed)
-            for i in 0..<400 {
-                let core = Bool.random(using: &rng) && i % 4 != 0
-                    ? (0..<Int.random(in: 1...3, using: &rng)).map { _ in letters.randomElement(using: &rng)! }.joined()
-                    : ""
-                let lead = Bool.random(using: &rng) ? whitespace.randomElement(using: &rng)! : ""
-                let trail = Bool.random(using: &rng) ? whitespace.randomElement(using: &rng)! : ""
-                let name = core.isEmpty ? lead + trail : lead + core + trail
-                let boundaries = [-1, 0, 1, 2, 9_999, 10_000, 10_001, Int.min / 2, Int.max / 2]
-                let cost = i % 3 == 0 ? boundaries.randomElement(using: &rng)!
-                                      : Int.random(in: -100...10_200, using: &rng)
-                let ctx = "seed \(seed) case \(i) name \(name.debugDescription) cost \(cost)"
-
-                let result = Rewards.validated(name: name, cost: cost)
-                let shouldAccept = !core.isEmpty && (1...10_000).contains(cost)
-                if shouldAccept {
-                    XCTAssertNotNil(result, ctx)
-                    XCTAssertEqual(result?.name, core, ctx)
-                    XCTAssertEqual(result?.cost, cost, ctx)
-                } else {
-                    XCTAssertNil(result, ctx)
-                }
-            }
-        }
-        XCTAssertEqual(Reward.costRange, 1...10_000)
-    }
 }

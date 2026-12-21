@@ -87,9 +87,18 @@ drawing-pad flows and the shop; main and nightly run all five.
 - Report Swift coverage with `xcrun xccov`, and Rust coverage with
   `cargo llvm-cov` on main only, uploaded as artifacts; no thresholds at
   first, so we only watch the trend.
-- Keep PROPTEST_CASES=64 on PRs; maybe 256 nightly.
+- Keep PROPTEST_CASES=64 on PRs; 1024 nightly (since Dec 2026).
 - Data-checker step: run `tools/check-flag-layouts.py` in CI (it only needs
   `sips`, which macOS runners have) so the flag data can't drift from the pictures.
+- Since Dec 2026 the Rust checks (fmt, clippy, tests, map data) run in
+  their own Linux job, alongside the macOS app job.
+- Two tiers since Dec 2026. PRs and pushes: Rust fmt, clippy, tests (64
+  cases) and the map data check (~2 min); the Swift build, unit tests and
+  three UI smoke flows (~10 min). Nightly (06:17 UTC, aiming at 1–2 h):
+  all five UI flows, 1024-case property tests, coverage, and `cargo
+  mutants` over the whole core in 4 parallel shards, with a fixed proptest
+  seed; a mutant no test catches fails that shard. Run it by hand from the
+  Actions tab before merging a big Rust change.
 
 ## Suggested order and size
 

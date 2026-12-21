@@ -290,112 +290,51 @@ struct QuizTarget: Identifiable {
     }
 }
 
-extension Atlas {
-    /// The right answer and the buttons for a question. Wrong answers come
-    /// from the nearest other countries, so they're plausible neighbours:
-    /// distance is measured from each capital (the label point of a big
-    /// country like Russia sits far from its neighbours) and wraps around
-    /// the ±180° line (Tonga's neighbours are Samoa and Fiji, not Mexico).
-    /// Countries in `excluding` aren't offered (targets already answered:
-    /// their names are on the map, so they could be ruled out). Which ones,
-    /// and the order, come from `seed`.
-    func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
-                 seed: UInt64) -> (correct: String, all: [String], countries: [String: AtlasCountry]) {
-        func anchor(_ c: AtlasCountry) -> CGPoint {
-            c.capitals.first ?? CGPoint(x: CGFloat(c.meta.labelX), y: CGFloat(c.meta.labelY))
+extension QuestionKind {
+    /// The same kind, as the Rust core names it.
+    var askedAbout: AskedAbout {
+        switch self {
+        case .name: .name
+        case .capital: .capital
+        case .flag: .flag
         }
-        let here = anchor(country)
-        let width = bounds.width
-        let nearest = countries
-            .filter { $0.id != country.id && $0.facts?.independent == true && !excluding.contains($0.id) }
-            .map { other -> (AtlasCountry, CGFloat) in
-                let p = anchor(other)
-                var dx = abs(p.x - here.x)
-                dx = min(dx, width - dx)
-                let dy = p.y - here.y
-                return (other, dx * dx + dy * dy)
-            }
-            .sorted { $0.1 < $1.1 }
-            .map(\.0)
-        let correct: String
-        var byAnswer: [String: AtlasCountry] = [:]
-        switch kind {
-        case .name:
-            correct = country.name
-            for other in nearest where byAnswer[other.name] == nil { byAnswer[other.name] = other }
-            byAnswer[correct] = country
-            let candidates = nearest.map(\.name)
-            return (correct, quizChoices(correct: correct, candidates: candidates, seed: seed), byAnswer)
-        case .flag:
-            // Buttons are flags: the choices are country codes, drawn as
-            // flags. Look-alikes that can't be told apart at button size
-            // (Monaco and Indonesia, Romania and Moldova…) never meet.
-            let lookAlikes = Self.flagLookAlikes[country.meta.iso2] ?? []
-            var candidates: [String] = []
-            for other in nearest where other.hasFlag && !lookAlikes.contains(other.meta.iso2) {
-                candidates.append(other.meta.id)
-                byAnswer[other.meta.id] = other
-            }
-            correct = country.meta.id
-            byAnswer[correct] = country
-            return (correct, quizChoices(correct: correct, candidates: candidates, seed: seed), byAnswer)
-        case .capital:
-            let capitals = country.facts?.capitals ?? []
-            correct = capitals.first ?? ""
-            // Never offer as "wrong" one of this country's other capitals, or
-            // a capital sharing a word with one ("East Jerusalem" for Israel,
-            // "Jerusalem" for Palestine: both are arguably right).
-            let words = Set(capitals.flatMap(Self.words))
-            var candidates: [String] = []
-            for other in nearest {
-                guard let capital = other.facts?.capitals.first,
-                      !capitals.contains(capital), words.isDisjoint(with: Self.words(capital)) else { continue }
-                candidates.append(capital)
-                if byAnswer[capital] == nil { byAnswer[capital] = other }
-            }
-            byAnswer[correct] = country
-            return (correct, quizChoices(correct: correct, candidates: candidates, seed: seed), byAnswer)
-        }
-    }
-
-    /// Groups of flags too alike to tell apart as small buttons (by ISO
-    /// code): no two from one group are offered together. Wrong answers come
-    /// from the nearest countries, so neighbours matter most (Romania and
-    /// Moldova, Colombia and Ecuador, El Salvador and Nicaragua…).
-    static let flagLookAlikeGroups: [Set<String>] = [
-        ["MC", "ID"],                // red over white
-        ["TD", "RO", "AD", "MD"],    // blue, yellow, red
-        ["CO", "EC", "VE"],          // yellow, blue, red
-        ["HN", "SV", "NI"],          // blue, white, blue
-        ["SK", "SI", "RU"],          // white, blue, red
-        ["ML", "SN", "GN"],          // green, yellow, red, either way round
-        ["NL", "LU"],                // red, white, blue
-        ["IE", "CI"],                // green, white, orange, either way round
-        ["AU", "NZ"],                // blue ensign with stars
-    ]
-
-    /// For each code, the codes it must never be offered with.
-    static let flagLookAlikes: [String: Set<String>] = flagLookAlikeGroups.reduce(into: [:]) { map, group in
-        for code in group { map[code, default: []].formUnion(group.subtracting([code])) }
-    }
-
-    /// Distinctive words of a name (4+ letters), lowercased.
-    private static func words(_ name: String) -> [String] {
-        name.lowercased().split { !$0.isLetter }.map(String.init).filter { $0.count >= 4 && $0 != "city" }
     }
 }
 
-/// A seed for one question that stays the same within a sitting, so going
-/// to another country and coming back shows the same four buttons (no
-/// re-rolling until only the right answer keeps turning up), but differs
-/// between sittings. FNV-1a: stable across launches, unlike `Hasher`.
+extension AtlasCountry {
+    /// What the answer rules need to know about this country. `hasFlag`
+    /// looks up an image, so it's only checked for flag questions (the
+    /// only ones that use it).
+    func choiceCountry(for kind: QuestionKind) -> ChoiceCountry {
+        let anchor = capitals.first ?? CGPoint(x: CGFloat(meta.labelX), y: CGFloat(meta.labelY))
+        return ChoiceCountry(index: meta.index, code: meta.id, iso2: meta.iso2, name: name,
+                             capitals: facts?.capitals ?? [], independent: facts?.independent == true,
+                             hasFlag: kind == .flag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y))
+    }
+}
+
+extension Atlas {
+    /// The right answer and the buttons for a question, by the Rust core's
+    /// rules (`question_choices`: nearest independent countries, wrapping
+    /// around the ±180° line, no look-alike flags, no capital that's also
+    /// arguably right). Countries in `excluding` aren't offered. Which ones,
+    /// and the order, come from `seed`.
+    func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
+                 seed: UInt64) -> (correct: String, all: [String], countries: [String: AtlasCountry]) {
+        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(for: kind),
+                                   others: countries.map { $0.choiceCountry(for: kind) }, excluding: Array(excluding),
+                                   mapWidth: Double(bounds.width), seed: seed)
+        let byIndex = Dictionary(countries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var owners: [String: AtlasCountry] = [:]
+        for owner in made.owners { owners[owner.answer] = byIndex[owner.countryIndex] }
+        return (made.correct, made.choices, owners)
+    }
+}
+
+/// A seed for one question that stays the same within a sitting but
+/// differs between sittings (`question_seed` in the Rust core).
 enum QuestionSeed {
     static func make(attempt: UUID, country: String, kind: QuestionKind) -> UInt64 {
-        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
-        for byte in "\(attempt.uuidString)|\(country)|\(kind.rawValue)".utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01B3
-        }
-        return hash
+        questionSeed(attempt: attempt.uuidString, country: country, kind: kind.askedAbout)
     }
 }
