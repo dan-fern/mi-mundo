@@ -138,4 +138,18 @@ final class DrawingPadTests: XCTestCase {
         let france = try XCTUnwrap(atlas.countries.first { $0.meta.iso2 == "FR" }?.flagAsset)
         XCTAssertEqual(flagMainColours(reference: Data(FlagGrid.reference(asset: france))), ["red", "blue", "white"])
     }
+
+    /// Portrait puts the canvas across the top (it was about 570 pt wide
+    /// beside the tools on an iPad mini, with half the screen empty below);
+    /// landscape keeps the tools beside it.
+    func testThePadStacksItsToolsOnlyWhenThatGivesABiggerCanvas() throws {
+        let miniPortrait = try XCTUnwrap(FreehandPad.stackedCanvasWidth(in: CGSize(width: 696, height: 900)))
+        XCTAssertEqual(miniPortrait, 696, "full width")
+        let proPortrait = try XCTUnwrap(FreehandPad.stackedCanvasWidth(in: CGSize(width: 984, height: 1180)))
+        XCTAssertEqual(proPortrait, 984)
+        XCTAssertLessThanOrEqual(proPortrait * 3 / 4 + FreehandPad.stackedToolsHeight, 1180)
+        XCTAssertNil(FreehandPad.stackedCanvasWidth(in: CGSize(width: 1085, height: 560)), "mini landscape")
+        XCTAssertNil(FreehandPad.stackedCanvasWidth(in: CGSize(width: 1328, height: 820)), "13-inch landscape")
+        XCTAssertNil(FreehandPad.stackedCanvasWidth(in: .zero))
+    }
 }

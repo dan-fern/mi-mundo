@@ -63,4 +63,20 @@ final class MapLayoutTests: XCTestCase {
         let shown = rect.applying(layout.mapToScreen(fitted))
         XCTAssertTrue(CGRect(x: 0, y: 80, width: 1000, height: 620).contains(shown), "\(shown)")
     }
+
+    /// With the real world's shape, on an iPad mini: portrait starts with the
+    /// world filling the height below the top bar; landscape with all of it.
+    func testHomeFillsAPortraitIPadAndShowsTheWholeWorldInLandscape() {
+        let atlas = layout.atlas
+        let portrait = MapLayout(atlas: atlas, size: CGSize(width: 744, height: 1133), insets: MapInsets(top: 90))
+        let home = portrait.home()
+        XCTAssertGreaterThan(home.zoom, 2, "a portrait band would be about a third of the height")
+        let shown = atlas.bounds.applying(portrait.mapToScreen(home))
+        XCTAssertEqual(shown.minY, 90, accuracy: 0.5)
+        XCTAssertEqual(shown.maxY, 1133, accuracy: 0.5)
+        XCTAssertEqual(portrait.clamped(home), home)
+
+        let landscape = MapLayout(atlas: atlas, size: CGSize(width: 1133, height: 744), insets: MapInsets(top: 90))
+        XCTAssertEqual(landscape.home().zoom, 1)
+    }
 }

@@ -127,11 +127,19 @@ struct WorldMapView: View {
                 .onTapGesture(coordinateSpace: .local) { location in
                     select(at: location, size: size)
                 }
-                .onChange(of: size) { _, newSize in
-                    camera = layout(newSize).clamped(camera)
+                .onChange(of: size) { oldSize, newSize in
+                    // Turning the iPad at the home view moves to the new
+                    // size's home view (portrait and landscape differ).
+                    let atHome = camera == MapCamera() || camera == layout(oldSize).home()
+                    camera = atHome ? layout(newSize).home() : layout(newSize).clamped(camera)
                 }
                 .onAppear {
-                    if let fit { camera = layout(size).camera(fitting: fit.rect) }
+                    if let fit {
+                        camera = layout(size).camera(fitting: fit.rect)
+                    } else if camera == MapCamera() {
+                        // Never moved yet: start at the home view.
+                        camera = layout(size).home()
+                    }
                 }
                 .onChange(of: fit) { _, fit in
                     guard let fit else { return }
@@ -160,7 +168,9 @@ struct WorldMapView: View {
     }
 
     /// Big zoom buttons (pinching is hard for small hands) and a "whole
-    /// world" button so a kid lost in the ocean can always get back.
+    /// world" button so a kid lost in the ocean can always get back. It goes
+    /// to the home view: in portrait the world fills the height, and zooming
+    /// out shows every last bit of it.
     private func controls(size: CGSize) -> some View {
         let layout = layout(size)
         let center = CGPoint(x: size.width / 2, y: insets.top + (size.height - insets.top) / 2)
@@ -172,7 +182,7 @@ struct WorldMapView: View {
                 camera = layout.zoomed(camera, by: 0.5, around: center)
             }
             mapButton("globe.americas.fill", label: "Show the whole world") {
-                camera = layout.clamped(MapCamera())
+                camera = layout.home()
             }
         }
         .padding(20)
@@ -319,6 +329,13 @@ struct MapLayout {
     /// A camera that shows the whole of a map rectangle, with some margin.
     func camera(fitting rect: CGRect) -> MapCamera {
         MapCamera(cameraFitting(view: viewport, rect: MapRect(rect)))
+    }
+
+    /// Where the map starts and the globe button goes (the core's
+    /// `camera_home`): the whole world in landscape; in portrait, zoomed in
+    /// until the world fills the height.
+    func home() -> MapCamera {
+        MapCamera(cameraHome(view: viewport))
     }
 
     /// Keeps the zoom in range and the world covering the view.

@@ -177,6 +177,14 @@ Versions: [Semantic Versioning](https://semver.org/).
   changes don't lose data on the iPad.
 
 ### Changed
+- Portrait layouts (UX review C1, E1). The kid's map now opens, and its
+  globe button returns, at a "home" view: in portrait the world fills the
+  height below the top bar instead of a thin band across the middle, so
+  countries are about three times bigger (pan sideways; zoom out for all
+  of it). Landscape is unchanged. The rule is the core's `camera_home`.
+  Turning the iPad at the home view moves to the new home view. The flag
+  drawing pad puts the canvas full width above the tools in portrait
+  (it was about 570 pt wide beside them, with half the screen empty).
 - The rules now live in the Rust core, as docs/ARCHITECTURE.md sets out
   ("Rust decides; Swift shows, stores and talks to iPadOS"). Moved from
   Swift, with unit and property tests in Rust: picking a question's wrong

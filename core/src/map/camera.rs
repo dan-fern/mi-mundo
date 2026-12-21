@@ -215,6 +215,38 @@ pub fn camera_fitting(view: MapViewport, rect: MapRect) -> MapCameraState {
     )
 }
 
+/// When the whole world at zoom 1 fills less than this share of the height
+/// below the top bar (a portrait iPad: about a third; landscape: two thirds
+/// or more), the home view zooms
+/// in until the world fills that height instead, and the kid pans sideways.
+const HOME_FILL_BELOW: f64 = 0.5;
+
+/// Where the map starts, and where its "back to the world" button goes
+/// (requirements §3.1). In landscape that's the whole world (zoom 1). In
+/// portrait the whole world would be a thin band with countries too small
+/// for a finger, so the world fills the height, centred on the middle of
+/// the map; zooming out still shows all of it.
+#[uniffi::export]
+pub fn camera_home(view: MapViewport) -> MapCameraState {
+    let world = view.world;
+    let at_one = view.fit_scale() * world.height();
+    let filled = at_one / view.visible_height();
+    let zoom = if filled.is_finite() && filled > 0.0 && filled < HOME_FILL_BELOW {
+        // The world's height exactly fills the visible height.
+        view.visible_height() / at_one
+    } else {
+        MIN_ZOOM
+    };
+    camera_clamped(
+        view,
+        MapCameraState {
+            center_x: world.mid_x(),
+            center_y: world.mid_y(),
+            zoom,
+        },
+    )
+}
+
 /// The small quiz target a tap at (`x`, `y`) meant, if any: one whose main
 /// landmass is under 2 × [`FINGERTIP`] points across and within a
 /// fingertip of the tap, the nearest by centre. Without this, a tap on the
@@ -537,6 +569,62 @@ mod tests {
         assert!((WORLD.min_x..=WORLD.max_x).contains(&c.center_x), "{c:?}");
     }
 
+    #[test]
+    fn in_portrait_home_fills_the_height_below_the_bar() {
+        let view = ipad();
+        let home = camera_home(view);
+        assert!(home.zoom > MIN_ZOOM, "{home:?}");
+        let k = camera_points_per_unit(view, home);
+        assert!(close(WORLD.height() * k, view.height - view.top_inset));
+        assert!(close(home.center_x, 0.0) && close(home.center_y, 0.0));
+        assert_eq!(camera_clamped(view, home), home);
+        // Zooming out from home still reaches the whole world.
+        assert_eq!(camera_zoomed(view, home, 0.01, 372.0, 600.0).zoom, MIN_ZOOM);
+    }
+
+    #[test]
+    fn in_landscape_home_is_the_whole_world() {
+        for (width, height) in [(1133.0, 744.0), (1366.0, 1024.0), (2000.0, 600.0)] {
+            let view = MapViewport {
+                width,
+                height,
+                top_inset: 60.0,
+                world: WORLD,
+            };
+            assert_eq!(
+                camera_home(view),
+                cam(0.0, 0.0, MIN_ZOOM),
+                "{width}x{height}"
+            );
+        }
+    }
+
+    #[test]
+    fn home_for_a_view_with_no_size_yet_is_the_whole_world() {
+        for (width, height, top_inset) in [
+            (0.0, 0.0, 0.0),
+            (500.0, 0.0, 0.0),
+            (0.0, 500.0, 0.0),
+            (500.0, 30.0, 60.0),
+        ] {
+            let view = MapViewport {
+                width,
+                height,
+                top_inset,
+                world: WORLD,
+            };
+            let home = camera_home(view);
+            assert!(
+                home.center_x.is_finite() && home.center_y.is_finite(),
+                "{view:?} {home:?}"
+            );
+            assert!(
+                (MIN_ZOOM..=MAX_ZOOM).contains(&home.zoom),
+                "{view:?} {home:?}"
+            );
+        }
+    }
+
     fn arb_view() -> impl Strategy<Value = MapViewport> {
         (200.0..2000.0f64, 200.0..2000.0f64, 0.0..150.0f64).prop_map(|(w, h, top)| MapViewport {
             width: w,
@@ -571,6 +659,14 @@ mod tests {
                 prop_assert_eq!(c.center_y, 0.0);
             }
             prop_assert_eq!(camera_clamped(view, c), c, "clamping twice changes nothing");
+        }
+
+        #[test]
+        fn home_is_clamped_and_the_world_fills_at_least_half_the_height(view in arb_view()) {
+            let home = camera_home(view);
+            prop_assert_eq!(camera_clamped(view, home), home);
+            let k = camera_points_per_unit(view, home);
+            prop_assert!(WORLD.height() * k >= view.visible_height() * HOME_FILL_BELOW - 1e-9);
         }
 
         #[test]
