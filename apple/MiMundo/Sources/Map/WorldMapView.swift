@@ -85,11 +85,15 @@ struct WorldMapView: View {
     /// and the selection is drawn in a neutral yellow, not the card's red
     /// (red means "wrong" in a quiz).
     var quizTargets: Set<UInt32> = []
+    /// Quiz: all its countries in the quiz's order (numbers the secret ones).
+    var quizOrder: [UInt32] = []
     var quizHighlight = false
     /// What VoiceOver says the map is for.
     var accessibilityHintText = "Drag to move, pinch to zoom, tap a country to learn about it."
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlOn
 
     /// Baseline for the gesture in progress.
     @State private var gesture: GestureBaseline?
@@ -109,6 +113,11 @@ struct WorldMapView: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
+            // Built once per body pass, and only when something is reading
+            // the map: sighted kids pay nothing. (A zoom glide changes the
+            // camera once and the canvas animates itself, so this isn't
+            // rebuilt per frame.)
+            let elements = accessibilityElements(size)
             MapCanvas(atlas: atlas, camera: camera, selection: selection,
                       layout: MapLayout(atlas: atlas, size: size, insets: insets),
                       labelMode: labelMode,
@@ -145,7 +154,7 @@ struct WorldMapView: View {
                 .accessibilityElement()
                 .accessibilityLabel(MapAccessibility.label(rules: accessibilityRules))
                 .accessibilityValue(MapAccessibility.value(camera: camera,
-                                                           listedCount: accessibilityElements(size).count))
+                                                           listedCount: listsCountries ? elements.count : nil))
                 .accessibilityHint(accessibilityHintText)
                 .accessibilityAdjustableAction { direction in
                     switch direction {
@@ -159,7 +168,7 @@ struct WorldMapView: View {
                 .accessibilityAction(named: "Look right") { look(by: CGSize(width: -size.width / 3, height: 0), size: size) }
                 .accessibilityAction(named: "Look up") { look(by: CGSize(width: 0, height: size.height / 3), size: size) }
                 .accessibilityAction(named: "Look down") { look(by: CGSize(width: 0, height: -size.height / 3), size: size) }
-                .overlay { countryElements(size: size) }
+                .overlay { countryElements(elements, size: size) }
                 .overlay(alignment: .bottomLeading) { controls(size: size) }
         }
         .background(MapCanvas.space)
@@ -189,8 +198,8 @@ struct WorldMapView: View {
     // MARK: Without gestures (VoiceOver, Switch Control)
 
     private var accessibilityRules: MapAccessibilityRules {
-        var rules = MapAccessibilityRules(marks: marks, quizTargets: quizTargets, namedCountries: namedCountries,
-                                          chosen: chosen, selected: selection?.id)
+        var rules = MapAccessibilityRules(marks: marks, quizTargets: quizTargets, quizOrder: quizOrder,
+                                          namedCountries: namedCountries, chosen: chosen, selected: selection?.id)
         if case .quiz = labelMode {
             rules.mode = .quiz
         } else if onPick != nil {
@@ -199,10 +208,17 @@ struct WorldMapView: View {
         return rules
     }
 
-    /// Skipped while a finger is panning or pinching: nobody is exploring
-    /// by VoiceOver then, and the map is redrawn every frame.
+    /// Whether anything is reading the map (VoiceOver, Switch Control; the
+    /// UI tests stand in for them).
+    private var listsCountries: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains(UITestLaunch.flag) { return true }
+        #endif
+        return voiceOverOn || switchControlOn
+    }
+
     private func accessibilityElements(_ size: CGSize) -> [MapElement] {
-        guard !gestureActive else { return [] }
+        guard listsCountries else { return [] }
         return MapAccessibility.elements(atlas: atlas, layout: layout(size), camera: camera,
                                          rules: accessibilityRules)
     }
@@ -210,9 +226,9 @@ struct WorldMapView: View {
     /// An invisible element over each country on screen: touch exploration
     /// reads the country under the finger, swiping steps through them.
     /// Activating one does what a tap on it does.
-    private func countryElements(size: CGSize) -> some View {
+    private func countryElements(_ elements: [MapElement], size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
-            ForEach(accessibilityElements(size)) { element in
+            ForEach(elements) { element in
                 Color.clear
                     .frame(width: element.frame.width, height: element.frame.height)
                     .offset(x: element.frame.minX, y: element.frame.minY)
@@ -228,8 +244,8 @@ struct WorldMapView: View {
     }
 
     private func activate(_ element: MapElement, size: CGSize) {
-        let country = atlas.countries[Int(element.id)]
-        choose(country, at: element.frame, size: size)
+        guard atlas.countries.indices.contains(Int(element.id)) else { return }
+        choose(atlas.countries[Int(element.id)], at: element.frame, size: size)
     }
 
     private func viewCenter(_ size: CGSize) -> CGPoint {
@@ -658,7 +674,7 @@ struct MapCanvas: View, Animatable {
         if showsCountryNames || namedCountries != nil {
             let toScreenRect = { (c: AtlasCountry) in c.bounds.applying(toScreen) }
             let named = atlas.countriesByArea
-                .filter { $0.bounds.intersects(visible) && (namedCountries?.contains($0.id) ?? true) }
+                .filter { $0.bounds.intersects(visible) && countryNameShown($0.id, showsAll: showsCountryNames, named: namedCountries) }
             for country in named {
                 let box = toScreenRect(country)
                 // Too small to label at this zoom (tiny islands): skip.

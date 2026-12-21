@@ -8,12 +8,15 @@ import SwiftData
 ///   and nothing touches the iPad's real data.
 /// - `-uiTestSeed`: also add a parent ("Pat", PIN 1234), a kid ("Kit"),
 ///   and a one-country quiz about France asking name, capital and flag.
+/// - `-uiTestTwoCountries` (with `-uiTestSeed`): the quiz is about France
+///   and Spain, so two countries are still to find.
 /// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
 ///   sticker and a 500-point trip, and 20 points already earned by Kit.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
     static let rewardsFlag = "-uiTestRewards"
+    static let twoCountriesFlag = "-uiTestTwoCountries"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
@@ -25,13 +28,13 @@ enum UITestLaunch {
         guard let container = try? Persistence.open(schema, configuration) else {
             fatalError("UI tests: couldn't open the in-memory store")
         }
-        if args.contains(seedFlag) { seed(container.mainContext) }
+        if args.contains(seedFlag) { seed(container.mainContext, two: args.contains(twoCountriesFlag)) }
         if args.contains(seedFlag), args.contains(rewardsFlag) { seedRewards(container.mainContext) }
         return container
     }
 
     @MainActor
-    private static func seed(_ context: ModelContext) {
+    private static func seed(_ context: ModelContext, two: Bool) {
         let parent = Profile(name: "Pat", emoji: "🦉", role: .parent)
         PIN.set("1234", on: parent)
         context.insert(parent)
@@ -40,7 +43,7 @@ enum UITestLaunch {
 
         var draft = QuizDraft()
         draft.title = "France test"
-        draft.countryIDs = ["FRA"]
+        draft.countryIDs = two ? ["FRA", "ESP"] : ["FRA"]
         draft.asksName = true
         draft.asksCapital = true
         draft.asksFlag = true

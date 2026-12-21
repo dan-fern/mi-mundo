@@ -30,15 +30,27 @@ struct MapAccessibilityRules {
     var marks: [UInt32: QuizMark] = [:]
     /// Quiz: countries still to answer.
     var quizTargets: Set<UInt32> = []
-    /// Quiz: countries whose own name the map draws.
+    /// Quiz: all the quiz's countries in the quiz's own order, so each
+    /// secret one keeps its number wherever the camera is (falls back to
+    /// id order when empty).
+    var quizOrder: [UInt32] = []
+    /// Quiz: countries whose own name the map draws. `nil` draws none.
     var namedCountries: Set<UInt32>?
     var chosen: Set<UInt32> = []
     var selected: UInt32?
 
     /// A quiz never reads out a country it is asking about: the name is
-    /// spoken only where the map draws it (requirements §3.2).
+    /// spoken only where the map draws it (requirements §3.2), by the same
+    /// rule the drawing uses.
     func nameIsShown(_ id: UInt32) -> Bool {
-        mode != .quiz || (namedCountries?.contains(id) ?? true)
+        mode != .quiz || countryNameShown(id, showsAll: false, named: namedCountries)
+    }
+
+    /// The number of a secret country among all the quiz's, and how many
+    /// there are; fixed for the whole quiz.
+    func number(of id: UInt32) -> (n: Int, of: Int)? {
+        let order = quizOrder.isEmpty ? marks.keys.sorted() : quizOrder
+        return order.firstIndex(of: id).map { ($0 + 1, order.count) }
     }
 
     func state(of id: UInt32) -> String {
@@ -56,6 +68,14 @@ struct MapAccessibilityRules {
             }
         }
     }
+}
+
+/// Whether the map shows a country's own name: in a quiz only the ones
+/// named (`named`; none when it is nil), otherwise all of them if the map
+/// shows names. The drawing and VoiceOver both ask this, so what is read
+/// out is only ever what is drawn.
+func countryNameShown(_ id: UInt32, showsAll: Bool, named: Set<UInt32>?) -> Bool {
+    named?.contains(id) ?? showsAll
 }
 
 enum MapAccessibility {
@@ -76,15 +96,19 @@ enum MapAccessibility {
                 ScreenTarget(index: $0.id, bounds: MapRect($0.mainBounds.applying(toScreen)))
             },
             always: rules.mode == .quiz ? Array(rules.quizTargets) : [])
-        // Countries the quiz keeps secret are numbered, so they can be told apart.
-        let secret = listed.filter { !rules.nameIsShown($0.index) }.map(\.index)
-        return listed.map { item in
+        return listed.compactMap { item in
+            guard atlas.countries.indices.contains(Int(item.index)) else { return nil }
             let country = atlas.countries[Int(item.index)]
+            // Countries the quiz keeps secret are numbered, so they can be
+            // told apart, from the quiz's own order: the number never
+            // changes as the camera moves.
             let label: String
-            if let n = secret.firstIndex(of: item.index) {
-                label = "Country \(n + 1) of \(secret.count)"
-            } else {
+            if rules.nameIsShown(item.index) {
                 label = country.name
+            } else if let number = rules.number(of: item.index) {
+                label = "Country \(number.n) of \(number.of)"
+            } else {
+                label = "Country"
             }
             let f = item.frame
             return MapElement(id: item.index, label: label, value: rules.state(of: item.index),
@@ -102,9 +126,18 @@ enum MapAccessibility {
 
     /// How far in the map is and how many countries are listed, spoken
     /// again each time a zoom action changes it.
-    static func value(camera: MapCamera, listedCount: Int) -> String {
-        let zoom = camera.zoom < 1.5 ? "Whole world" : "Zoomed in \(Int(camera.zoom.rounded())) times"
-        return "\(zoom), \(countries(listedCount)) in view"
+    static func value(camera: MapCamera, listedCount: Int?) -> String {
+        // The whole world is the core's minimum zoom (`camera_zoom_limits`).
+        let zoom = camera.zoom < MapCamera.minZoom * 1.05
+            ? "Whole world"
+            : "Zoomed in \(zoomText(camera.zoom)) times"
+        return listedCount.map { "\(zoom), \(countries($0)) in view" } ?? zoom
+    }
+
+    /// 4.2 and 12, not 4.20 or 12.0.
+    private static func zoomText(_ zoom: CGFloat) -> String {
+        let text = String(format: "%.1f", Double(zoom))
+        return text.hasSuffix(".0") ? String(text.dropLast(2)) : text
     }
 
     static func countries(_ n: Int) -> String {

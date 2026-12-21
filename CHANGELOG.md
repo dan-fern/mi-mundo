@@ -18,7 +18,9 @@ Versions: [Semantic Versioning](https://semver.org/).
   or down to zoom), with actions to look left, right, up and down and to
   show the whole world. Which countries are listed (visible and big enough,
   or still to find), their touch-sized frames and reading order are the
-  Rust core's `listed_countries`. The slow UI test for it runs nightly.
+  Rust core's `listed_countries`. Secret quiz countries keep their number
+  for the whole quiz; the list is built only while VoiceOver or Switch
+  Control is on. The slow UI test for it runs nightly.
 - Rewards shop (§3.5): parents add rewards (name, picture, cost in points)
   under Parent home → Rewards; kids spend points from a points button in
   their top bar and see what's waiting for a grown-up. Parents mark each

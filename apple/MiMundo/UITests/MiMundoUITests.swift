@@ -11,9 +11,10 @@ final class MiMundoUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(seeded: Bool, rewards: Bool = false) -> XCUIApplication {
+    private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
+            + (twoCountries ? ["-uiTestTwoCountries"] : [])
         app.launch()
         return app
     }
@@ -108,24 +109,25 @@ final class MiMundoUITests: XCTestCase {
     }
 
     // Nightly only (not in the PR smoke list): VoiceOver reaches the quiz's
-    // countries on the map. (The seeded quiz already has France's name
-    // answered, so the map may say it; unit tests cover the secret ones.)
-    func testQuizMapCountriesAreElementsYouCanActivate() {
-        let app = launch(seeded: true)
+    // countries on the map, and a country still to find is "Country n of m",
+    // never its name.
+    func testQuizMapCountriesAreNumberedElementsYouCanActivate() {
+        let app = launch(seeded: true, twoCountries: true)
         tap(app.buttons["Kit"])
         tap(app.buttons["Play today's quiz"])
 
         let map = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label BEGINSWITH 'World map, 1 country to find'")).firstMatch
+            .matching(NSPredicate(format: "label BEGINSWITH 'World map, 2 countries to find'")).firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: patient), "The map says how much is left")
-
-        let country = app.buttons["France"]
-        XCTAssertTrue(country.waitForExistence(timeout: patient), "The country to find is an element")
         XCTAssertTrue((map.value as? String)?.contains("in view") == true,
                       "Value was \(String(describing: map.value))")
-        XCTAssertGreaterThanOrEqual(country.frame.width, 44)
 
-        country.tap() // activating it asks its question, like tapping the map
+        let first = app.buttons["Country 1 of 2"]
+        XCTAssertTrue(first.waitForExistence(timeout: patient), "A to-do country is a numbered element")
+        XCTAssertTrue(app.buttons["Country 2 of 2"].exists)
+        XCTAssertGreaterThanOrEqual(first.frame.width, 44)
+
+        first.tap() // activating it asks its question, like tapping the map
         XCTAssertTrue(app.buttons["Pick an answer"].waitForExistence(timeout: patient))
     }
 

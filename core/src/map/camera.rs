@@ -263,7 +263,13 @@ pub struct ListedCountry {
 /// quiz's countries to find) are listed however small. Frames are the
 /// visible part, grown to a touch-sized square around tiny countries and
 /// kept inside the view. Order is reading order: rows [`ROW_BAND`] points
-/// tall from the top, then left to right.
+/// tall from the top of the screen, then left to right. (Bands are fixed
+/// on the screen, so two neighbours straddling a band edge are different
+/// rows, and the order can shift as the map pans: simple and predictable
+/// beats clever for a reading order.) A long thin strip or the visible
+/// edge of a big country is listed, only a speck small both ways is not;
+/// grown frames of tiny neighbours can overlap, and each stays reachable
+/// by swiping.
 #[uniffi::export]
 pub fn listed_countries(
     view: MapViewport,
@@ -273,7 +279,7 @@ pub fn listed_countries(
     let area = MapRect {
         min_x: 0.0,
         min_y: view.top_inset,
-        max_x: view.width,
+        max_x: view.width.max(1.0),
         max_y: view.height.max(view.top_inset + 1.0),
     };
     let mut listed: Vec<ListedCountry> = countries
@@ -608,20 +614,22 @@ mod tests {
 
     #[test]
     fn a_speck_only_just_peeking_in_is_judged_by_what_shows() {
-        // 100 wide but only 3 points of it below the top bar edge-on.
+        // The bar covers y < 60.
         let view = ipad();
+        // 100 wide, 6 tall of which 3 show: 100 across.
         let edge = box_at(1, 100.0, 57.0, 100.0, 6.0);
         assert!(
             listed_countries(view, vec![edge], vec![]).len() == 1,
             "100 across"
         );
         let corner = box_at(2, -97.0, 57.0, 100.0, 100.0);
-        // visible part is 3 x 97: still 97 across in one direction.
+        // 3 wide x 97 tall shows: 97 across in one direction.
         assert_eq!(ids(&listed_countries(view, vec![corner], vec![])), vec![2]);
+        // Wholly under the bar's edge: 3 wide x 0 tall shows.
         let sliver = box_at(3, -97.0, 57.0, 100.0, 3.0);
         assert!(
             listed_countries(view, vec![sliver], vec![]).is_empty(),
-            "3 x 3 visible"
+            "3 x 0 visible"
         );
     }
 
@@ -668,6 +676,26 @@ mod tests {
         let l = listed_countries(tiny, vec![box_at(1, 5.0, 85.0, 10.0, 10.0)], vec![]);
         let f = l[0].frame;
         assert!(f.min_x >= 0.0 && f.max_x <= 30.0 && f.min_y >= 80.0 && f.max_y <= 100.0);
+    }
+
+    #[test]
+    fn a_view_shorter_than_its_top_bar_still_has_a_one_point_area() {
+        let squashed = MapViewport {
+            width: 100.0,
+            height: 50.0,
+            top_inset: 80.0,
+            world: WORLD,
+        };
+        let l = listed_countries(squashed, vec![box_at(1, 10.0, 70.0, 30.0, 30.0)], vec![1]);
+        assert_eq!(l.len(), 1);
+        let f = l[0].frame;
+        assert_eq!((f.min_y, f.max_y), (80.0, 81.0));
+        let no_width = MapViewport {
+            width: 0.0,
+            ..squashed
+        };
+        let l = listed_countries(no_width, vec![box_at(1, -5.0, 70.0, 30.0, 30.0)], vec![1]);
+        assert_eq!((l[0].frame.min_x, l[0].frame.max_x), (0.0, 1.0));
     }
 
     #[test]
@@ -810,11 +838,42 @@ mod tests {
             let always: Vec<u32> = (0..40).step_by(3).collect();
             let listed = listed_countries(view, all.clone(), always);
             prop_assert!(listed.len() <= all.len());
+            let area_w = view.width.max(1.0);
+            let area_h = view.height.max(view.top_inset + 1.0) - view.top_inset;
+            let mut seen_ids = std::collections::HashSet::new();
+            let mut last: Option<(f64, f64)> = None;
             for l in &listed {
                 let f = l.frame;
-                prop_assert!(f.min_x >= -1e-9 && f.max_x <= view.width + 1e-9);
-                prop_assert!(f.min_y >= view.top_inset - 1e-9 && f.max_y <= view.height.max(view.top_inset + 1.0) + 1e-9);
-                prop_assert!(f.max_x >= f.min_x && f.max_y >= f.min_y);
+                prop_assert!(f.min_x >= -1e-9 && f.max_x <= area_w + 1e-9);
+                prop_assert!(f.min_y >= view.top_inset - 1e-9 && f.max_y <= view.top_inset + area_h + 1e-9);
+                prop_assert!(f.max_x - f.min_x >= MIN_TOUCH_SIDE.min(area_w) - 1e-9);
+                prop_assert!(f.max_y - f.min_y >= MIN_TOUCH_SIDE.min(area_h) - 1e-9);
+                prop_assert!(seen_ids.insert(l.index), "{} listed twice", l.index);
+                let key = ((f.mid_y() / ROW_BAND).floor(), f.mid_x());
+                if let Some(prev) = last {
+                    prop_assert!(prev <= key, "{prev:?} before {key:?}");
+                }
+                last = Some(key);
+            }
+            // Anything an `always` id names that shows at all is listed.
+            for (i, &(x, y, w, h)) in boxes.iter().enumerate() {
+                let shows = x + w >= 0.0 && x <= area_w && y + h >= view.top_inset
+                    && y <= view.top_inset + area_h;
+                if i % 3 == 0 && shows {
+                    prop_assert!(seen_ids.contains(&(i as u32)), "{i} is always listed");
+                }
+            }
+        }
+
+        #[test]
+        fn views_with_no_size_still_give_sane_frames(
+            w in -50.0..60.0f64, h in -50.0..120.0f64, top in -20.0..150.0f64,
+            x in -100.0..100.0f64, y in -100.0..200.0f64,
+        ) {
+            let view = MapViewport { width: w, height: h, top_inset: top, world: WORLD };
+            for l in listed_countries(view, vec![box_at(1, x, y, 40.0, 40.0)], vec![1]) {
+                prop_assert!(l.frame.max_x >= l.frame.min_x && l.frame.max_y >= l.frame.min_y);
+                prop_assert!(l.frame.min_x.is_finite() && l.frame.max_y.is_finite());
             }
         }
 

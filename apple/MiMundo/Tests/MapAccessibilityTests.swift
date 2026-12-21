@@ -87,13 +87,13 @@ final class MapAccessibilityTests: XCTestCase {
         let rules = MapAccessibilityRules(
             mode: .quiz,
             marks: [france.id: .todo, spain.id: .right, germany.id: .missed],
-            quizTargets: [france.id],
+            quizTargets: [france.id], quizOrder: [france.id, spain.id, germany.id],
             namedCountries: [spain.id, germany.id])
         let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
                                                  rules: rules)
         XCTAssertEqual(Set(elements.map(\.id)), [france.id, spain.id, germany.id], "no other country")
         let todo = try XCTUnwrap(elements.first { $0.id == france.id })
-        XCTAssertEqual(todo.label, "Country 1 of 1", "the answer stays hidden")
+        XCTAssertEqual(todo.label, "Country 1 of 3", "the answer stays hidden; numbered among all the quiz's")
         XCTAssertEqual(todo.value, "To do")
         XCTAssertFalse(elements.map(\.label).contains("France"))
         XCTAssertEqual(elements.first { $0.id == spain.id }?.label, "Spain")
@@ -104,10 +104,65 @@ final class MapAccessibilityTests: XCTestCase {
     func testSecretCountriesAreNumberedSoTheyCanBeToldApart() throws {
         let ids = ["France", "Spain", "Germany"].map { try! country($0).id }
         let rules = MapAccessibilityRules(mode: .quiz, marks: Dictionary(uniqueKeysWithValues: ids.map { ($0, .todo) }),
-                                          quizTargets: Set(ids), namedCountries: [])
+                                          quizTargets: Set(ids), quizOrder: ids, namedCountries: [])
         let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
                                                  rules: rules)
         XCTAssertEqual(elements.map(\.label).sorted(), ["Country 1 of 3", "Country 2 of 3", "Country 3 of 3"])
+    }
+
+    /// "Country 2 of 3" means the same country wherever the camera is, even
+    /// when only some of the quiz's countries are on screen.
+    func testNumbersStayPutWhenTheCameraMoves() throws {
+        let ids = ["France", "Spain", "Germany"].map { try! country($0).id }
+        let rules = MapAccessibilityRules(mode: .quiz, marks: Dictionary(uniqueKeysWithValues: ids.map { ($0, .todo) }),
+                                          quizTargets: Set(ids), quizOrder: ids, namedCountries: [])
+        func labels(_ camera: MapCamera) -> [UInt32: String] {
+            Dictionary(uniqueKeysWithValues: MapAccessibility.elements(
+                atlas: atlas, layout: layout, camera: camera, rules: rules).map { ($0.id, $0.label) })
+        }
+        let before = labels(try camera(on: "France"))
+        XCTAssertEqual(before.count, 3)
+        let panned = labels(layout.panned(try camera(on: "Spain"), by: CGSize(width: 400, height: 0)))
+        let zoomedIn = labels(try camera(on: "Germany"))
+        for (id, label) in panned.merging(zoomedIn, uniquingKeysWith: { a, _ in a }) {
+            XCTAssertEqual(before[id], label, "country \(id) was renumbered")
+        }
+        XCTAssertEqual(before[ids[1]], "Country 2 of 3")
+    }
+
+    /// A quiz that doesn't say which names are drawn (nil) draws none, so
+    /// reads none: it must never fail open.
+    func testAQuizWithNoNamedSetNeverReadsAnAnswer() throws {
+        let france = try country("France"), spain = try country("Spain")
+        let rules = MapAccessibilityRules(mode: .quiz, marks: [france.id: .todo, spain.id: .right],
+                                          quizTargets: [france.id], namedCountries: nil)
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: rules)
+        XCTAssertFalse(elements.isEmpty)
+        for e in elements {
+            XCTAssertTrue(e.label.hasPrefix("Country "), e.label)
+            XCTAssertFalse(e.label.contains("France") || e.label.contains("Spain"))
+        }
+        // The drawing and the reading share one rule.
+        XCTAssertFalse(countryNameShown(france.id, showsAll: false, named: nil))
+        XCTAssertTrue(countryNameShown(france.id, showsAll: true, named: nil))
+        XCTAssertFalse(countryNameShown(france.id, showsAll: true, named: [spain.id]))
+    }
+
+    func testEveryCountryIsAtItsOwnIndex() {
+        for (i, c) in atlas.countries.enumerated() { XCTAssertEqual(Int(c.id), i) }
+    }
+
+    /// Building the list at world zoom (all ~200 countries) is cheap.
+    func testBuildingTheListAtWorldZoomIsCheap() {
+        let start = ContinuousClock.now
+        for _ in 0..<20 {
+            _ = MapAccessibility.elements(atlas: atlas, layout: layout, camera: MapCamera(),
+                                          rules: MapAccessibilityRules())
+        }
+        let each = (ContinuousClock.now - start) / 20
+        print("MapAccessibility.elements at world zoom: \(each)")
+        XCTAssertLessThan(each, .milliseconds(30))
     }
 
     func testAQuizTargetTooSmallToSeeIsStillListed() throws {
@@ -136,7 +191,8 @@ final class MapAccessibilityTests: XCTestCase {
                        "World map, 1 country to find")
         XCTAssertEqual(MapAccessibility.value(camera: MapCamera(), listedCount: 40), "Whole world, 40 countries in view")
         XCTAssertEqual(MapAccessibility.value(camera: MapCamera(center: .zero, zoom: 4.2), listedCount: 1),
-                       "Zoomed in 4 times, 1 country in view")
+                       "Zoomed in 4.2 times, 1 country in view")
+        XCTAssertEqual(MapAccessibility.value(camera: MapCamera(), listedCount: nil), "Whole world")
     }
 
     /// Zoom actions use the same camera functions as the buttons.
