@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// A child's home: the explore worldview (requirements §3.1), with their
-/// name, attendance gauge and streak floating on top.
+/// name, attendance gauge, streak and points (the rewards shop) floating
+/// on top.
 struct ChildHomeView: View {
     let child: Profile
     let onSwitchPlayer: () -> Void
@@ -10,12 +11,14 @@ struct ChildHomeView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingSwitch = false
+    @State private var shopping = false
 
     var body: some View {
         ExploreMapView(profileID: child.id) { topBar }
             // A kid opening the app on a new day moves the queue on, even if
             // no parent looks at it.
             .onAppear { QuizQueue.refresh(in: context) }
+            .sheet(isPresented: $shopping) { RewardShopView(kid: child) }
     }
 
     /// Everything fits in landscape; on a narrow screen (portrait, big text)
@@ -49,6 +52,7 @@ struct ChildHomeView: View {
                 }
             }
             TodayQuizButton(profile: child, compact: compact)
+            PointsButton(kid: child, compact: compact) { shopping = true }
             Button {
                 confirmingSwitch = true
             } label: {

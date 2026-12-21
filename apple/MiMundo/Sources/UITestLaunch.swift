@@ -8,21 +8,25 @@ import SwiftData
 ///   and nothing touches the iPad's real data.
 /// - `-uiTestSeed`: also add a parent ("Pat", PIN 1234), a kid ("Kit"),
 ///   and a one-country quiz about France asking name, capital and flag.
+/// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
+///   sticker and a 500-point trip, and 20 points already earned by Kit.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
+    static let rewardsFlag = "-uiTestRewards"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
         let args = CommandLine.arguments
         guard args.contains(flag) else { return nil }
-        let schema = Schema(versionedSchema: SchemaV6.self)
+        let schema = Schema(versionedSchema: SchemaV7.self)
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         // Never fall through to the real on-disk store while testing.
         guard let container = try? Persistence.open(schema, configuration) else {
             fatalError("UI tests: couldn't open the in-memory store")
         }
         if args.contains(seedFlag) { seed(container.mainContext) }
+        if args.contains(seedFlag), args.contains(rewardsFlag) { seedRewards(container.mainContext) }
         return container
     }
 
@@ -41,6 +45,24 @@ enum UITestLaunch {
         draft.asksCapital = true
         draft.asksFlag = true
         QuizQueue.add(draft, by: parent, in: context)
+    }
+
+    @MainActor
+    private static func seedRewards(_ context: ModelContext) {
+        context.insert(Reward(name: "Sticker", emoji: "🎁", cost: 15))
+        context.insert(Reward(name: "Trip", emoji: "🛝", cost: 500))
+        guard let kid = try? context.fetch(FetchDescriptor<Profile>()).first(where: { !$0.isParent }),
+              let quiz = try? context.fetch(FetchDescriptor<QuizSet>()).first else { return }
+        // An earlier sitting of some other run, so today's quiz is untouched.
+        let attempt = QuizAttempt(profile: kid, quiz: quiz, run: -1, day: 0, number: 1,
+                                  startedAt: .now.addingTimeInterval(-86_400 * 3), targets: [])
+        attempt.finishedAt = attempt.startedAt
+        context.insert(attempt)
+        context.insert(QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
+                                  chosenCountryID: "FRA", correctAnswer: "France", choices: [],
+                                  basePoints: 20, multipleChoice: false, askedAt: nil,
+                                  answeredAt: attempt.startedAt))
+        context.saveOrRollback("seed rewards")
     }
 }
 #endif

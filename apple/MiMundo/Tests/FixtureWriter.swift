@@ -16,7 +16,8 @@ import XCTest
 ///
 /// and commit the new file. (v1–v4 were written from the app's models at
 /// the time version 5 was added, which only added a model; v5 when version
-/// 6 added part credit to drawings.)
+/// 6 added part credit to drawings; v6 when version 7 added the rewards
+/// shop.)
 enum FixtureWriter {
     static let parentID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
     static let kidID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
@@ -30,7 +31,7 @@ enum FixtureWriter {
     @MainActor
     static func write(version: Int, to url: URL) throws {
         let schemas: [any VersionedSchema.Type] = [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self,
-                                                   SchemaV5.self]
+                                                   SchemaV5.self, SchemaV6.self]
         let schema = Schema(versionedSchema: schemas[version - 1])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         let context = container.mainContext
@@ -104,6 +105,23 @@ enum FixtureWriter {
                 context.insert(SchemaV5.FlagDrawing(id: drawingIDs[1], answerID: UUID(), profileID: kidID,
                                                     countryID: "FRA", methodRaw: "freehand", content: content,
                                                     scorePercent: 20, autoCorrect: false, drawnAt: when))
+            }
+            if version == 6 {
+                // Version 6 added part credit: a mirror image the app gave
+                // three quarters, and a right one a parent marked wrong.
+                let content = FlagDrawingContent.freehand(FlagSketch())
+                let mirrored = SchemaV6.FlagDrawing(answerID: flag.id, profileID: kidID, countryID: "FRA",
+                                                    content: content, scorePercent: 30, autoCorrect: false,
+                                                    autoCreditPercent: 75, drawnAt: when)
+                mirrored.id = drawingIDs[0]
+                context.insert(mirrored)
+                let overturned = SchemaV6.FlagDrawing(answerID: UUID(), profileID: kidID, countryID: "FRA",
+                                                      content: content, scorePercent: 90, autoCorrect: true,
+                                                      autoCreditPercent: 100, drawnAt: when)
+                overturned.id = drawingIDs[1]
+                overturned.parentVerdict = false
+                overturned.reviewedAt = when.addingTimeInterval(3600)
+                context.insert(overturned)
             }
         }
         try context.save()

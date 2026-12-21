@@ -189,12 +189,13 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      # Four UI smoke flows (first run, play a country, freehand flag pad,
-      # colour hint). About 2 min locally, so likely 4+ on a runner: all four
-      # on main and nightly. PRs run the two drawing-pad flows (about 70 s
-      # locally): they also answer the name and capital questions on the
-      # way, so a PR that breaks answering, the pad's layout or the colour
-      # hint (it costs points) doesn't go green.
+      # Five UI smoke flows (first run, play a country, freehand flag pad,
+      # colour hint, rewards shop). About 2.5 min locally, so likely 5+ on a
+      # runner: all five on main and nightly. PRs run the two drawing-pad
+      # flows and the shop (about 100 s locally): they also answer the name
+      # and capital questions on the way, so a PR that breaks answering,
+      # the pad's layout, the colour hint (it costs points) or spending
+      # points doesn't go green.
       # A failed UI test gets one retry: the simulator sometimes loses the app
       # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
       # that fails twice still fails the job.
@@ -208,6 +209,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIM" \
             -only-testing:MiMundoUITests/MiMundoUITests/testFreehandPadCheckButtonIsVisibleAndTappable \
             -only-testing:MiMundoUITests/MiMundoUITests/testColourHintMarksTheFlagsColoursAndStaysUsed \
+            -only-testing:MiMundoUITests/MiMundoUITests/testKidSpendsPointsInTheRewardsShop \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath build/MiMundoUITests.xcresult \
