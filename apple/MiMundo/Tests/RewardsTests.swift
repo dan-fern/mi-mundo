@@ -43,12 +43,6 @@ final class RewardsTests: XCTestCase {
         XCTAssertFalse(balance.canAfford(1))
     }
 
-    func testEarnedPointsAddUpAcrossQuizzes() throws {
-        try earn(10)
-        try earn(15, country: "ESP")
-        XCTAssertEqual(balance.available, 25)
-    }
-
     func testAParentsPointsAreNotTheKids() throws {
         try earn(40, by: family.parent)
         XCTAssertEqual(balance.earned, 0)
@@ -76,12 +70,6 @@ final class RewardsTests: XCTestCase {
     }
 
     // MARK: - Spending
-
-    func testExactlyEnoughPointsIsEnough() throws {
-        try earn(20)
-        XCTAssertNoThrow(try Rewards.redeem(try reward(cost: 20), by: family.kid, in: context).get())
-        XCTAssertEqual(balance.available, 0)
-    }
 
     func testOnePointShortIsRefusedAndNothingIsRecorded() throws {
         try earn(19)

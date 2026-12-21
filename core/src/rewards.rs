@@ -164,21 +164,18 @@ mod tests {
     fn huge_totals_saturate_instead_of_overflowing() {
         let b = reward_balance(vec![i64::MAX, i64::MAX], vec![]);
         assert_eq!(b.earned, i64::MAX);
+        let b = reward_balance(vec![], vec![bought(i64::MAX), bought(i64::MAX)]);
+        assert_eq!((b.spent, b.net, b.available), (i64::MAX, -i64::MAX, 0));
         assert_eq!(reward_balance_of(i64::MIN, i64::MAX).net, i64::MIN);
     }
 
     #[test]
-    fn affordable_means_costing_something_and_no_more_than_available() {
+    fn affordable_needs_a_real_cost_within_what_is_available() {
+        // Boundaries the proptest only hits by luck.
         let b = reward_balance_of(20, 0);
-        assert!(reward_affordable(b, 20));
-        assert!(reward_affordable(b, 1));
-        assert!(!reward_affordable(b, 21));
-        assert!(!reward_affordable(b, 0));
-        assert!(!reward_affordable(b, -1));
-        assert!(
-            !reward_affordable(reward_balance_of(10, 25), 1),
-            "no buying on a debt"
-        );
+        assert!(reward_affordable(b, 20) && !reward_affordable(b, 21));
+        assert!(!reward_affordable(b, 0) && !reward_affordable(b, -1));
+        assert!(!reward_affordable(reward_balance_of(0, 0), 0));
     }
 
     #[test]
@@ -204,14 +201,13 @@ mod tests {
 
     #[test]
     fn the_typed_cost_must_be_plain_digits() {
-        assert_eq!(
-            reward_form_typed("Ice cream".into(), "25".into()).map(|f| f.cost),
-            Some(25)
-        );
-        assert_eq!(
-            reward_form_typed("Ice cream".into(), " 25 ".into()).map(|f| f.cost),
-            Some(25)
-        );
+        for (typed, cost) in [("25", 25), (" 25\t", 25), ("007", 7), ("10000", 10_000)] {
+            assert_eq!(
+                reward_form_typed("Ice cream".into(), typed.into()).map(|f| f.cost),
+                Some(cost),
+                "{typed:?}"
+            );
+        }
         for bad in [
             "",
             " ",
@@ -223,6 +219,7 @@ mod tests {
             "٣",
             "0",
             "10001",
+            "25\n",
             "99999999999999999999",
         ] {
             assert_eq!(

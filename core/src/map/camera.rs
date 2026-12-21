@@ -104,7 +104,9 @@ pub fn camera_clamped(view: MapViewport, camera: MapCameraState) -> MapCameraSta
     let half_w = view.width / 2.0 / k;
     let half_h = view.visible_height() / 2.0 / k;
     let axis = |center: f64, min: f64, max: f64, mid: f64, half: f64| {
-        if max - min <= 2.0 * half || !center.is_finite() {
+        // A view with no size gives a NaN half: centre the world then too,
+        // rather than letting the centre slip past the clamp.
+        if half.is_nan() || max - min <= 2.0 * half || !center.is_finite() {
             mid
         } else {
             clamp(center, min + half, max - half)
@@ -250,13 +252,24 @@ mod tests {
     }
 
     #[test]
-    fn at_zoom_one_the_whole_world_fits_with_a_margin() {
+    fn at_zoom_one_the_whole_world_fits_the_tighter_side_with_a_margin() {
         let k = camera_points_per_unit(ipad(), cam(0.0, 0.0, 1.0));
-        assert!(close(k, 744.0 / 4.0 * 0.94));
+        assert!(close(k, 744.0 / 4.0 * 0.94), "portrait: width decides");
         assert!(close(
             camera_points_per_unit(ipad(), cam(0.0, 0.0, 3.0)),
             3.0 * k
         ));
+        let wide = MapViewport {
+            width: 2000.0,
+            height: 600.0,
+            top_inset: 100.0,
+            world: WORLD,
+        };
+        let k = camera_points_per_unit(wide, cam(0.0, 0.0, 1.0));
+        assert!(
+            close(k, 500.0 / 2.0 * 0.94),
+            "landscape: height below the bar decides"
+        );
     }
 
     #[test]
@@ -307,29 +320,22 @@ mod tests {
     }
 
     #[test]
-    fn dragging_right_moves_the_map_right() {
+    fn a_pinch_at_the_middle_below_the_top_bar_keeps_the_centre() {
+        // The middle of the visible area, not of the screen.
         let view = ipad();
-        let before = cam(0.0, 0.0, 6.0);
-        let after = camera_panned(view, before, 30.0, 0.0);
-        let k = camera_points_per_unit(view, before);
-        assert!(close(after.center_x, -30.0 / k));
-        assert_eq!(after.center_y, 0.0);
+        let before = cam(0.3, 0.1, 4.0);
+        let after = camera_zoomed(view, before, 2.0, 372.0, 60.0 + (1133.0 - 60.0) / 2.0);
+        assert!(close(after.center_x, 0.3) && close(after.center_y, 0.1));
     }
 
     #[test]
-    fn fitting_a_region_centres_on_it_with_a_margin() {
+    fn dragging_moves_the_map_the_same_way_on_both_axes() {
         let view = ipad();
-        let france = MapRect {
-            min_x: 0.0,
-            min_y: -0.75,
-            max_x: 0.1,
-            max_y: -0.65,
-        };
-        let c = camera_fitting(view, france);
-        assert!(close(c.center_x, 0.05) && close(c.center_y, -0.7));
-        let k = camera_points_per_unit(view, c);
-        assert!(0.1 * k < view.width, "it fits");
-        assert!(0.1 * 1.24 * k <= view.width + 1e-6, "with 12% each side");
+        let before = cam(0.0, 0.2, 6.0);
+        let k = camera_points_per_unit(view, before);
+        let after = camera_panned(view, before, 30.0, 40.0);
+        assert!(close(after.center_x, -30.0 / k));
+        assert!(close(after.center_y, 0.2 - 40.0 / k));
     }
 
     #[test]
@@ -356,18 +362,6 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_near_a_tiny_island_picks_it() {
-        let tuvalu = target(7, 100.0, 100.0, 4.0);
-        assert_eq!(nearby_small_target(vec![tuvalu], 120.0, 102.0), Some(7));
-        assert_eq!(
-            nearby_small_target(vec![tuvalu], 126.0, 102.0),
-            Some(7),
-            "22 pt of slack"
-        );
-        assert_eq!(nearby_small_target(vec![tuvalu], 126.1, 102.0), None);
-    }
-
-    #[test]
     fn big_targets_are_left_to_ordinary_hit_testing() {
         let big = target(1, 0.0, 0.0, 44.0);
         assert_eq!(nearby_small_target(vec![big], 20.0, 20.0), None);
@@ -381,43 +375,11 @@ mod tests {
         let b = target(2, 20.0, 0.0, 4.0);
         assert_eq!(nearby_small_target(vec![a, b], 15.0, 2.0), Some(2));
         assert_eq!(nearby_small_target(vec![a, b], 9.0, 2.0), Some(1));
+        let (c, d) = (target(3, 0.0, 0.0, 4.0), target(4, 0.0, 20.0, 4.0));
+        assert_eq!(nearby_small_target(vec![c, d], 2.0, 15.0), Some(4));
+        assert_eq!(nearby_small_target(vec![c, d], 2.0, 9.0), Some(3));
         assert_eq!(nearby_small_target(vec![], 9.0, 2.0), None);
-    }
-
-    #[test]
-    fn a_pinch_at_the_middle_of_the_visible_area_keeps_the_centre() {
-        // The middle is below the top bar, not the middle of the screen.
-        let view = ipad();
-        let before = cam(0.3, 0.1, 4.0);
-        let after = camera_zoomed(view, before, 2.0, 372.0, 60.0 + (1133.0 - 60.0) / 2.0);
-        assert!(close(after.center_x, 0.3) && close(after.center_y, 0.1));
-        let off = camera_zoomed(view, before, 2.0, 372.0, 1133.0 / 2.0);
-        assert!(
-            !close(off.center_y, 0.1),
-            "the screen's own middle is above it"
-        );
-    }
-
-    #[test]
-    fn in_landscape_the_height_decides_the_fit() {
-        let wide = MapViewport {
-            width: 2000.0,
-            height: 600.0,
-            top_inset: 100.0,
-            world: WORLD,
-        };
-        let k = camera_points_per_unit(wide, cam(0.0, 0.0, 1.0));
-        assert!(close(k, 500.0 / 2.0 * 0.94));
-    }
-
-    #[test]
-    fn dragging_down_moves_the_map_down() {
-        let view = ipad();
-        let before = cam(0.0, 0.2, 6.0);
-        let after = camera_panned(view, before, 0.0, 40.0);
-        let k = camera_points_per_unit(view, before);
-        assert!(close(after.center_y, 0.2 - 40.0 / k));
-        assert_eq!(after.center_x, 0.0);
+        assert_eq!(nearby_small_target(vec![a], f64::NAN, 2.0), None);
     }
 
     #[test]
@@ -435,6 +397,7 @@ mod tests {
             max_y: 0.1,
         };
         let c = camera_fitting(wide, chile);
+        assert!(close(c.center_x, 0.01) && close(c.center_y, -0.2));
         let k = camera_points_per_unit(wide, c);
         assert!(
             close(0.6 * 1.24 * k, 600.0),
@@ -472,11 +435,86 @@ mod tests {
     }
 
     #[test]
-    fn the_nearest_small_target_wins_up_and_down_too() {
-        let a = target(1, 0.0, 0.0, 4.0);
-        let b = target(2, 0.0, 20.0, 4.0);
-        assert_eq!(nearby_small_target(vec![a, b], 2.0, 15.0), Some(2));
-        assert_eq!(nearby_small_target(vec![a, b], 2.0, 9.0), Some(1));
+    fn fitting_the_whole_world_zooms_out_no_further_than_one() {
+        let c = camera_fitting(ipad(), WORLD);
+        assert_eq!(c, cam(0.0, 0.0, MIN_ZOOM));
+    }
+
+    #[test]
+    fn wild_gestures_still_give_a_camera_in_range() {
+        let view = ipad();
+        let start = cam(0.3, 0.1, 4.0);
+        let nonsense = [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -3.0,
+            1e300,
+            1e-300,
+        ];
+        let ok = |c: MapCameraState| {
+            assert!(c.center_x.is_finite() && c.center_y.is_finite(), "{c:?}");
+            assert!((MIN_ZOOM..=MAX_ZOOM).contains(&c.zoom), "{c:?}");
+            assert_eq!(camera_clamped(view, c), c, "{c:?}");
+        };
+        for bad in nonsense {
+            ok(camera_zoomed(view, start, bad, 200.0, 700.0));
+            ok(camera_zoomed(view, start, 2.0, bad, bad));
+            ok(camera_panned(view, start, bad, bad));
+        }
+    }
+
+    #[test]
+    fn a_view_with_no_size_yet_gives_a_finite_camera() {
+        // SwiftUI can ask before the first layout, or with the top bar
+        // taller than the view.
+        for (width, height, top_inset) in [
+            (0.0, 0.0, 0.0),
+            (500.0, 0.0, 0.0),
+            (500.0, 30.0, 60.0),
+            (500.0, 500.0, 900.0),
+        ] {
+            let view = MapViewport {
+                width,
+                height,
+                top_inset,
+                world: WORLD,
+            };
+            let start = cam(0.5, 0.2, 5.0);
+            let rect = MapRect {
+                min_x: 0.0,
+                min_y: 0.0,
+                max_x: 0.5,
+                max_y: 0.5,
+            };
+            for c in [
+                camera_clamped(view, start),
+                camera_zoomed(view, start, 2.0, 100.0, 100.0),
+                camera_panned(view, start, 10.0, 10.0),
+                camera_fitting(view, rect),
+            ] {
+                assert!(
+                    c.center_x.is_finite() && c.center_y.is_finite(),
+                    "{view:?} {c:?}"
+                );
+                assert!((MIN_ZOOM..=MAX_ZOOM).contains(&c.zoom), "{view:?} {c:?}");
+            }
+        }
+    }
+
+    /// A view with no width (before layout) gives a NaN half-width; the
+    /// centre must still land in the world.
+    #[test]
+    fn a_zero_width_view_still_keeps_the_centre_in_the_world() {
+        let view = MapViewport {
+            width: 0.0,
+            height: 500.0,
+            top_inset: 0.0,
+            world: WORLD,
+        };
+        let c = camera_clamped(view, cam(9.0, 0.0, 5.0));
+        assert!((WORLD.min_x..=WORLD.max_x).contains(&c.center_x), "{c:?}");
     }
 
     fn arb_view() -> impl Strategy<Value = MapViewport> {

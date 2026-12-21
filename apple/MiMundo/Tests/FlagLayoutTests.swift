@@ -22,4 +22,36 @@ final class FlagLayoutTests: XCTestCase {
             XCTAssertEqual(FlagLayoutShape.regions(layout, in: rect).count, expected, layout)
         }
     }
+
+    /// The core draws in a box at the origin; the app moves it to the rect.
+    func testRegionsAreOffsetByTheRectsOrigin() {
+        let size = CGSize(width: 300, height: 200)
+        for layout in ["v3", "cross", "disc"] {
+            let atOrigin = FlagLayoutShape.regions(layout, in: CGRect(origin: .zero, size: size))
+            let moved = FlagLayoutShape.regions(layout, in: CGRect(origin: CGPoint(x: 100, y: 50), size: size))
+            XCTAssertEqual(moved.count, atOrigin.count, layout)
+            for (a, b) in zip(atOrigin, moved) {
+                let (ra, rb) = (a.boundingRect, b.boundingRect)
+                XCTAssertEqual(rb.minX, ra.minX + 100, accuracy: 0.01, layout)
+                XCTAssertEqual(rb.minY, ra.minY + 50, accuracy: 0.01, layout)
+                XCTAssertEqual(rb.width, ra.width, accuracy: 0.01, layout)
+                XCTAssertEqual(rb.height, ra.height, accuracy: 0.01, layout)
+            }
+        }
+    }
+
+    /// Painting looks up the region under a finger by the core's table; it
+    /// must be the region the app drew there.
+    func testTheRegionUnderAPointIsTheOneDrawnThere() {
+        let size = CGSize(width: 300, height: 200)
+        let paths = FlagLayoutShape.regions("v3", in: CGRect(origin: .zero, size: size))
+        for (i, path) in paths.enumerated() {
+            let middle = CGPoint(x: path.boundingRect.midX, y: path.boundingRect.midY)
+            XCTAssertEqual(FlagOutlineCanvas.region(at: middle, layout: "v3", size: size), i)
+        }
+        // Later regions sit on top: the middle of a cross is its last region.
+        let crossCount = FlagLayoutShape.regions("cross", in: CGRect(origin: .zero, size: size)).count
+        XCTAssertEqual(FlagOutlineCanvas.region(at: CGPoint(x: 150, y: 100), layout: "cross", size: size),
+                       crossCount - 1)
+    }
 }

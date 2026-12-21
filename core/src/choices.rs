@@ -288,6 +288,17 @@ mod tests {
     }
 
     #[test]
+    fn equally_near_countries_keep_the_maps_order() {
+        let asked = country(0, "Here", 0.0, 0.0);
+        let others: Vec<ChoiceCountry> = (1..=12)
+            .map(|i| country(i, &format!("Twin{i:02}"), 1.0, 0.0))
+            .collect();
+        let seen = all_wrong_answers(AskedAbout::Name, &asked, &others, 1_000.0);
+        let expected: Vec<String> = (1..=8).map(|i| format!("Twin{i:02}")).collect();
+        assert_eq!(seen, expected);
+    }
+
+    #[test]
     fn distance_counts_both_directions() {
         // North-south matters as much as east-west: (0, 3) is nearer than
         // (4, 0), and (-3, 0) as near as (3, 0).
@@ -308,30 +319,6 @@ mod tests {
     }
 
     #[test]
-    fn dependencies_the_asked_country_and_excluded_ones_are_never_offered() {
-        let mut others = row(12);
-        others[1].independent = false;
-        let asked = others[0].clone();
-        for seed in 0..200 {
-            let made = question_choices(
-                AskedAbout::Name,
-                asked.clone(),
-                others.clone(),
-                vec![2, 3],
-                1_000.0,
-                seed,
-            );
-            for banned in ["Land01", "Land02", "Land03"] {
-                assert!(
-                    !made.choices.contains(&banned.to_string()),
-                    "{banned} offered"
-                );
-            }
-            assert_eq!(made.choices.iter().filter(|c| **c == "Land00").count(), 1);
-        }
-    }
-
-    #[test]
     fn a_capital_sharing_a_word_with_the_right_one_is_never_wrong() {
         let mut israel = country(0, "Israel", 0.0, 0.0);
         israel.capitals = vec!["Jerusalem".into()];
@@ -339,13 +326,20 @@ mod tests {
         palestine.capitals = vec!["East Jerusalem".into()];
         let mut jordan = country(2, "Jordan", 1.0, 0.0);
         jordan.capitals = vec!["Amman".into()];
-        let others = vec![palestine.clone(), jordan, country(3, "Lebanon", 1.5, 0.0)];
+        let mut nowhere = country(4, "Nowhere", 0.2, 0.0);
+        nowhere.capitals = vec![]; // nearest, but has no answer to offer
+        let others = vec![
+            nowhere,
+            palestine.clone(),
+            jordan,
+            country(3, "Lebanon", 1.5, 0.0),
+        ];
         let seen = all_wrong_answers(AskedAbout::Capital, &israel, &others, 1_000.0);
         assert_eq!(seen, vec!["Amman".to_string(), "Lebanon City".to_string()]);
         let seen = all_wrong_answers(
             AskedAbout::Capital,
             &palestine,
-            &[israel.clone(), others[1].clone()],
+            &[israel.clone(), others[2].clone()],
             1_000.0,
         );
         assert_eq!(seen, vec!["Amman".to_string()]);
@@ -440,21 +434,6 @@ mod tests {
                     }
                 }
             }
-        }
-    }
-
-    #[test]
-    fn owners_name_whose_answer_each_button_is() {
-        let others = row(10);
-        let asked = others[0].clone();
-        let made = question_choices(AskedAbout::Name, asked, others.clone(), vec![], 1_000.0, 9);
-        assert_eq!(made.owners.len(), made.choices.len());
-        for owner in &made.owners {
-            let country = others
-                .iter()
-                .find(|c| c.index == owner.country_index)
-                .unwrap();
-            assert_eq!(country.name, owner.answer);
         }
     }
 

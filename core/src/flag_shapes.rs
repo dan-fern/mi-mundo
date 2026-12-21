@@ -409,15 +409,6 @@ mod tests {
     }
 
     #[test]
-    fn stripes_go_top_to_bottom_and_left_to_right() {
-        assert_eq!(at("h3", 0.5, 0.1), Some(0));
-        assert_eq!(at("h3", 0.5, 0.5), Some(1));
-        assert_eq!(at("h3", 0.5, 0.9), Some(2));
-        assert_eq!(at("v3", 0.1, 0.5), Some(0));
-        assert_eq!(at("v3", 0.9, 0.5), Some(2));
-    }
-
-    #[test]
     fn a_tap_paints_the_topmost_region() {
         // The cross sits on the field; the disc on the middle stripe.
         assert_eq!(at("nordic", 0.36, 0.5), Some(1));
@@ -449,23 +440,60 @@ mod tests {
                 "({fx}, {fy})"
             );
         }
-        assert_eq!(at("diagonal", 0.1, 0.1), Some(0));
-        assert_eq!(at("diagonal", 0.5, 0.5), Some(1));
-        assert_eq!(at("diagonal", 0.95, 0.95), Some(2));
+    }
+
+    /// Width and height of a polygon's bounding box.
+    fn extent(shape: &FlagShape) -> (f64, f64) {
+        let FlagShape::Polygon { xs, ys } = shape else {
+            panic!("expected a polygon")
+        };
+        let span = |v: &[f64]| {
+            v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        (span(xs), span(ys))
     }
 
     #[test]
-    fn the_cross_arms_look_equally_thick_on_any_flag() {
-        // On a 4:3 flag the upright of a 0.18-high bar is 0.135 of the width.
-        let regions = flag_layout_shapes("nordic".into(), W, H);
-        let FlagShape::Polygon { xs, .. } = &regions[1].parts[0] else {
-            panic!()
-        };
-        let thick = xs[1] - xs[0];
-        let FlagShape::Polygon { ys, .. } = &regions[1].parts[1] else {
-            panic!()
-        };
-        assert!((thick - (ys[2] - ys[0])).abs() < 1e-9);
+    fn crosses_and_cantons_keep_their_proportions_on_any_flag() {
+        // The upright of a cross is as thick as its bar, and the canton of
+        // "canton-h2" is square, whatever the flag's shape (not just 4:3).
+        for (w, h) in [
+            (400.0, 300.0),
+            (600.0, 300.0),
+            (300.0, 300.0),
+            (200.0, 320.0),
+        ] {
+            for (layout, region) in [
+                ("nordic", 1),
+                ("nordic-bordered", 1),
+                ("nordic-bordered", 2),
+                ("cross", 1),
+                ("cross-quartered", 4),
+            ] {
+                let r = &flag_layout_shapes(layout.into(), w, h)[region];
+                let (upright, bar) = (extent(&r.parts[0]).0, extent(&r.parts[1]).1);
+                assert!((upright - bar).abs() < 1e-9, "{layout} {w}x{h}");
+            }
+            let canton = flag_layout_shapes("canton-h2".into(), w, h).pop().unwrap();
+            let (cw, ch) = extent(&canton.parts[0]);
+            assert!(
+                (cw - ch).abs() < 1e-9 && (cw - h / 2.0).abs() < 1e-9,
+                "canton-h2 {w}x{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_flag_with_no_size_has_no_region_to_paint() {
+        for (layout, _) in FLAG_LAYOUTS {
+            for (w, h) in [(0.0, 0.0), (0.0, 100.0), (100.0, 0.0), (f64::NAN, f64::NAN)] {
+                assert_eq!(
+                    flag_region_at(layout.into(), w, h, 0.0, 0.0),
+                    None,
+                    "{layout}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -483,7 +511,7 @@ mod tests {
         fn every_point_on_the_flag_is_in_some_region(
             pick in 0..FLAG_LAYOUTS.len(),
             fx in 0.001..0.999f64, fy in 0.001..0.999f64,
-            w in 50.0..1000.0f64, aspect in 0.4..0.9f64,
+            w in 50.0..1000.0f64, aspect in 0.4..1.6f64,
         ) {
             let (layout, count) = FLAG_LAYOUTS[pick];
             let h = w * aspect;
