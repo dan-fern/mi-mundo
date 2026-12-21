@@ -217,6 +217,14 @@ Versions: [Semantic Versioning](https://semver.org/).
 - The scoring demo screen (`ContentView`), replaced by the launch flow.
 
 ### Fixed
+- Freehand flags of many thin stripes (Greece, the US, Uruguay, Malaysia,
+  Liberia) passed with a rough guess: plain blue and white halves for
+  Greece matched three quarters of it, enough to pass with one more
+  cell. When a flag has five or more stripes, the drawing now needs at
+  least half as many colour changes across them (Greece's 9 stripes need
+  5 drawn); fewer stripes still earn the colours credit. Flags of up to
+  four stripes are graded as before. The rule lives in the Rust core
+  (`grade_freehand`).
 - The day streak and attendance gauge could keep showing yesterday's
   values on a screen left open across 10 pm Eastern, or when coming back
   to the app the next day. They now update when the game day changes.
