@@ -7,6 +7,8 @@ struct MapCamera: Equatable, Sendable {
     var center: CGPoint = .zero
     var zoom: CGFloat = 1
 
+    // The limits themselves are the Rust core's (`camera_clamped`); these
+    // are for the zoom buttons' enabled state.
     static let minZoom: CGFloat = 1
     static let maxZoom: CGFloat = 80
     /// Above this zoom the detailed (1:50m) outlines are drawn.
@@ -227,9 +229,8 @@ struct WorldMapView: View {
             next = layout.zoomed(base.camera, by: magnify.magnification, around: magnify.startLocation)
         }
         if let drag = value.first {
-            let k = layout.pointsPerUnit(next)
-            next.center.x -= (drag.translation.width - base.translation.width) / k
-            next.center.y -= (drag.translation.height - base.translation.height) / k
+            next = layout.panned(next, by: CGSize(width: drag.translation.width - base.translation.width,
+                                                 height: drag.translation.height - base.translation.height))
         }
         return layout.clamped(next)
     }
@@ -240,16 +241,11 @@ struct WorldMapView: View {
     private func nearbyTarget(at location: CGPoint, layout: MapLayout) -> AtlasCountry? {
         guard !quizTargets.isEmpty else { return nil }
         let toScreen = layout.mapToScreen(camera)
-        return atlas.countries
-            .filter { quizTargets.contains($0.id) }
-            .compactMap { country -> (AtlasCountry, CGFloat)? in
-                let box = country.mainBounds.applying(toScreen)
-                // Only small targets: a big one is hit by a plain tap.
-                guard max(box.width, box.height) < 44,
-                      box.insetBy(dx: -22, dy: -22).contains(location) else { return nil }
-                return (country, hypot(box.midX - location.x, box.midY - location.y))
-            }
-            .min { $0.1 < $1.1 }?.0
+        let targets = atlas.countries.filter { quizTargets.contains($0.id) }.map {
+            ScreenTarget(index: $0.id, bounds: MapRect($0.mainBounds.applying(toScreen)))
+        }
+        return nearbySmallTarget(targets: targets, x: Double(location.x), y: Double(location.y))
+            .map { atlas.countries[Int($0)] }
     }
 
     private func select(at location: CGPoint, size: CGSize) {
@@ -273,8 +269,10 @@ struct WorldMapView: View {
     }
 }
 
-/// The map's geometry for one view size: fitting, transforms, zooming and
-/// clamping. Pure value type so gestures, taps and drawing agree.
+/// The map's geometry for one view size. How far a kid may pan and zoom,
+/// and fitting a region, are the Rust core's rules (`map::camera`); the
+/// transforms for drawing and tapping are built from them here, so
+/// gestures, taps and drawing agree.
 struct MapLayout {
     let atlas: Atlas
     let size: CGSize
@@ -284,14 +282,14 @@ struct MapLayout {
         CGRect(x: 0, y: insets.top, width: size.width, height: max(size.height - insets.top, 1))
     }
 
-    /// Points per map unit at zoom 1: the whole world fits with a margin.
-    private var fitScale: CGFloat {
-        let world = atlas.bounds
-        return min(visible.width / world.width, visible.height / world.height) * 0.94
+    private var viewport: MapViewport {
+        let w = atlas.bounds
+        return MapViewport(width: Double(size.width), height: Double(size.height), topInset: Double(insets.top),
+                           world: MapRect(w))
     }
 
     func pointsPerUnit(_ camera: MapCamera) -> CGFloat {
-        fitScale * camera.zoom
+        CGFloat(cameraPointsPerUnit(view: viewport, camera: camera.state))
     }
 
     func mapToScreen(_ camera: MapCamera) -> CGAffineTransform {
@@ -307,44 +305,45 @@ struct MapLayout {
 
     /// Zooms by `factor`, keeping the map point under `anchor` fixed.
     func zoomed(_ camera: MapCamera, by factor: CGFloat, around anchor: CGPoint) -> MapCamera {
-        let mapAnchor = mapPoint(at: anchor, camera: camera)
-        var next = camera
-        next.zoom = (camera.zoom * factor).clamped(to: MapCamera.minZoom...MapCamera.maxZoom)
-        let k = pointsPerUnit(next)
-        next.center = CGPoint(x: mapAnchor.x - (anchor.x - visible.midX) / k,
-                              y: mapAnchor.y - (anchor.y - visible.midY) / k)
-        return clamped(next)
+        MapCamera(cameraZoomed(view: viewport, camera: camera.state, factor: Double(factor),
+                               anchorX: Double(anchor.x), anchorY: Double(anchor.y)))
+    }
+
+    /// Moves the map with a finger dragged by `translation` points.
+    func panned(_ camera: MapCamera, by translation: CGSize) -> MapCamera {
+        MapCamera(cameraPanned(view: viewport, camera: camera.state,
+                               dx: Double(translation.width), dy: Double(translation.height)))
     }
 
     /// A camera that shows the whole of a map rectangle, with some margin.
     func camera(fitting rect: CGRect) -> MapCamera {
-        let wanted = rect.insetBy(dx: -max(rect.width * 0.12, 0.02), dy: -max(rect.height * 0.12, 0.02))
-        // Points per map unit that just fits it, as a multiple of zoom 1.
-        let zoom = min(visible.width / wanted.width, visible.height / wanted.height) / fitScale
-        return clamped(MapCamera(center: CGPoint(x: rect.midX, y: rect.midY),
-                                 zoom: min(zoom, 24)))
+        MapCamera(cameraFitting(view: viewport, rect: MapRect(rect)))
     }
 
-    /// Keeps the zoom in range and the world covering the view: a kid can't
-    /// drag the world off the screen. When the world is smaller than the
-    /// view along an axis, it stays centered on that axis.
+    /// Keeps the zoom in range and the world covering the view.
     func clamped(_ camera: MapCamera) -> MapCamera {
-        var c = camera
-        c.zoom = c.zoom.clamped(to: MapCamera.minZoom...MapCamera.maxZoom)
-        let world = atlas.bounds
-        let k = pointsPerUnit(c)
-        let halfW = visible.width / 2 / k
-        let halfH = visible.height / 2 / k
-        c.center.x = world.width <= 2 * halfW ? world.midX
-            : c.center.x.clamped(to: (world.minX + halfW)...(world.maxX - halfW))
-        c.center.y = world.height <= 2 * halfH ? world.midY
-            : c.center.y.clamped(to: (world.minY + halfH)...(world.maxY - halfH))
-        return c
+        MapCamera(cameraClamped(view: viewport, camera: camera.state))
     }
 
     /// Map rectangle currently on screen (for culling).
     func visibleMapRect(_ camera: MapCamera) -> CGRect {
         CGRect(origin: .zero, size: size).applying(mapToScreen(camera).inverted())
+    }
+}
+
+extension MapCamera {
+    init(_ state: MapCameraState) {
+        self.init(center: CGPoint(x: state.centerX, y: state.centerY), zoom: CGFloat(state.zoom))
+    }
+
+    var state: MapCameraState {
+        MapCameraState(centerX: Double(center.x), centerY: Double(center.y), zoom: Double(zoom))
+    }
+}
+
+extension MapRect {
+    init(_ rect: CGRect) {
+        self.init(minX: Double(rect.minX), minY: Double(rect.minY), maxX: Double(rect.maxX), maxY: Double(rect.maxY))
     }
 }
 

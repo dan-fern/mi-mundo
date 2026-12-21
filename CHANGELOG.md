@@ -177,6 +177,16 @@ Versions: [Semantic Versioning](https://semver.org/).
   changes don't lose data on the iPad.
 
 ### Changed
+- The rules now live in the Rust core, as docs/ARCHITECTURE.md sets out
+  ("Rust decides; Swift shows, stores and talks to iPadOS"). Moved from
+  Swift, with unit and property tests in Rust: picking a question's wrong
+  answers (nearest countries, look-alike flags, the Jerusalem rule) and
+  its seed; the rewards balance, what a kid can afford and the reward
+  form's checks; how far the map pans and zooms, fitting a quiz's
+  countries and picking a tiny target near a tap; and the shapes of the
+  flag outline layouts and which region a tap paints. Nothing a kid or
+  parent sees changes. CI now runs the Rust checks in their own Linux job,
+  next to the iPad app job, and on PRs mutation-tests the changed Rust.
 - A new game day now starts at 11 pm US Eastern (was 10 pm), for
   attendance, streaks and the quiz queue.
 - City-states named like their capital (Singapore, Monaco) are asked for

@@ -90,6 +90,10 @@ drawing-pad flows and the shop; main and nightly run all five.
 - Keep PROPTEST_CASES=64 on PRs; maybe 256 nightly.
 - Data-checker step: run `tools/check-flag-layouts.py` in CI (it only needs
   `sips`, which macOS runners have) so the flag data can't drift from the pictures.
+- Since Dec 2026 the Rust checks (fmt, clippy, tests, map data) run in
+  their own Linux job, alongside the macOS app job. On PRs that job also
+  runs `cargo mutants --in-diff` on the Rust lines the PR changed; a mutant
+  no test catches fails the check.
 
 ## Suggested order and size
 

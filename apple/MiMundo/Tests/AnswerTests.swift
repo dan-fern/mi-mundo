@@ -312,18 +312,20 @@ final class AnswerTests: XCTestCase {
     /// even for neighbours (Romania's nearest country is Moldova).
     func testLookAlikeFlagsAreNeverOfferedTogether() throws {
         let byISO = Dictionary(atlas.countries.map { ($0.meta.iso2, $0) }, uniquingKeysWith: { a, _ in a })
-        for group in Atlas.flagLookAlikeGroups {
-            for code in group {
-                guard let country = byISO[code], country.hasFlag else { continue }
-                let others = Set(group.subtracting([code]).compactMap { byISO[$0]?.meta.id })
-                for seed: UInt64 in 0..<40 {
-                    let made = atlas.choices(for: .flag, about: country, seed: seed)
-                    XCTAssertTrue(others.isDisjoint(with: made.all), "\(code) offered with a look-alike: \(made.all)")
-                }
+        // The groups are the Rust core's; this checks them against the real map.
+        for country in atlas.countries where country.hasFlag {
+            let alike = flagLookAlikes(iso2: country.meta.iso2)
+            guard !alike.isEmpty else { continue }
+            let others = Set(alike.compactMap { byISO[$0]?.meta.id })
+            for seed: UInt64 in 0..<40 {
+                let made = atlas.choices(for: .flag, about: country, seed: seed)
+                XCTAssertTrue(others.isDisjoint(with: made.all),
+                              "\(country.meta.iso2) offered with a look-alike: \(made.all)")
             }
         }
-        XCTAssertEqual(Atlas.flagLookAlikes["RO"], ["TD", "AD", "MD"])
-        XCTAssertEqual(Atlas.flagLookAlikes["MD"], ["TD", "AD", "RO"])
+        XCTAssertEqual(flagLookAlikes(iso2: "RO"), ["AD", "MD", "TD"])
+        XCTAssertEqual(byISO["MD"].map { flagLookAlikes(iso2: $0.meta.iso2) }, ["AD", "RO", "TD"],
+                       "Moldova is on the map and has look-alikes")
     }
 
     func testVerdictForADrawingWhoseAnswerIsMissingDoesNotCrash() throws {

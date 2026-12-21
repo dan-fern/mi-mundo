@@ -30,7 +30,7 @@ pub const CLOSE_SHADES: [(&str, &str); 2] = [("blue", "lightblue"), ("red", "mar
 
 /// Every layout the outline can draw, with how many regions it has. The
 /// region order (which the app draws, and the data's colours follow) is
-/// described for each in `apple/MiMundo/Sources/Views/FlagOutline.swift`.
+/// drawn by [`crate::flag_shapes::flag_layout_shapes`].
 pub const FLAG_LAYOUTS: [(&str, u32); 26] = [
     ("plain", 1),
     ("h2", 2),

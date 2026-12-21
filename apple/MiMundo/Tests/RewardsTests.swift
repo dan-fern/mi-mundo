@@ -64,11 +64,6 @@ final class RewardsTests: XCTestCase {
         XCTAssertEqual(balance.available, 30)
     }
 
-    func testABalanceNeverShowsBelowZero() {
-        XCTAssertEqual(PointsBalance(earned: 10, spent: 25).available, 0)
-        XCTAssertFalse(PointsBalance(earned: 10, spent: 25).canAfford(1))
-    }
-
     func testAnOverturnedDrawingAfterSpendingLeavesNoDebt() throws {
         try earn(20)
         _ = try Rewards.redeem(try reward(cost: 20), by: family.kid, in: context).get()
@@ -164,13 +159,6 @@ final class RewardsTests: XCTestCase {
         XCTAssertFalse(Rewards.markNotGiven(redemption, in: context), "an undone one isn't given")
     }
 
-    func testTheRealBalanceCanGoBelowZeroButTheKidSeesZero() {
-        let owing = PointsBalance(earned: 10, spent: 25)
-        XCTAssertEqual(owing.net, -15)
-        XCTAssertEqual(owing.available, 0)
-        XCTAssertEqual(PointsBalance(earned: 40, spent: 25).available, 15, "later points pay it back first")
-    }
-
     // MARK: - Deleting a kid
 
     func testDeletingAKidForeverTakesTheirRedemptionsAndDrawingsButNotAnotherKids() throws {
@@ -199,25 +187,15 @@ final class RewardsTests: XCTestCase {
 
     // MARK: - The parent's form
 
-    func testRewardFormNeedsANameAndACostInRange() {
-        XCTAssertNil(Rewards.validated(name: "   ", cost: 10))
-        XCTAssertNil(Rewards.validated(name: "Ice cream", cost: 0))
-        XCTAssertNil(Rewards.validated(name: "Ice cream", cost: Reward.costRange.upperBound + 1))
+    /// The checks themselves are the Rust core's (`reward_form`,
+    /// `reward_form_typed`, tested there); this checks the form reaches them.
+    func testRewardFormUsesTheCoresChecks() {
         XCTAssertEqual(Rewards.validated(name: "  Ice cream \n", cost: 1)?.name, "Ice cream")
-        XCTAssertEqual(Rewards.validated(name: "Trip", cost: Reward.costRange.upperBound)?.cost,
-                       Reward.costRange.upperBound)
-        XCTAssertNotNil(Rewards.validated(name: String(repeating: "a", count: Reward.maxNameLength), cost: 5))
-        XCTAssertNil(Rewards.validated(name: String(repeating: "a", count: Reward.maxNameLength + 1), cost: 5))
-    }
-
-    /// The cost as typed: the field is text, so Save never uses a stale
-    /// number, and anything that isn't a plain number can't be saved.
-    func testRewardFormReadsTheCostAsTyped() {
-        XCTAssertEqual(Rewards.validated(name: "Ice cream", costText: "25")?.cost, 25)
+        XCTAssertNil(Rewards.validated(name: "Ice cream", cost: 0))
         XCTAssertEqual(Rewards.validated(name: "Ice cream", costText: " 25 ")?.cost, 25)
-        for bad in ["", " ", "12a", "-5", "+5", "1,000", "1.5", "٣", "0", "10001", "99999999999999999999"] {
-            XCTAssertNil(Rewards.validated(name: "Ice cream", costText: bad), "\(bad) shouldn't save")
-        }
+        XCTAssertNil(Rewards.validated(name: "Ice cream", costText: "12a"))
+        XCTAssertEqual(Reward.costRange, 1...10_000)
+        XCTAssertEqual(Reward.maxNameLength, 40)
     }
 }
 

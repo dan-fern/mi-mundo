@@ -61,103 +61,34 @@ enum FlagPaint {
     }
 }
 
-/// The regions of each layout, in the order the data's colours follow.
-/// Regions are painted in this order, so later ones (a cross, a disc, a
-/// triangle) sit on top of earlier ones; a tap paints the topmost.
+/// The regions of each layout, in the order the data's colours follow, as
+/// drawable paths. The shapes are the Rust core's (`flag_layout_shapes`),
+/// shared with painting (`flag_region_at`) and grading. Later regions (a
+/// cross, a disc, a triangle) sit on top of earlier ones.
 enum FlagLayoutShape {
     static func regions(_ layout: String, in r: CGRect) -> [Path] {
-        let w = r.width, h = r.height, x0 = r.minX, y0 = r.minY
-        func rect(_ x: CGFloat, _ y: CGFloat, _ rw: CGFloat, _ rh: CGFloat) -> Path {
-            Path(CGRect(x: x0 + x * w, y: y0 + y * h, width: rw * w, height: rh * h))
-        }
-        func poly(_ points: [(CGFloat, CGFloat)]) -> Path {
-            var p = Path()
-            p.addLines(points.map { CGPoint(x: x0 + $0.0 * w, y: y0 + $0.1 * h) })
-            p.closeSubpath()
-            return p
-        }
-        func hStripes(_ n: Int, from: CGFloat = 0) -> [Path] {
-            (0..<n).map { rect(from, CGFloat($0) / CGFloat(n), 1 - from, 1 / CGFloat(n)) }
-        }
-        func vStripes(_ n: Int) -> [Path] {
-            (0..<n).map { rect(CGFloat($0) / CGFloat(n), 0, 1 / CGFloat(n), 1) }
-        }
-        func cross(cx: CGFloat, arm: CGFloat) -> Path {
-            // Bars `arm` of the height thick; the vertical one at `cx`.
-            let t = arm * h / w
-            var p = rect(cx - t / 2, 0, t, 1)
-            p.addPath(rect(0, 0.5 - arm / 2, 1, arm))
-            return p
-        }
-        func disc(cx: CGFloat, radius: CGFloat) -> Path {
-            Path(ellipseIn: CGRect(x: x0 + cx * w - radius * h, y: y0 + 0.5 * h - radius * h,
-                                   width: 2 * radius * h, height: 2 * radius * h))
-        }
-        let full = rect(0, 0, 1, 1)
-        let quarters = [rect(0, 0, 0.5, 0.5), rect(0.5, 0, 0.5, 0.5), rect(0, 0.5, 0.5, 0.5), rect(0.5, 0.5, 0.5, 0.5)]
-
-        switch layout {
-        case "plain": return [full]
-        case "h2": return hStripes(2)
-        case "h3": return hStripes(3)
-        case "h4": return hStripes(4)
-        case "h5": return hStripes(5)
-        case "v2": return vStripes(2)
-        case "v3": return vStripes(3)
-        case "nordic": return [full, cross(cx: 0.36, arm: 0.18)]
-        case "nordic-bordered": return [full, cross(cx: 0.36, arm: 0.28), cross(cx: 0.36, arm: 0.13)]
-        case "cross":
-            let t = 0.2 * h / w, arm = 0.35 * h / w
-            var p = rect(0.5 - t / 2, 0.15, t, 0.7)
-            p.addPath(rect(0.5 - arm, 0.4, 2 * arm, 0.2))
-            return [full, p]
-        case "cross-quartered": return quarters + [cross(cx: 0.5, arm: 0.16)]
-        case "quarters": return quarters
-        case "disc": return [full, disc(cx: 0.5, radius: 0.3)]
-        case "h3-disc": return hStripes(3) + [disc(cx: 0.5, radius: 0.2)]
-        case "tri-h2": return hStripes(2) + [poly([(0, 0), (0.45, 0.5), (0, 1)])]
-        case "tri-h3": return hStripes(3) + [poly([(0, 0), (0.35, 0.5), (0, 1)])]
-        case "tri-h5": return hStripes(5) + [poly([(0, 0), (0.45, 0.5), (0, 1)])]
-        case "bar-h2": return [rect(0, 0, 1.0 / 3, 1)] + hStripes(2, from: 1.0 / 3)
-        case "bar-h3": return [rect(0, 0, 0.25, 1)] + hStripes(3, from: 0.25)
-        case "saltire":
-            let t: CGFloat = 0.08 // half the band, as a fraction of the height
-            var band = poly([(0, 0), (t * h / w * 1.4, 0), (1, 1 - t * 1.4), (1, 1), (1 - t * h / w * 1.4, 1), (0, t * 1.4)])
-            band.addPath(poly([(1, 0), (1, t * 1.4), (t * h / w * 1.4, 1), (0, 1), (0, 1 - t * 1.4), (1 - t * h / w * 1.4, 0)]))
-            var topBottom = poly([(0, 0), (1, 0), (0.5, 0.5)])
-            topBottom.addPath(poly([(0, 1), (1, 1), (0.5, 0.5)]))
-            var sides = poly([(0, 0), (0.5, 0.5), (0, 1)])
-            sides.addPath(poly([(1, 0), (0.5, 0.5), (1, 1)]))
-            return [topBottom, sides, band]
-        case "diagonal":
-            // A band from the bottom of the hoist to the top of the fly.
-            let t: CGFloat = 0.16
-            return [poly([(0, 0), (1 - t, 0), (0, 1 - t)]),
-                    poly([(0, 1 - t), (1 - t, 0), (1, 0), (1, t), (t, 1), (0, 1)]),
-                    poly([(1, t), (1, 1), (t, 1)])]
-        case "diagonal-down":
-            // A band from the top of the hoist to the bottom of the fly
-            // (Trinidad and Tobago): "diagonal" mirrored left to right.
-            let t: CGFloat = 0.16
-            return [poly([(1, 0), (t, 0), (1, 1 - t)]),
-                    poly([(0, 0), (t, 0), (1, 1 - t), (1, 1), (1 - t, 1), (0, t)]),
-                    poly([(0, t), (1 - t, 1), (0, 1)])]
-        case "diagonal-split": return [poly([(0, 0), (1, 0), (0, 1)]), poly([(1, 0), (1, 1), (0, 1)])]
-        case "canton": return [full, rect(0, 0, 0.5, 0.5)]
-        case "canton-h2": return hStripes(2) + [rect(0, 0, 0.5 * h / w, 0.5)]
-        case "diamond":
-            return [full, poly([(0.5, 0.09), (0.93, 0.5), (0.5, 0.91), (0.07, 0.5)]), disc(cx: 0.5, radius: 0.21)]
-        default: return [full]
+        flagLayoutShapes(layout: layout, width: Double(r.width), height: Double(r.height)).map { region in
+            var path = Path()
+            for part in region.parts {
+                switch part {
+                case let .polygon(xs, ys):
+                    path.addLines(zip(xs, ys).map { CGPoint(x: r.minX + $0, y: r.minY + $1) })
+                    path.closeSubpath()
+                case let .ellipse(x, y, width, height):
+                    path.addEllipse(in: CGRect(x: r.minX + x, y: r.minY + y, width: width, height: height))
+                }
+            }
+            return path
         }
     }
 
-    /// Spoken name of a layout, for VoiceOver and read-aloud.
     /// The regions' outlines for tracing: each region's parts merged, so a
     /// cross is one shape (not two bars with a box where they overlap).
     static func guide(_ layout: String, in r: CGRect) -> [Path] {
         regions(layout, in: r).map { Path($0.cgPath.normalized()) }
     }
 
+    /// Spoken name of a layout, for VoiceOver and read-aloud.
     static func spoken(_ layout: String) -> String {
         switch layout {
         case "plain": "One colour"
@@ -226,8 +157,8 @@ struct FlagOutlineCanvas: View {
 
     /// The topmost region under a point, for painting.
     static func region(at point: CGPoint, layout: String, size: CGSize) -> Int? {
-        let paths = FlagLayoutShape.regions(layout, in: CGRect(origin: .zero, size: size))
-        return paths.indices.last { paths[$0].contains(point) }
+        flagRegionAt(layout: layout, width: Double(size.width), height: Double(size.height),
+                     x: Double(point.x), y: Double(point.y)).map(Int.init)
     }
 }
 
