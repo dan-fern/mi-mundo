@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// A child's home: the explore worldview (requirements §3.1), with their
-/// name, attendance gauge and streak floating on top.
+/// name, attendance gauge, streak and points (the rewards shop) floating
+/// on top.
 struct ChildHomeView: View {
     let child: Profile
     let onSwitchPlayer: () -> Void
@@ -49,6 +50,7 @@ struct ChildHomeView: View {
                 }
             }
             TodayQuizButton(profile: child, compact: compact)
+            PointsButton(kid: child, compact: compact)
             Button {
                 confirmingSwitch = true
             } label: {

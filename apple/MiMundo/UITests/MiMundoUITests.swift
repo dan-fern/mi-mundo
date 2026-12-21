@@ -11,9 +11,9 @@ final class MiMundoUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(seeded: Bool) -> XCUIApplication {
+    private func launch(seeded: Bool, rewards: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : [])
+        app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
         app.launch()
         return app
     }
@@ -165,5 +165,29 @@ final class MiMundoUITests: XCTestCase {
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         tap(app.buttons["Check my flag"])
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient))
+    }
+
+    // 5. The rewards shop: spend points on what you can afford, not on
+    // what you can't.
+    func testKidSpendsPointsInTheRewardsShop() {
+        let app = launch(seeded: true, rewards: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["Rewards shop, 20 points"])
+
+        let trip = app.buttons["Trip, 500 points, 480 more to go"]
+        XCTAssertTrue(trip.waitForExistence(timeout: patient))
+        XCTAssertFalse(trip.isEnabled, "Can't buy what you can't afford")
+
+        tap(app.buttons["Sticker, 15 points"])
+        tap(app.buttons["Yes, get it!"])
+        XCTAssertTrue(app.staticTexts["You got Sticker!"].waitForExistence(timeout: patient))
+        tap(app.buttons["Yay!"])
+
+        XCTAssertTrue(app.staticTexts["Waiting for a grown-up"].waitForExistence(timeout: patient))
+        let again = app.buttons["Sticker, 15 points, 10 more to go"]
+        XCTAssertTrue(again.waitForExistence(timeout: patient))
+        XCTAssertFalse(again.isEnabled, "5 points left: not enough for another")
+        tap(app.buttons["Done"])
+        XCTAssertTrue(app.buttons["Rewards shop, 5 points"].waitForExistence(timeout: patient))
     }
 }

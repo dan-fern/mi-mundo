@@ -221,6 +221,19 @@ Grading:
 ### 3.5 Rewards shop
 - Spend points on parent-defined rewards (often real-world, e.g. ice cream).
 - Redemptions are logged for the parent.
+- A parent sets each reward's name, picture (from a set of emoji) and cost
+  (1–10,000 points). Removing one takes it out of the shop; what was
+  already bought keeps its name and cost.
+- A kid's points to spend are everything their answers have earned, less
+  what they've bought. Parents have no balance (§3.8). If a parent marks a
+  drawn flag wrong after its points were spent, the balance shows 0, never
+  a debt.
+- The kid confirms before spending ("Spend 15 points on Sticker?"), then
+  sees "Show a grown-up to get it." What hasn't been handed over yet is
+  listed in the shop as waiting for a grown-up.
+- In parent mode, Rewards lists what's waiting (a badge shows how many),
+  with **Given** to mark it handed over, or swipe to undo it and give the
+  points back (only before it's given). A history shows the rest.
 
 ### 3.6 Personal board (not a competition)
 Shows the child's own:

@@ -31,7 +31,7 @@ final class MigrationTests: XCTestCase {
     }
 
     private func openCurrent(_ url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV6.self)
+        let schema = Schema(versionedSchema: SchemaV7.self)
         return try Persistence.open(schema, ModelConfiguration(schema: schema, url: url))
     }
 
@@ -45,7 +45,7 @@ final class MigrationTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["WRITE_FIXTURES_TO"], !path.isEmpty else {
             throw XCTSkip("Only runs with TEST_RUNNER_WRITE_FIXTURES_TO set")
         }
-        for version in 1...5 {
+        for version in 1...6 {
             let url = URL(fileURLWithPath: path).appendingPathComponent("v\(version).store")
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             try F.write(version: version, to: url)
@@ -87,12 +87,44 @@ final class MigrationTests: XCTestCase {
     }
 
     func testEveryOldVersionOpensAndKeepsItsData() throws {
-        for version in [1, 2, 4, 5] {
+        for version in [1, 2, 4, 5, 6] {
             let container = try openCurrent(try fixtureCopy(version))
             try assertSurvived(version: version, in: container)
-            // The newest tables exist and work after migrating.
-            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FlagDrawing>()), version == 5 ? 2 : 0)
+            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FlagDrawing>()), version >= 5 ? 2 : 0)
+            // The newest tables exist, start empty and work after migrating.
+            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Reward>()), 0)
+            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Redemption>()), 0)
         }
+    }
+
+    func testV6DrawingsKeepTheirPartCreditAndVerdicts() throws {
+        let container = try openCurrent(try fixtureCopy(6))
+        let drawings = try container.mainContext.fetch(FetchDescriptor<FlagDrawing>())
+        let mirrored = try XCTUnwrap(drawings.first { $0.id == F.drawingIDs[0] })
+        XCTAssertEqual(mirrored.autoCreditPercent, 75)
+        XCTAssertEqual(mirrored.creditPercent, 75)
+        XCTAssertNil(mirrored.parentVerdict)
+        let overturned = try XCTUnwrap(drawings.first { $0.id == F.drawingIDs[1] })
+        XCTAssertEqual(overturned.parentVerdict, false)
+        XCTAssertEqual(overturned.creditPercent, 0)
+    }
+
+    func testV6KidCanSpendTheirPointsAfterMigrating() throws {
+        let store = try fixtureCopy(6)
+        do {
+            let container = try openCurrent(store)
+            let context = container.mainContext
+            let kid = try XCTUnwrap(try context.fetch(FetchDescriptor<Profile>()).first { $0.id == F.kidID })
+            let earned = Rewards.balance(for: F.kidID, in: context).earned
+            XCTAssertGreaterThan(earned, 0, "the fixture's kid earned points before rewards existed")
+            let reward = Reward(name: "Ice cream", emoji: "🍦", cost: earned)
+            context.insert(reward)
+            try context.save()
+            XCTAssertNoThrow(try Rewards.redeem(reward, by: kid, in: context).get())
+        }
+        let reopened = try openCurrent(store)
+        XCTAssertEqual(try reopened.mainContext.fetchCount(FetchDescriptor<Redemption>()), 1)
+        XCTAssertEqual(Rewards.balance(for: F.kidID, in: reopened.mainContext).available, 0)
     }
 
     func testV4AnswersAndAttemptKeepTheirStats() throws {

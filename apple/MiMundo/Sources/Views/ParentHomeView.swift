@@ -2,8 +2,8 @@ import MiMundoCore
 import SwiftData
 import SwiftUI
 
-/// Parent home: manage kids and see their attendance. Grows into the full
-/// parent mode (point values, rewards, stats) later.
+/// Parent home: manage kids, their attendance and points, and the rewards
+/// shop. Grows into the full parent mode (stats) later.
 struct ParentHomeView: View {
     let parent: Profile
     let onSwitchPlayer: () -> Void
@@ -14,10 +14,13 @@ struct ParentHomeView: View {
     @State private var editingKid: Profile?
     @State private var kidToDelete: Profile?
     @State private var showDiagnostics = false
+    @Query(filter: #Predicate<Redemption> { $0.givenAt == nil && $0.cancelledAt == nil })
+    private var waitingRedemptions: [Redemption]
     @State private var movedAside = UserDefaults.standard.object(forKey: Persistence.movedAsideKey) as? Date
 
     private var kids: [Profile] { profiles.filter { !$0.isParent && !$0.isArchived } }
     private var archivedKids: [Profile] { profiles.filter { !$0.isParent && $0.isArchived } }
+    private var rewardsToHandOut: Int { waitingRedemptions.count }
 
     var body: some View {
         NavigationStack {
@@ -50,6 +53,12 @@ struct ParentHomeView: View {
                         DrawingReviewView()
                     } label: {
                         Label("Flag drawings", systemImage: "flag.fill")
+                    }
+                    NavigationLink {
+                        RewardsParentView()
+                    } label: {
+                        Label("Rewards", systemImage: "gift.fill")
+                            .badge(rewardsToHandOut)
                     }
                 }
 
@@ -145,7 +154,7 @@ struct ParentHomeView: View {
                     if let kidToDelete { deleteForever(kidToDelete) }
                 }
             } message: {
-                Text("This permanently deletes their profile, attendance, quiz results and history on this iPad. It can't be undone.")
+                Text("This permanently deletes their profile, attendance, quiz results, rewards and history on this iPad. It can't be undone.")
             }
         }
     }
@@ -168,6 +177,7 @@ struct ParentHomeView: View {
             try context.delete(model: Session.self, where: #Predicate { $0.profileID == kidID })
             try context.delete(model: QuizAnswer.self, where: #Predicate { $0.profileID == kidID })
             try context.delete(model: QuizAttempt.self, where: #Predicate { $0.profileID == kidID })
+            try context.delete(model: Redemption.self, where: #Predicate { $0.profileID == kidID })
             context.delete(kid)
             try context.save()
             // If they were the one who tried today's quiz, the queue
@@ -190,9 +200,11 @@ private struct KidRow: View {
             WithAttendance(childID: kid.id) { summary in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kid.name).font(.headline)
-                    Text("Played \(summary.daysPlayedLast7) of the last 7 days · streak \(summary.streak)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    WithBalance(profileID: kid.id) { balance in
+                        Text("Played \(summary.daysPlayedLast7) of the last 7 days · streak \(summary.streak) · \(balance.available) points")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 AttendanceGauge(summary: summary)

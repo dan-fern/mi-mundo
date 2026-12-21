@@ -10,6 +10,14 @@ Versions: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Rewards shop (§3.5): parents add rewards (name, picture, cost in points)
+  under Parent home → Rewards; kids spend points from a points button in
+  their top bar and see what's waiting for a grown-up. Parents mark each
+  one given, or undo it to give the points back. A kid's points are
+  everything their answers earned less what they've spent, never shown
+  below zero. Schema v7 adds rewards and redemptions (lightweight
+  migration; new v6 fixture). Deleting a kid forever also deletes their
+  redemptions.
 - Review of PRs #13–#15 (six reviewers): quiz questions can't be re-rolled
   by tapping away and back; wrong answers skip countries already answered,
   measure distance across the ±180° line and from capitals, and never
