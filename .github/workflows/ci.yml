@@ -33,7 +33,7 @@ jobs:
     # ~2 min warm, ~6 cold.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -107,7 +107,7 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -145,7 +145,7 @@ jobs:
 
       - name: Upload mutation results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mutants-${{ matrix.shard }}
           path: ${{ runner.temp }}/mutants.out
@@ -162,7 +162,7 @@ jobs:
       # Bump deliberately (and check the path exists on the image).
       XCODE_APP: /Applications/Xcode_16.4.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Flag data vs the flag pictures. About 2 s (needs macOS `sips`), so it
       # goes first: a mismatch fails the run before the long steps start. It
@@ -305,7 +305,7 @@ jobs:
           PY
 
       - name: Upload Swift coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: swift-coverage
           path: build/swift-coverage.*
@@ -314,7 +314,7 @@ jobs:
 
       - name: Upload build results on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: xcresult
           path: build/*.xcresult
@@ -330,7 +330,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Its own cache key (instrumented builds), saved from main only.
       - uses: Swatinem/rust-cache@v2
@@ -360,7 +360,7 @@ jobs:
             grep '^TOTAL' ../rust-coverage.txt | awk '{print $10 " of lines (" $8-$9 "/" $8 ")"}'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rust-coverage
           path: |
