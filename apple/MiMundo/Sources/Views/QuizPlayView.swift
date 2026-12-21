@@ -257,11 +257,12 @@ struct QuizPlayView: View {
                     .contentTransition(.numericText())
             }
 
-            Label("\(points)", systemImage: "star.fill")
+            Label(PointsStyle.thisQuiz(points), systemImage: PointsStyle.earnedSymbol)
                 .font(.title3.bold())
                 .foregroundStyle(QuizColor.points)
+                .lineLimit(1)
                 .contentTransition(.numericText())
-                .accessibilityLabel("\(points) points")
+                .accessibilityLabel(PointsStyle.thisQuizSpoken(points))
 
             Spacer(minLength: 8)
 
@@ -897,7 +898,7 @@ private struct QuizSummary: View {
             Text(cheer).font(.title2.bold()).multilineTextAlignment(.center)
             Text("\(correct) of \(total) right")
                 .font(.title.bold())
-            Label("+\(points) points", systemImage: "star.circle.fill")
+            Label(PointsStyle.earned(points), systemImage: PointsStyle.earnedSymbol)
                 .font(.title2.bold())
                 .foregroundStyle(QuizColor.points)
             Text(QuizWorth.note(forAttempt: attemptNumber))

@@ -172,7 +172,7 @@ final class MiMundoUITests: XCTestCase {
     func testKidSpendsPointsInTheRewardsShop() {
         let app = launch(seeded: true, rewards: true)
         tap(app.buttons["Kit"])
-        tap(app.buttons["Rewards shop, 20 points"])
+        tap(app.buttons["Rewards shop, 20 points to spend"])
 
         let trip = app.buttons["Trip, 500 points, 480 more to go"]
         XCTAssertTrue(trip.waitForExistence(timeout: patient))
@@ -188,7 +188,7 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: patient))
         XCTAssertFalse(again.isEnabled, "5 points left: not enough for another")
         tap(app.buttons["Done"])
-        XCTAssertTrue(app.buttons["Rewards shop, 5 points"].waitForExistence(timeout: patient))
+        XCTAssertTrue(app.buttons["Rewards shop, 5 points to spend"].waitForExistence(timeout: patient))
 
         // Parent side: it's waiting, and Given clears it.
         tap(app.buttons["Switch player"])
