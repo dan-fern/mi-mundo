@@ -50,7 +50,7 @@ struct FirstRunView: View {
                 onCancel: { step = .details },
                 onComplete: { pin in
                     step = .confirmPIN(pin)
-                    return true
+                    return .accepted
                 }
             )
             .id("choose")
@@ -60,9 +60,9 @@ struct FirstRunView: View {
                 subtitle: "Just to be sure",
                 onCancel: { step = .choosePIN },
                 onComplete: { pin in
-                    guard pin == first else { return false }
+                    guard pin == first else { return .rejected(PIN.mismatchMessage) }
                     createParent(pin: pin)
-                    return true
+                    return .accepted
                 }
             )
             .id("confirm")

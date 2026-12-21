@@ -24,6 +24,15 @@ pub fn pin_lockout_seconds(failures: u32) -> Option<f64> {
         .map(|(_, seconds)| *seconds)
 }
 
+/// How many more wrong guesses, after this many in a row, before the pad
+/// locks: the last of them locks it. Always at least 1, since once the
+/// pad has locked, the next wrong guess locks it again. What the PIN pad
+/// tells a parent after a wrong guess (UX review A1).
+#[uniffi::export]
+pub fn pin_tries_left(failures: u32) -> u32 {
+    LOCKOUT_THRESHOLD.saturating_sub(failures).max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,7 +74,28 @@ mod tests {
         assert!(STEPS.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 < p[1].1));
     }
 
+    #[test]
+    fn tries_left_count_down_to_the_first_lock_then_stay_at_one() {
+        assert_eq!(pin_tries_left(0), 3);
+        assert_eq!(pin_tries_left(1), 2);
+        assert_eq!(pin_tries_left(2), 1);
+        assert_eq!(pin_tries_left(3), 1);
+        assert_eq!(pin_tries_left(u32::MAX), 1);
+    }
+
     proptest! {
+        /// Making the wrong guesses left always reaches a lock, and one
+        /// fewer never does (below the threshold).
+        #[test]
+        fn the_tries_left_end_exactly_at_a_lock(failures in prop_oneof![0u32..12, any::<u32>()]) {
+            let left = pin_tries_left(failures);
+            prop_assert!(left >= 1);
+            prop_assert!(pin_lockout_seconds(failures.saturating_add(left)).is_some());
+            if failures < LOCKOUT_THRESHOLD {
+                prop_assert!(pin_lockout_seconds(failures + left - 1).is_none());
+            }
+        }
+
         #[test]
         fn locks_never_shrink_start_at_the_threshold_and_stay_bounded(
             // Small counts too, so the 2->3, 4->5 and 6->7 steps get compared.
