@@ -9,6 +9,12 @@ Versions: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- The parent PIN's lockout schedule (30 s after 3 wrong guesses, 2 min after
+  5, 10 min after 7) now lives in the Rust core with unit tests, a proptest
+  and mutation testing, as the architecture standard asks. Same answers as
+  before; Swift keeps the hashing, counting and storage.
+
 ### Added
 - Rewards shop (§3.5): parents add rewards (name, picture, cost in points)
   under Parent home → Rewards; kids spend points from a points button in

@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import LocalAuthentication
+import MiMundoCore
 import SwiftData
 
 /// Parent PINs: 4 digits, stored as a salted SHA-256 hash, with an escalating
@@ -29,14 +30,10 @@ enum PIN {
         profile.pinLockedUntil = nil
     }
 
-    /// How long to lock after this many wrong guesses in a row.
+    /// How long to lock after this many wrong guesses in a row. The schedule
+    /// is Rust's `pin_lockout_seconds`; a negative count counts as none.
     static func lockout(afterFailures failures: Int) -> TimeInterval? {
-        switch failures {
-        case ..<3: nil
-        case 3...4: 30
-        case 5...6: 2 * 60
-        default: 10 * 60
-        }
+        pinLockoutSeconds(failures: UInt32(clamping: failures))
     }
 
     /// Checks a PIN, counting wrong guesses and locking out as needed. The
