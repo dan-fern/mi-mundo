@@ -334,15 +334,26 @@ struct FreehandPad: View {
     private static let toolsWidth: CGFloat = 3 * 64 + 2 * 10
     /// Room the tools need below the canvas when stacked: three rows of
     /// 64 pt tools and the gaps between them, plus a note.
-    static let stackedToolsHeight: CGFloat = 3 * 64 + 2 * 10 + 18 + 40
+    // Built from typed parts: a long sum of literals as CGFloat is too slow
+    // to type-check for older Swift compilers (CI's Xcode 16.4).
+    static let stackedToolsHeight: CGFloat = {
+        let rows: CGFloat = 3 * toolSize
+        let gaps: CGFloat = 2 * 10
+        let note: CGFloat = 18 + 40
+        return rows + gaps + note
+    }()
 
     /// The canvas width when it goes above the tools, or nil to keep the
     /// tools beside it: whichever layout gives the bigger 4:3 canvas in an
     /// area of `size`.
     static func stackedCanvasWidth(in size: CGSize) -> CGFloat? {
-        let beside = min(size.width - toolsWidth - 18, size.height * 4 / 3)
-        let above = min(size.width, (size.height - stackedToolsHeight) * 4 / 3)
-        return above > beside && above > 0 ? above : nil
+        let aspect: CGFloat = 4 / 3
+        let besideWidth: CGFloat = size.width - toolsWidth - 18
+        let beside: CGFloat = min(besideWidth, size.height * aspect)
+        let aboveHeight: CGFloat = size.height - stackedToolsHeight
+        let above: CGFloat = min(size.width, aboveHeight * aspect)
+        guard above > beside, above > 0 else { return nil }
+        return above
     }
 
     var body: some View {
@@ -365,7 +376,8 @@ struct FreehandPad: View {
                     // below (beside it, the canvas got only what the tool
                     // column left over).
                     VStack(spacing: 18) {
-                        canvas.frame(width: width, height: width * 3 / 4)
+                        let height: CGFloat = width * 0.75
+                        canvas.frame(width: width, height: height)
                         stackedTools
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
