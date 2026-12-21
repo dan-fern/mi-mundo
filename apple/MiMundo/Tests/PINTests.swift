@@ -1,5 +1,4 @@
 import Foundation
-import MiMundoCore
 import SwiftData
 import XCTest
 @testable import MiMundo
@@ -19,14 +18,14 @@ final class PINTests: XCTestCase {
 
     func testTheWrapperAsksRust() {
         XCTAssertNil(PIN.lockout(afterFailures: -5))
-        XCTAssertNil(PIN.lockout(afterFailures: Int(pinLockoutThreshold()) - 1))
-        XCTAssertEqual(PIN.lockout(afterFailures: Int(pinLockoutThreshold())), pinLockoutSeconds(failures: pinLockoutThreshold()))
-        XCTAssertNotNil(PIN.lockout(afterFailures: .max))
+        XCTAssertNil(PIN.lockout(afterFailures: 2))
+        XCTAssertEqual(PIN.lockout(afterFailures: 3), 30)
+        XCTAssertEqual(PIN.lockout(afterFailures: .max), 600, "a huge count hits the cap")
     }
 
     func testWrongGuessesLockThePadAndItOpensAgainAfterTheWait() throws {
         let now = TestSupport.morning
-        let threshold = Int(pinLockoutThreshold())
+        let threshold = 3
         for _ in 1..<threshold {
             XCTAssertEqual(PIN.attempt("0000", for: parent, in: context, now: now), .wrong)
         }

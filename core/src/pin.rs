@@ -4,12 +4,13 @@
 //! the wait grows with more wrong guesses. Swift counts the guesses and keeps
 //! the lock time; this module only decides how long a lock lasts.
 
-/// Wrong guesses in a row before the pad first locks.
-pub const LOCKOUT_THRESHOLD: u32 = 3;
-
 /// Lock lengths in seconds: (first failure count of the step, seconds).
-/// Counts at or above the last step's start keep its length (the cap).
+/// Must be ascending in both columns (checked by a test). Counts at or above
+/// the last step's start keep its length (the cap).
 const STEPS: [(u32, f64); 3] = [(3, 30.0), (5, 120.0), (7, 600.0)];
+
+/// Wrong guesses in a row before the pad first locks: the first step's start.
+pub const LOCKOUT_THRESHOLD: u32 = STEPS[0].0;
 
 /// How long to lock after this many wrong guesses in a row, in seconds.
 /// `None` below [`LOCKOUT_THRESHOLD`]. Never longer than ten minutes, so a
@@ -23,12 +24,6 @@ pub fn pin_lockout_seconds(failures: u32) -> Option<f64> {
         .map(|(_, seconds)| *seconds)
 }
 
-/// Wrong guesses in a row before the pad first locks, for the UI to show.
-#[uniffi::export]
-pub fn pin_lockout_threshold() -> u32 {
-    LOCKOUT_THRESHOLD
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,7 +31,7 @@ mod tests {
 
     #[test]
     fn no_lock_below_the_threshold() {
-        for failures in 0..3 {
+        for failures in 0..LOCKOUT_THRESHOLD {
             assert_eq!(pin_lockout_seconds(failures), None, "{failures}");
         }
     }
@@ -59,18 +54,23 @@ mod tests {
     }
 
     #[test]
-    fn the_threshold_is_where_locking_starts() {
-        let t = pin_lockout_threshold();
-        assert_eq!(t, 3);
-        assert_eq!(pin_lockout_seconds(t - 1), None);
-        assert!(pin_lockout_seconds(t).is_some());
+    fn the_threshold_is_the_first_step_and_where_locking_starts() {
+        assert_eq!(LOCKOUT_THRESHOLD, 3);
+        assert_eq!(pin_lockout_seconds(LOCKOUT_THRESHOLD - 1), None);
+        assert!(pin_lockout_seconds(LOCKOUT_THRESHOLD).is_some());
+    }
+
+    #[test]
+    fn the_steps_are_ascending_and_locks_grow() {
+        assert!(STEPS.windows(2).all(|p| p[0].0 < p[1].0 && p[0].1 < p[1].1));
     }
 
     proptest! {
         #[test]
         fn locks_never_shrink_start_at_the_threshold_and_stay_bounded(
-            a in any::<u32>(),
-            b in any::<u32>(),
+            // Small counts too, so the 2->3, 4->5 and 6->7 steps get compared.
+            a in prop_oneof![0u32..12, any::<u32>()],
+            b in prop_oneof![0u32..12, any::<u32>()],
         ) {
             let (lo, hi) = (a.min(b), a.max(b));
             let at = |n: u32| pin_lockout_seconds(n);
