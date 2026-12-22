@@ -20,6 +20,32 @@
 //!   a flag with no white). Emblem colours count as the flag's, so drawing
 //!   the emblem never hurts.
 //!
+//! - **Many thin stripes need their structure.** The 3×3 slack and the
+//!   75% bar are too kind to flags of many thin stripes (Greece, the US,
+//!   Uruguay, Malaysia, Liberia): plain blue and white halves match about
+//!   three quarters of Greece. So a *stripe flag* (one that changes colour
+//!   at least [`MIN_STRIPE_CHANGES`] times along a line across it, and
+//!   [`STRIPE_DIRECTION_RATIO`] times as often that way as the other) needs
+//!   a drawing that changes colour along the same lines at least half as
+//!   many times, rounded up, but never more than
+//!   [`MAX_STRIPE_CHANGES_NEEDED`]. The cap is for the many-stripe flags: a
+//!   kid's 5 or 6 clear stripes for the US's 13 or Malaysia's 14 is a
+//!   sensible drawing and passes, as do 5 for Greece's 9; plain halves,
+//!   thirds or four stripes don't. Flags with a Union Jack, a cross, rays
+//!   or an emblem change colour both ways and are left alone (the bundled
+//!   flags the rule is on for are written down in `FlagStripeTests`).
+//!
+//!   How changes are counted ([`stripe_changes`]): down each column and
+//!   along each row, in the number of changes that a share of the lines
+//!   reach (a percentile). For the real flag that is the busiest quarter
+//!   (75th percentile): the busiest line alone would let one noisy row of
+//!   a blurred flag switch the rule on, and the median would miss stripes
+//!   that run beside a canton. For the drawing it is the median: the
+//!   stripes must show in at least half the lines, so a canton full of
+//!   bars or stars can't stand in for them (a faithful drawing has the
+//!   stripes below the canton too). Emblem and detail cells are skipped,
+//!   one-cell runs are ignored, and close shades are one colour.
+//!
 //! A drawing that isn't right can still earn part of the points
 //! ([`DrawCredit`], owner's rule): a mirror image (France drawn backwards,
 //! or upside down) earns ¾, and one with all the flag's colours but in the
@@ -33,6 +59,26 @@ pub const PASS_PERCENT: u32 = 75;
 pub const MINOR_SHARE_PERCENT: u32 = 6;
 /// A main colour must match in at least this share of its own area.
 pub const COLOUR_PRESENT_PERCENT: u32 = 50;
+/// A flag is a stripe flag when its colour changes at least this many times
+/// along a line across it (5 changes are 6 stripes), and at least
+/// [`STRIPE_DIRECTION_RATIO`] times as often one way as the other. Measured
+/// on the bundled flags: 5 keeps out the five-band flags (Costa Rica,
+/// Thailand), which the colours and the slack already grade well.
+pub const MIN_STRIPE_CHANGES: u32 = 5;
+/// The stripes run one way: the flag changes colour at least this many
+/// times as often down its columns as along its rows, or the reverse. A
+/// Union Jack, a cross, rays or a chequerboard change both ways and aren't
+/// stripes.
+pub const STRIPE_DIRECTION_RATIO: u32 = 2;
+/// A drawing of a stripe flag never needs more than this many changes (5
+/// stripes), however many the flag has.
+pub const MAX_STRIPE_CHANGES_NEEDED: u32 = 4;
+/// A flag's stripes show in the busiest quarter of its lines (a canton
+/// covers part of it), so its changes are counted at the 75th percentile.
+const FLAG_STRIPE_PERCENTILE: usize = 75;
+/// A drawing's stripes must show in at least half of its lines, so a
+/// canton decorated with bars or stars can't stand in for stripes.
+const DRAWING_STRIPE_PERCENTILE: usize = 50;
 /// "No colour" in a classified grid (transparent, nothing drawn).
 pub const BLANK: u8 = 255;
 
@@ -183,6 +229,20 @@ fn matches(a: u8, b: u8) -> bool {
         )
 }
 
+/// A value that isn't a paint-box colour counts as blank.
+fn clean_cells(cells: Vec<u8>) -> Vec<u8> {
+    cells
+        .into_iter()
+        .map(|c| {
+            if (c as usize) < PALETTE.len() {
+                c
+            } else {
+                BLANK
+            }
+        })
+        .collect()
+}
+
 /// Grades a drawing against the real flag, both classified
 /// ([`classify_pixels`]) on the same `width`×`height` grid. A blank pixel
 /// in the drawing counts as white (the canvas is white).
@@ -205,19 +265,11 @@ pub fn grade_freehand(
     if w.checked_mul(h) != Some(reference.len()) {
         return failed(0);
     }
-    let clean = |cells: Vec<u8>| -> Vec<u8> {
-        cells
-            .into_iter()
-            .map(|c| {
-                if (c as usize) < PALETTE.len() {
-                    c
-                } else {
-                    BLANK
-                }
-            })
-            .collect()
-    };
-    let (reference, drawing, outline) = (clean(reference), clean(drawing), clean(outline));
+    let (reference, drawing, outline) = (
+        clean_cells(reference),
+        clean_cells(drawing),
+        clean_cells(outline),
+    );
     let mut grade = grade_as_drawn(&reference, &drawing, &outline, w, h);
     // A drawing or outline of the wrong size earns nothing more.
     let bad_outline = !outline.is_empty() && outline.len() != w * h;
@@ -347,6 +399,152 @@ pub fn flag_main_colours(reference: Vec<u8>) -> Vec<String> {
         .collect()
 }
 
+/// Cells that aren't graded: the emblem, and colours under
+/// [`MINOR_SHARE_PERCENT`] of the flag (details).
+fn ungraded(reference: &[u8], emblem: &[bool]) -> Vec<bool> {
+    let n = reference.len();
+    let area = colour_areas(reference);
+    let minor = |c: u8| {
+        (c as usize) >= area.len() || area[c as usize] * 100 < n * MINOR_SHARE_PERCENT as usize
+    };
+    (0..n).map(|i| emblem[i] || minor(reference[i])).collect()
+}
+
+/// Which way the lines run when counting colour changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lines {
+    /// Down each column: the changes of horizontal stripes.
+    Columns,
+    /// Along each row: the changes of vertical stripes.
+    Rows,
+}
+
+/// How many times the colour changes along a line across the grid, as the
+/// number that at least a quarter of the lines reach (the 75th percentile:
+/// see the module docs for why). Cells in `skip` are left out (the line
+/// closes up over them), one-cell runs are ignored (a blurred edge, a stray
+/// dot), and close shades are the same colour. 0 for an empty grid.
+fn stripe_changes(cells: &[u8], skip: &[bool], w: usize, h: usize, direction: Lines) -> usize {
+    stripe_changes_at(cells, skip, w, h, direction, FLAG_STRIPE_PERCENTILE)
+}
+
+/// [`stripe_changes`] at another percentile: the number of changes that
+/// at least `100 - percentile` percent of the lines reach.
+fn stripe_changes_at(
+    cells: &[u8],
+    skip: &[bool],
+    w: usize,
+    h: usize,
+    direction: Lines,
+    percentile: usize,
+) -> usize {
+    let (lines, len) = match direction {
+        Lines::Columns => (w, h),
+        Lines::Rows => (h, w),
+    };
+    let mut counts: Vec<usize> = (0..lines)
+        .map(|line| {
+            // Runs of one colour as (colour, length).
+            let mut runs: Vec<(u8, usize)> = Vec::new();
+            for k in 0..len {
+                let i = match direction {
+                    Lines::Columns => k * w + line,
+                    Lines::Rows => line * w + k,
+                };
+                if skip[i] {
+                    continue;
+                }
+                match runs.last_mut() {
+                    Some((c, n)) if matches(*c, cells[i]) => *n += 1,
+                    _ => runs.push((cells[i], 1)),
+                }
+            }
+            let mut changes = 0;
+            let mut last: Option<u8> = None;
+            for (c, _) in runs.into_iter().filter(|&(_, n)| n >= 2) {
+                if last.is_some_and(|l| !matches(l, c)) {
+                    changes += 1;
+                }
+                last = Some(c);
+            }
+            changes
+        })
+        .collect();
+    counts.sort_unstable();
+    counts.get(lines * percentile / 100).copied().unwrap_or(0)
+}
+
+/// The direction a stripe flag must be drawn in stripes along, and how
+/// many changes the drawing needs that way: half the flag's, rounded up, at
+/// most [`MAX_STRIPE_CHANGES_NEEDED`]. `None` for a flag that isn't one.
+fn stripe_demand(reference: &[u8], skip: &[bool], w: usize, h: usize) -> Option<(Lines, usize)> {
+    let down = stripe_changes(reference, skip, w, h, Lines::Columns);
+    let along = stripe_changes(reference, skip, w, h, Lines::Rows);
+    let (lines, changes, other) = if down >= along {
+        (Lines::Columns, down, along)
+    } else {
+        (Lines::Rows, along, down)
+    };
+    let stripes = changes >= MIN_STRIPE_CHANGES as usize
+        && changes >= other * STRIPE_DIRECTION_RATIO as usize;
+    stripes.then(|| {
+        let needed = changes.div_ceil(2).min(MAX_STRIPE_CHANGES_NEEDED as usize);
+        (lines, needed)
+    })
+}
+
+/// How a real flag's colour changes along its lines (see
+/// [`stripe_changes`]), and what the stripe rule asks of a drawing of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct StripeChanges {
+    /// Changes down a column (horizontal stripes).
+    pub down_columns: u32,
+    /// Changes along a row (vertical stripes).
+    pub along_rows: u32,
+    /// The changes a drawing needs along the stripes: 0 if the flag isn't
+    /// a stripe flag and the rule is off for it.
+    pub drawing_needs: u32,
+}
+
+/// A real flag's colour changes, for finding which flags the stripe rule
+/// is on for. `reference` is the real flag, classified, and `outline` its
+/// plain outline or empty, as for [`grade_freehand`]. Zeros if the sizes
+/// don't fit.
+#[uniffi::export]
+pub fn flag_stripe_changes(
+    reference: Vec<u8>,
+    outline: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> StripeChanges {
+    let none = StripeChanges {
+        down_columns: 0,
+        along_rows: 0,
+        drawing_needs: 0,
+    };
+    let (w, h) = (width as usize, height as usize);
+    let (reference, outline) = (clean_cells(reference), clean_cells(outline));
+    if w.checked_mul(h) != Some(reference.len()) || w == 0 {
+        return none;
+    }
+    if !outline.is_empty() && outline.len() != reference.len() {
+        return none;
+    }
+    let skip = ungraded(&reference, &emblem_mask(&reference, &outline, w, h));
+    let count = |d| stripe_changes(&reference, &skip, w, h, d) as u32;
+    StripeChanges {
+        down_columns: count(Lines::Columns),
+        along_rows: count(Lines::Rows),
+        drawing_needs: stripe_demand(&reference, &skip, w, h).map_or(0, |(_, n)| n as u32),
+    }
+}
+
+/// The fewest colour changes of a stripe flag ([`MIN_STRIPE_CHANGES`]).
+#[uniffi::export]
+pub fn stripe_flag_min_changes() -> u32 {
+    MIN_STRIPE_CHANGES
+}
+
 /// Not right, with `n` unmarked cells.
 fn failed(n: usize) -> FreehandGrade {
     FreehandGrade {
@@ -390,17 +588,7 @@ fn grade_as_drawn(
     };
     // The emblem area is detail: anything drawn there is fine.
     let emblem = emblem_mask(reference, outline, w, h);
-    let mut skip = emblem.clone();
-    // Small colours are details too.
-    let area = colour_areas(reference);
-    let minor = |c: u8| {
-        (c as usize) >= area.len() || area[c as usize] * 100 < n * MINOR_SHARE_PERCENT as usize
-    };
-    for i in 0..n {
-        if minor(reference[i]) {
-            skip[i] = true;
-        }
-    }
+    let skip = ungraded(reference, &emblem);
 
     let mut graded = 0usize;
     let mut matched = 0usize;
@@ -440,8 +628,14 @@ fn grade_as_drawn(
         .filter(|&c| !reference.iter().any(|&r| matches(r, c)))
         .map(|c| PALETTE[c as usize].to_string())
         .collect();
-    let correct =
-        score_percent >= PASS_PERCENT && missing_colours.is_empty() && extra_colours.is_empty();
+    let seen: Vec<u8> = (0..n).map(drawn).collect();
+    let stripes_drawn = stripe_demand(reference, &skip, w, h).is_none_or(|(lines, needed)| {
+        stripe_changes_at(&seen, &skip, w, h, lines, DRAWING_STRIPE_PERCENTILE) >= needed
+    });
+    let correct = score_percent >= PASS_PERCENT
+        && missing_colours.is_empty()
+        && extra_colours.is_empty()
+        && stripes_drawn;
     FreehandGrade {
         correct,
         credit: if correct {
@@ -619,6 +813,606 @@ mod tests {
         });
         let d = grid(|_, y| if y < 0.5 { "red" } else { "blue" });
         assert!(!grade(&f, &d, &[]).correct);
+    }
+
+    type Painter = Box<dyn Fn(f32, f32) -> &'static str>;
+
+    /// `n` equal stripes down the flag, `first` then `second`, with an
+    /// optional `(width, height, colour)` canton (stars and suns are
+    /// stood in for by a white cross).
+    fn striped(
+        n: usize,
+        (first, second): (&'static str, &'static str),
+        canton: Option<(f32, f32, &'static str)>,
+    ) -> Painter {
+        Box::new(move |x, y| match canton {
+            Some((cw, ch, colour)) if x < cw && y < ch => {
+                if (x / cw - 0.5).abs() < 0.08 || (y / ch - 0.5).abs() < 0.08 {
+                    "white"
+                } else {
+                    colour
+                }
+            }
+            _ if ((y * n as f32) as usize).is_multiple_of(2) => first,
+            _ => second,
+        })
+    }
+
+    /// A thin-stripe flag, its stripe count, and the crudest drawing of it
+    /// a kid might hand in: two plain halves, with the canton blocked in.
+    struct ThinFlag {
+        name: &'static str,
+        stripes: usize,
+        colours: (&'static str, &'static str),
+        canton: Option<(f32, f32, &'static str)>,
+        flag: Painter,
+        halves: Painter,
+    }
+
+    impl ThinFlag {
+        /// The same flag as a kid might draw it with `n` stripes.
+        fn with_stripes(&self, n: usize) -> Painter {
+            striped(n, self.colours, self.canton)
+        }
+    }
+
+    /// Greece, the US, Uruguay, Malaysia, Liberia.
+    fn thin_stripe_flags() -> Vec<ThinFlag> {
+        let halves =
+            |top: &'static str, bottom: &'static str, canton: Option<(f32, f32)>| -> Painter {
+                Box::new(move |x, y| match canton {
+                    Some((cw, ch)) if x < cw && y < ch => "blue",
+                    _ if y < 0.5 => top,
+                    _ => bottom,
+                })
+            };
+        let flag = |name, stripes, colours, canton, halves| ThinFlag {
+            name,
+            stripes,
+            colours,
+            canton,
+            flag: striped(stripes, colours, canton),
+            halves,
+        };
+        vec![
+            flag(
+                "Greece",
+                9,
+                ("blue", "white"),
+                Some((0.37, 5.0 / 9.0, "blue")),
+                halves("blue", "white", Some((0.37, 0.55))),
+            ),
+            flag(
+                "USA",
+                13,
+                ("red", "white"),
+                Some((0.4, 7.0 / 13.0, "blue")),
+                halves("red", "white", Some((0.4, 0.54))),
+            ),
+            flag(
+                "Uruguay",
+                9,
+                ("white", "blue"),
+                None,
+                halves("white", "blue", None),
+            ),
+            flag(
+                "Malaysia",
+                14,
+                ("red", "white"),
+                Some((0.5, 8.0 / 14.0, "blue")),
+                halves("red", "white", Some((0.5, 0.57))),
+            ),
+            flag(
+                "Liberia",
+                11,
+                ("red", "white"),
+                Some((0.25, 6.0 / 11.0, "blue")),
+                halves("red", "white", Some((0.25, 0.55))),
+            ),
+        ]
+    }
+
+    #[test]
+    fn plain_halves_are_not_a_thin_stripe_flag() {
+        for t in thin_stripe_flags() {
+            let g = grade(&grid(&t.flag), &grid(&t.halves), &[]);
+            assert!(!g.correct, "{} halves: {g:?}", t.name);
+            assert_ne!(g.credit, DrawCredit::Full, "{}", t.name);
+        }
+    }
+
+    #[test]
+    fn a_faithful_or_simplified_thin_stripe_flag_is_right() {
+        for t in thin_stripe_flags() {
+            let f = grid(&t.flag);
+            assert!(grade(&f, &f, &[]).correct, "{} copied", t.name);
+            let wobbly = grid(|x, y| (t.flag)(x, y + 0.015 * (x * 11.0).sin()));
+            assert!(grade(&f, &wobbly, &[]).correct, "{} wobbly", t.name);
+            // A kid's 5 or 6 clear stripes: enough, however many the flag
+            // has (the US has 13, Malaysia 14).
+            let kid_stripes: &[usize] = if t.stripes >= 11 { &[5, 6] } else { &[5] };
+            for &k in kid_stripes {
+                let g = grade(&f, &grid(t.with_stripes(k)), &[]);
+                assert!(
+                    g.correct,
+                    "{} with {k} stripes: {}",
+                    t.name, g.score_percent
+                );
+            }
+            // Four stripes have too few changes, and two blocks fewer.
+            let four = grade(&f, &grid(t.with_stripes(4)), &[]);
+            assert!(!four.correct, "{} with 4 stripes", t.name);
+        }
+    }
+
+    /// Stripe boundaries moved a row up or down, or left alone (a kid's
+    /// uneven stripes; never two neighbours towards each other, which would
+    /// squeeze a stripe to one row), by rebuilding the flag at the jittered
+    /// stripe's middle.
+    fn jittered(t: &ThinFlag, jitter: [i32; 3]) -> Vec<u8> {
+        let n = t.stripes;
+        let boundary = |i: usize| (i * H).div_ceil(n) as i32 + jitter[i % 3];
+        (0..W * H)
+            .map(|i| {
+                let (x, y) = (i % W, (i / W) as i32);
+                let stripe = (1..n).take_while(|&b| boundary(b) <= y).count();
+                let (fx, fy) = (x as f32 / W as f32, y as f32 / H as f32);
+                // Only the stripes move: the canton stays where it was.
+                let in_canton = t.canton.is_some_and(|(cw, ch, _)| fx < cw && fy < ch);
+                let stripes = (t.flag)(1.0, (stripe as f32 + 0.5) / n as f32);
+                idx(if in_canton { (t.flag)(fx, fy) } else { stripes })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stripes_a_row_out_either_way_are_still_right() {
+        for t in thin_stripe_flags() {
+            let f = grid(&t.flag);
+            for jitter in [[-1, 0, 0], [0, 0, 1], [1, 1, 1], [-1, -1, -1]] {
+                let d = jittered(&t, jitter);
+                let g = grade(&f, &d, &[]);
+                assert!(g.correct, "{} {jitter:?}: {g:?}", t.name);
+            }
+        }
+    }
+
+    #[test]
+    fn stripe_changes_are_counted_per_line_ignoring_blips_and_skips() {
+        let (blue, white, red) = (idx("blue"), idx("white"), idx("red"));
+        let none = vec![false; W * H];
+        // Nine horizontal stripes: 8 changes down every column, 0 along rows.
+        let nine = grid(stripes9);
+        assert_eq!(stripe_changes(&nine, &none, W, H, Lines::Columns), 8);
+        assert_eq!(stripe_changes(&nine, &none, W, H, Lines::Rows), 0);
+        // And the other way round.
+        let upright = cells(|x, _| if (x * 9 / W) % 2 == 0 { blue } else { white });
+        assert_eq!(stripe_changes(&upright, &none, W, H, Lines::Rows), 8);
+        assert_eq!(stripe_changes(&upright, &none, W, H, Lines::Columns), 0);
+        // A one-cell blip of red inside a stripe is no stripe.
+        let mut blip = nine.clone();
+        for x in 0..W {
+            blip[2 * W + x] = red;
+        }
+        assert_eq!(stripe_changes(&blip, &none, W, H, Lines::Columns), 8);
+        // A two-cell band of red is a stripe, and adds two changes.
+        for x in 0..W {
+            blip[3 * W + x] = red;
+        }
+        assert_eq!(stripe_changes(&blip, &none, W, H, Lines::Columns), 9);
+        // Skipped cells close up: a white band cut into the first blue
+        // stripe, but skipped, leaves that stripe whole.
+        let mut cut = nine.clone();
+        let mut skip = none.clone();
+        for x in 0..W {
+            for y in [1, 2] {
+                cut[y * W + x] = white;
+                skip[y * W + x] = true;
+            }
+        }
+        assert_eq!(stripe_changes(&cut, &skip, W, H, Lines::Columns), 8);
+        // Unskipped, the lone blue cell left of that stripe is a blip and
+        // the white band joins the white stripe below it: one change fewer.
+        assert_eq!(stripe_changes(&cut, &none, W, H, Lines::Columns), 7);
+        // Close shades are one colour.
+        let shades = cells(|_, y| {
+            if (y / 4) % 2 == 0 {
+                blue
+            } else {
+                idx("lightblue")
+            }
+        });
+        assert_eq!(stripe_changes(&shades, &none, W, H, Lines::Columns), 0);
+        // The busiest quarter of the lines is what counts: stripes across
+        // exactly a quarter of the columns count, across fewer don't.
+        let part = |from: usize| {
+            cells(|x, y| {
+                if x >= from && (y / 4) % 2 == 0 {
+                    blue
+                } else {
+                    white
+                }
+            })
+        };
+        assert_eq!(
+            stripe_changes(&part(W * 3 / 4), &none, W, H, Lines::Columns),
+            8
+        );
+        assert_eq!(
+            stripe_changes(&part(W * 3 / 4 + 1), &none, W, H, Lines::Columns),
+            0
+        );
+        // A canton covering exactly half the columns still finds them.
+        assert_eq!(stripe_changes(&part(W / 2), &none, W, H, Lines::Columns), 8);
+        // The same along rows: vertical stripes in the bottom quarter of
+        // the rows count, in fewer rows don't.
+        let rows = |from: usize| {
+            cells(|x, y| {
+                if y >= from && (x / 4) % 2 == 0 {
+                    blue
+                } else {
+                    white
+                }
+            })
+        };
+        assert_eq!(
+            stripe_changes(&rows(H * 3 / 4), &none, W, H, Lines::Rows),
+            11
+        );
+        assert_eq!(
+            stripe_changes(&rows(H * 3 / 4 + 1), &none, W, H, Lines::Rows),
+            0
+        );
+        // Nothing to count.
+        assert_eq!(stripe_changes(&[], &[], 0, 0, Lines::Columns), 0);
+    }
+
+    fn none_skipped() -> Vec<bool> {
+        vec![false; W * H]
+    }
+
+    /// `n` equal stripes down the flag, alternating red and white.
+    fn red_white(n: usize) -> Vec<u8> {
+        grid(move |_, y| ["red", "white"][(y * n as f32) as usize % 2])
+    }
+
+    /// The rule's demand on a drawing of `flag`: the lines and the changes.
+    fn demand(flag: &[u8]) -> Option<(Lines, usize)> {
+        stripe_demand(flag, &none_skipped(), W, H)
+    }
+
+    fn changes_of(flag: &[u8], outline: &[u8]) -> StripeChanges {
+        flag_stripe_changes(flag.to_vec(), outline.to_vec(), W as u32, H as u32)
+    }
+
+    #[test]
+    fn flags_of_five_stripes_or_fewer_are_not_held_to_stripe_structure() {
+        // France (2 changes), a 4-stripe flag (3) and a 5-stripe flag (4,
+        // Costa Rica, Thailand) are not stripe flags.
+        assert_eq!(demand(&grid(france)), None);
+        for n in [4, 5] {
+            let f = red_white(n);
+            assert_eq!(demand(&f), None, "{n} stripes");
+            assert_eq!(changes_of(&f, &[]).drawing_needs, 0, "{n} stripes");
+        }
+        // So two plain halves of the 4-stripe flag are graded on colours
+        // alone, and fail there (61% of the cells match within the slack).
+        let g = grade(&red_white(4), &red_white(2), &[]);
+        assert_eq!((g.score_percent, g.correct), (61, false), "{g:?}");
+    }
+
+    #[test]
+    fn the_stripes_a_drawing_needs_are_half_the_flags_up_to_five() {
+        // (stripes in the flag, changes it has, changes the drawing needs)
+        let table = [
+            (6, 5, 3),
+            (7, 6, 3),
+            (8, 7, 4),
+            (9, 8, 4),
+            (13, 12, 4),
+            (14, 13, 4),
+        ];
+        for (stripes, changes, needed) in table {
+            let f = red_white(stripes);
+            let got = changes_of(&f, &[]);
+            assert_eq!(
+                (got.down_columns, got.along_rows, got.drawing_needs),
+                (changes, 0, needed as u32),
+                "{stripes} stripes"
+            );
+            assert_eq!(demand(&f), Some((Lines::Columns, needed)), "{stripes}");
+        }
+        // 9 stripes need 5 drawn; 4 are out.
+        let nine = grid(stripes9);
+        let blue_white = |n: f32| {
+            grid(move |_, y| {
+                if (y * n) as usize % 2 == 0 {
+                    "blue"
+                } else {
+                    "white"
+                }
+            })
+        };
+        assert!(grade(&nine, &blue_white(5.0), &[]).correct);
+        assert!(!grade(&nine, &blue_white(4.0), &[]).correct);
+        // Vertical stripes: along rows.
+        let upright = cells(|x, _| {
+            if (x * 9 / W) % 2 == 0 {
+                idx("green")
+            } else {
+                idx("white")
+            }
+        });
+        assert_eq!(demand(&upright), Some((Lines::Rows, 4)));
+    }
+
+    #[test]
+    fn stripes_must_run_one_way_at_least_twice_as_often() {
+        // Seven horizontal stripes (6 changes down) with green bars over
+        // the columns `bars` (each bar adds two changes along a row, one at
+        // the right edge). 3 along is half of 6: still stripes; 4 is not.
+        let seven = |bars: &[(usize, usize)]| {
+            let bars = bars.to_vec();
+            cells(move |x, y| {
+                if bars.iter().any(|&(a, b)| (a..b).contains(&x)) {
+                    idx("green")
+                } else if (y * 7 / H) % 2 == 0 {
+                    idx("red")
+                } else {
+                    idx("white")
+                }
+            })
+        };
+        let three = seven(&[(8, 12), (44, 48)]);
+        assert_eq!(changes_of(&three, &[]).along_rows, 3);
+        assert_eq!(demand(&three), Some((Lines::Columns, 3)));
+        let four = seven(&[(4, 8), (12, 16)]);
+        assert_eq!(changes_of(&four, &[]).along_rows, 4);
+        assert_eq!(demand(&four), None);
+        // More changes along rows than down columns turns the lines round.
+        let tall = cells(|x, _| {
+            if (x * 7 / W) % 2 == 0 {
+                idx("red")
+            } else {
+                idx("white")
+            }
+        });
+        assert_eq!(demand(&tall), Some((Lines::Rows, 3)));
+    }
+
+    #[test]
+    fn vertical_thin_stripes_need_their_structure_too() {
+        let nine = cells(|x, _| {
+            if (x * 9 / W) % 2 == 0 {
+                idx("green")
+            } else {
+                idx("white")
+            }
+        });
+        let halves = cells(|x, _| {
+            if x < W / 2 {
+                idx("green")
+            } else {
+                idx("white")
+            }
+        });
+        assert!(grade(&nine, &nine, &[]).correct);
+        assert!(!grade(&nine, &halves, &[]).correct);
+    }
+
+    #[test]
+    fn a_small_colour_patch_is_left_out_of_grading_and_of_the_stripe_count() {
+        // Two halves with a blue patch on 4% of the flag: drawing just the
+        // halves is right, and blue is not missing.
+        let flag = grid(|x, y| {
+            if x < 0.2 && y < 0.2 {
+                "blue"
+            } else if y < 0.5 {
+                "red"
+            } else {
+                "white"
+            }
+        });
+        let halves = grid(|_, y| if y < 0.5 { "red" } else { "white" });
+        let g = grade(&flag, &halves, &[]);
+        assert!(g.correct, "{g:?}");
+        assert!(g.missing_colours.is_empty());
+        // And the patch is no stripes: the flag isn't a stripe flag.
+        let skip = ungraded(&flag, &vec![false; W * H]);
+        assert_eq!(stripe_demand(&flag, &skip, W, H), None);
+    }
+
+    #[test]
+    fn only_the_direction_of_the_stripes_needs_its_structure() {
+        // Stripes across the right half, vertical bars (5 changes along
+        // each row) in the left: the bars are not stripes. A drawing with
+        // the stripes and a plain left half is right.
+        let flag = |x: f32, y: f32| {
+            if x >= 0.5 {
+                stripes9(x, y)
+            } else if ((x * 12.0) as usize).is_multiple_of(2) {
+                "blue"
+            } else {
+                "white"
+            }
+        };
+        let plain_left = |x: f32, y: f32| if x >= 0.5 { stripes9(x, y) } else { "blue" };
+        let (f, d) = (grid(flag), grid(plain_left));
+        let none = vec![false; W * H];
+        assert!(stripe_changes(&f, &none, W, H, Lines::Rows) >= MIN_STRIPE_CHANGES as usize);
+        assert!(
+            stripe_changes(&f, &none, W, H, Lines::Columns)
+                > stripe_changes(&f, &none, W, H, Lines::Rows)
+        );
+        let g = grade(&f, &d, &[]);
+        assert!(g.correct, "{g:?}");
+        // The stripes still need theirs.
+        let halves = grid(|x, y| if x < 0.5 || y < 0.5 { "blue" } else { "white" });
+        assert!(!grade(&f, &halves, &[]).correct);
+    }
+
+    #[test]
+    fn a_checkered_emblem_is_not_stripes() {
+        // Croatia-style: three bands with a red and white chequered shield.
+        let bands = |_: f32, y: f32| match (y * 3.0) as usize {
+            0 => "red",
+            1 => "white",
+            _ => "blue",
+        };
+        let shield = |x: f32, y: f32| (0.4..0.6).contains(&x) && (0.3..0.7).contains(&y);
+        let flag = grid(|x, y| {
+            if shield(x, y) {
+                if ((x * 48.0) as usize / 2 + (y * 36.0) as usize / 2) % 2 == 0 {
+                    "red"
+                } else {
+                    "white"
+                }
+            } else {
+                bands(x, y)
+            }
+        });
+        let outline = grid(bands);
+        let (w, h) = (W as u32, H as u32);
+        // With its outline the shield is skipped; without one it looks like
+        // vertical stripes to the rule.
+        let _ = (w, h);
+        let with = changes_of(&flag, &outline);
+        assert_eq!((with.down_columns, with.drawing_needs), (2, 0));
+        let without = changes_of(&flag, &[]);
+        assert!(without.along_rows >= with.along_rows, "{without:?}");
+        // So drawing the bands alone is right, and so is the shield in a
+        // different shape.
+        assert!(grade(&flag, &grid(bands), &outline).correct);
+    }
+
+    #[test]
+    fn what_is_drawn_in_the_emblem_is_not_counted_either() {
+        // Nine stripes with a yellow emblem block; the kid scribbles bars
+        // across the emblem and draws the stripes everywhere else.
+        let emblem = |x: f32, y: f32| (0.4..0.6).contains(&x) && (0.3..0.7).contains(&y);
+        let flag = grid(|x, y| {
+            if emblem(x, y) {
+                "yellow"
+            } else {
+                stripes9(x, y)
+            }
+        });
+        let outline = grid(stripes9);
+        let bars = grid(|x, y| {
+            if !emblem(x, y) {
+                stripes9(x, y)
+            } else if (x * 48.0) as usize % 2 == 0 {
+                "black"
+            } else {
+                "yellow"
+            }
+        });
+        let g = grade(&flag, &bars, &outline);
+        assert!(g.correct, "{g:?}");
+        // The stripes themselves are still needed: halves with the same
+        // scribble are out.
+        let halves = grid(|x, y| {
+            if emblem(x, y) {
+                "yellow"
+            } else if y < 0.5 {
+                "blue"
+            } else {
+                "white"
+            }
+        });
+        assert!(!grade(&flag, &halves, &outline).correct);
+    }
+
+    #[test]
+    fn diagonal_bands_change_both_ways_and_are_not_stripes() {
+        let diagonal = |bands: usize| {
+            let step = (W + H) / bands;
+            cells(move |x, y| {
+                if (x + y) / step % 2 == 0 {
+                    idx("green")
+                } else {
+                    idx("white")
+                }
+            })
+        };
+        // Three bands (Tanzania, Trinidad): 2 changes either way.
+        assert_eq!(demand(&diagonal(3)), None);
+        // Fourteen bands cross the grid both ways: lots of changes, no stripes.
+        let many = diagonal(14);
+        let got = changes_of(&many, &[]);
+        assert!(got.down_columns >= MIN_STRIPE_CHANGES, "{got:?}");
+        assert!(got.along_rows >= MIN_STRIPE_CHANGES, "{got:?}");
+        assert_eq!(got.drawing_needs, 0, "{got:?}");
+        // So a faithful drawing passes, as before.
+        assert!(grade(&many, &many, &[]).correct);
+    }
+
+    #[test]
+    fn a_chequerboard_changes_both_ways_equally_and_is_not_stripes() {
+        // 4x3-cell squares: 11 changes down every column and along every row.
+        let none = none_skipped();
+        let board = cells(|x, y| {
+            if (x / 4 + y / 3) % 2 == 0 {
+                idx("red")
+            } else {
+                idx("white")
+            }
+        });
+        assert_eq!(stripe_changes(&board, &none, W, H, Lines::Columns), 11);
+        assert_eq!(stripe_changes(&board, &none, W, H, Lines::Rows), 11);
+        assert_eq!(demand(&board), None);
+        assert!(grade(&board, &board, &[]).correct);
+    }
+
+    #[test]
+    fn a_few_lines_count_as_their_busiest_quarter() {
+        // The 75th percentile of fewer than 4 lines is the busiest line.
+        let nine = |w: usize| {
+            cells_of(w, 18, |_, y| {
+                if y / 2 % 2 == 0 {
+                    idx("red")
+                } else {
+                    idx("white")
+                }
+            })
+        };
+        for w in 1..=3 {
+            let c = nine(w);
+            assert_eq!(
+                stripe_changes(&c, &vec![false; w * 18], w, 18, Lines::Columns),
+                8,
+                "{w}"
+            );
+        }
+    }
+
+    fn cells_of(w: usize, h: usize, f: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+        (0..w * h).map(|i| f(i % w, i / w)).collect()
+    }
+
+    #[test]
+    fn the_flag_helper_refuses_input_that_does_not_fit() {
+        let f = red_white(9);
+        let fits = changes_of(&f, &[]);
+        assert_eq!((fits.down_columns, fits.drawing_needs), (8, 4));
+        let zero = StripeChanges {
+            down_columns: 0,
+            along_rows: 0,
+            drawing_needs: 0,
+        };
+        let size = (W as u32, H as u32);
+        assert_eq!(flag_stripe_changes(f.clone(), vec![], 0, 0), zero);
+        assert_eq!(
+            flag_stripe_changes(f.clone(), vec![], size.0 + 1, size.1),
+            zero
+        );
+        assert_eq!(
+            flag_stripe_changes(f.clone(), vec![0; 5], size.0, size.1),
+            zero
+        );
+        assert_eq!(flag_stripe_changes(vec![], vec![], 3, 0), zero);
+        assert_eq!(stripe_flag_min_changes(), MIN_STRIPE_CHANGES);
     }
 
     fn credit(reference: &[u8], drawing: &[u8]) -> DrawCredit {
@@ -1298,6 +2092,22 @@ mod tests {
             if !colours.contains(&minor) {
                 prop_assert!(!g.missing_colours.contains(&PALETTE[minor as usize].to_string()));
             }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(grading_config())]
+
+        #[test]
+        fn many_stripes_need_more_than_two_blocks(
+            a in 0u8..9, b in 0u8..9, n in 5usize..=14, upright: bool,
+        ) {
+            prop_assume!(!matches(a, b));
+            let flag = bands(&[a, b].repeat(n / 2 + 1)[..n], !upright);
+            let two = bands(&[a, b], !upright);
+            prop_assert!(grade(&flag, &flag, &[]).correct);
+            let g = grade(&flag, &two, &[]);
+            prop_assert!(!g.correct, "{} stripes as two blocks: {:?}", n, g.score_percent);
         }
     }
 

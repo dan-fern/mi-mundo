@@ -11,6 +11,7 @@ pub mod flag_shapes;
 pub mod flags;
 pub mod freehand;
 pub mod map;
+pub mod pin;
 pub mod queue;
 pub mod quiz;
 pub mod random_quiz;
@@ -32,8 +33,10 @@ pub use flags::{
     grade_flag_outline,
 };
 pub use freehand::{
-    DrawCredit, FreehandGrade, classify_pixels, draw_credit_percent, grade_freehand,
+    DrawCredit, FreehandGrade, classify_pixels, draw_credit_percent, flag_stripe_changes,
+    grade_freehand, stripe_flag_min_changes,
 };
+pub use pin::pin_lockout_seconds;
 pub use queue::{
     QueueState, queue_from_today, queue_initial_state, queue_max, queue_set_today, queue_today,
 };

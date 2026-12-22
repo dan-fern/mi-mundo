@@ -48,7 +48,6 @@ range, the cost range) come from Rust, never a second copy in Swift.
 Rules written before this standard that still live in Swift. Move each
 when that area is next changed, not for its own sake:
 
-- PIN lockout timing (`PIN.lockout(afterFailures:)`).
 - What a parent's verdict on a drawn flag does to its credit
   (`FlagDrawing.setVerdict`).
 
