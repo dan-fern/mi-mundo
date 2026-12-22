@@ -9,6 +9,8 @@
 #
 # The Rust commands, data checks and UI test list are read out of ci.yml by
 # step name, so they can't drift from it. A new CI step must be added here.
+# The one value copied by hand is PROPTEST_CASES=64, the PR value in the
+# "Rust tests" step's env.
 #
 # Stricter than CI in one way: slow-to-type-check Swift warnings fail it.
 # CI's Xcode is older than most local ones and gives up on such expressions.
