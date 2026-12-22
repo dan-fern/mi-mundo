@@ -16,7 +16,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
 | Connectivity | Fully usable offline; refreshes map/fact data and syncs stats when online |
 | Distribution | Sideload from Xcode for now; App Store possibly later |
 | Source | Public, open source (MIT) on GitHub (`dan-fern/mi-mundo`) |
-| Change tracking | Every PR adds an entry to `CHANGELOG.md` |
+| Change tracking | Every PR adds a changelog fragment in `changes/`, collected into `CHANGELOG.md` |
 
 ## 2. Accounts
 

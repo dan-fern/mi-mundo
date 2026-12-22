@@ -14,7 +14,7 @@ struct ParentHomeView: View {
     @State private var editingKid: Profile?
     @State private var kidToDelete: Profile?
     @State private var showDiagnostics = false
-    @Query(filter: #Predicate<Redemption> { $0.givenAt == nil && $0.cancelledAt == nil })
+    @Query(filter: Redemption.waiting)
     private var waitingRedemptions: [Redemption]
     @State private var movedAside = UserDefaults.standard.object(forKey: Persistence.movedAsideKey) as? Date
 
