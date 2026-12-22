@@ -10,12 +10,15 @@ import SwiftData
 ///   and a one-country quiz about France asking name, capital and flag.
 /// - `-uiTestTwoCountries` (with `-uiTestSeed`): the quiz is about France
 ///   and Spain, so two countries are still to find.
+/// - `-uiTestVoiceOver`: the map lists its countries as if VoiceOver were on
+///   (off otherwise, so other tests don't see the extra elements).
 /// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
 ///   sticker and a 500-point trip, and 20 points already earned by Kit.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
     static let rewardsFlag = "-uiTestRewards"
+    static let voiceOverFlag = "-uiTestVoiceOver"
     static let twoCountriesFlag = "-uiTestTwoCountries"
 
     @MainActor

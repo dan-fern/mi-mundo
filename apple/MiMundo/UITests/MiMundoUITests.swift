@@ -14,7 +14,7 @@ final class MiMundoUITests: XCTestCase {
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
-            + (twoCountries ? ["-uiTestTwoCountries"] : [])
+            + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
         app.launch()
         return app
     }

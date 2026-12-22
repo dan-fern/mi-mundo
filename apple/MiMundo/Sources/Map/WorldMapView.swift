@@ -223,7 +223,7 @@ struct WorldMapView: View {
     /// UI tests stand in for them).
     private var listsCountries: Bool {
         #if DEBUG
-        if CommandLine.arguments.contains(UITestLaunch.flag) { return true }
+        if CommandLine.arguments.contains(UITestLaunch.voiceOverFlag) { return true }
         #endif
         return voiceOverOn || switchControlOn
     }
