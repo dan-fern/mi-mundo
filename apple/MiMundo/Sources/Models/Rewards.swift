@@ -64,6 +64,12 @@ extension SchemaV7 {
 
         var isCancelled: Bool { cancelledAt != nil }
         var isWaiting: Bool { givenAt == nil && cancelledAt == nil }
+
+        /// `isWaiting` as a fetch filter. Kept out of the views: written
+        /// inside `@Query(...)` it was slow to type-check.
+        static var waiting: Predicate<Redemption> {
+            #Predicate { $0.givenAt == nil && $0.cancelledAt == nil }
+        }
     }
 }
 

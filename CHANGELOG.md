@@ -1,8 +1,10 @@
 # Changelog
 
-All notable changes to Mi Mundo are recorded here. Every PR adds a line under
-**Unreleased**, describing what changed and why. When a build goes onto the
-iPad as a named version, the Unreleased entries move under that version.
+All notable changes to Mi Mundo are recorded here. PRs don't edit this file:
+each adds a fragment in [changes/](changes/README.md) describing what changed
+and why, and `scripts/collect-changes.sh` moves them under **Unreleased**. When
+a build goes onto the iPad as a named version, the Unreleased entries move
+under that version.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versions: [Semantic Versioning](https://semver.org/).

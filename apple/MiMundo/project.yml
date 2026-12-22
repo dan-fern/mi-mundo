@@ -7,6 +7,14 @@ options:
     iOS: "18.0"
   createIntermediateGroups: true
 
+# Debug builds warn about expressions that are slow to type-check: CI's older
+# Xcode gives up on long SwiftUI expressions that a newer local one accepts.
+# scripts/check.sh fails on these warnings.
+settings:
+  configs:
+    Debug:
+      OTHER_SWIFT_FLAGS: "$(inherited) -Xfrontend -warn-long-expression-type-checking=300"
+
 # Signing team lives in Config/Local.xcconfig (gitignored), included from
 # Config/Base.xcconfig, so regenerating the project never loses it.
 configFiles:
