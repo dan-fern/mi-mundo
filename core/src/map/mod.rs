@@ -8,9 +8,9 @@ pub mod projection;
 pub mod world;
 
 pub use camera::{
-    MapCameraState, MapRect, MapViewport, ScreenTarget, ZoomLimits, camera_clamped, camera_fitting,
-    camera_home, camera_panned, camera_points_per_unit, camera_zoom_limits, camera_zoomed,
-    nearby_small_target,
+    ListedCountry, MapCameraState, MapRect, MapViewport, ScreenTarget, ZoomLimits, camera_clamped,
+    camera_fitting, camera_home, camera_panned, camera_points_per_unit, camera_zoom_limits,
+    camera_zoomed, listed_countries, nearby_small_target,
 };
 pub use features::{FeatureKind, PhysicalFeature, load_features};
 pub use projection::{MapPoint, equal_earth, project, world_outline};
