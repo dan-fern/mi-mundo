@@ -278,7 +278,8 @@ fn strongest_countries(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
 
 fn strongest_continents(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
     let mut countries: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for f in first_tries.iter().filter(|f| !f.continent.is_empty()) {
+    let known = |f: &&FirstTry| !f.continent.is_empty() && !f.country.is_empty();
+    for f in first_tries.iter().filter(known) {
         countries.entry(f.continent).or_default().insert(f.country);
     }
     let mut tallies = tally_by(first_tries.iter(), |f| f.key(BoardLevel::Continent));
@@ -356,7 +357,7 @@ fn accuracy_gain_cmp(x: (Tally, Tally), y: (Tally, Tally)) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{Days, NaiveDate, TimeZone};
     use chrono_tz::America::New_York;
     use proptest::prelude::*;
 
@@ -472,29 +473,6 @@ mod tests {
         let b = board(answers);
         assert_eq!(b.points_ever, 40);
         assert_eq!(b.points_this_week, 30);
-    }
-
-    #[test]
-    fn the_week_starts_at_11pm_eastern() {
-        // 11 pm ET on Dec 14 starts game day Dec 15 (today - 6), the
-        // oldest day of the week; a second earlier is still Dec 14.
-        let start_of_week = New_York
-            .with_ymd_and_hms(2026, 12, 14, 23, 0, 0)
-            .single()
-            .unwrap();
-        let just_before = start_of_week.timestamp() - 1;
-        let answers = vec![
-            BoardAnswer {
-                answered_at: start_of_week.timestamp(),
-                ..answer("FR", true, 0)
-            },
-            BoardAnswer {
-                answered_at: just_before,
-                ..answer("FR", true, 0)
-            },
-        ];
-        assert_eq!(game_day(start_of_week.timestamp()), today() - 6);
-        assert_eq!(board(answers).points_this_week, 10);
     }
 
     #[test]
@@ -635,23 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn improvement_windows_have_exact_edges() {
-        // Day 29 ago is the oldest "recent" day; 30 and 59 ago are "before";
-        // 60 ago is out of both.
-        let mut answers = many("FR", 0, 3, 30);
-        answers.extend(many("FR", 3, 0, 29));
-        assert_eq!(board(answers).most_improved.len(), 3);
-
-        let mut answers = many("FR", 0, 3, 59);
-        answers.extend(many("FR", 3, 0, 0));
-        assert_eq!(board(answers).most_improved.len(), 3);
-
-        let mut answers = many("FR", 0, 3, 60);
-        answers.extend(many("FR", 3, 0, 0));
-        assert!(board(answers).most_improved.is_empty());
-    }
-
-    #[test]
     fn improvement_needs_three_answers_in_each_window() {
         let mut answers = many("FR", 0, 2, 40);
         answers.extend(many("FR", 3, 0, 5));
@@ -766,6 +727,157 @@ mod tests {
         assert_eq!(levels, vec![BoardLevel::Continent, BoardLevel::Country]);
     }
 
+    /// Unix seconds at `hour:minute` US Eastern on `date`.
+    fn et(date: NaiveDate, hour: u32, minute: u32) -> i64 {
+        New_York
+            .from_local_datetime(&date.and_hms_opt(hour, minute, 0).unwrap())
+            .single()
+            .expect("unambiguous ET time")
+            .timestamp()
+    }
+
+    /// Three first tries for France at one instant.
+    fn three_at(right: bool, answered_at: i64) -> Vec<BoardAnswer> {
+        (0..3)
+            .map(|_| BoardAnswer {
+                answered_at,
+                ..answer("FR", right, 0)
+            })
+            .collect()
+    }
+
+    /// The week and both improvement windows begin and end at 11 pm Eastern,
+    /// including when that 11 pm is on a clock-change day (8 Mar and 1 Nov
+    /// 2026) or a change falls inside a window.
+    #[test]
+    fn window_edges_are_11pm_eastern_even_around_clock_changes() {
+        for (y, m, d) in [
+            (2026, 12, 21), // no change nearby
+            (2026, 3, 10),  // spring forward inside the week
+            (2026, 3, 15),  // the week starts at 11 pm on 8 Mar
+            (2026, 4, 7),   // the last 30 days start then
+            (2026, 5, 7),   // the 30 before start then
+            (2026, 11, 4),  // fall back inside the week
+            (2026, 11, 8),  // the week starts at 11 pm on 1 Nov
+            (2026, 12, 1),  // the last 30 days start then
+            (2026, 12, 31), // the 30 before start then
+        ] {
+            let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+            let today = game_day(et(date, 12, 0));
+            let eve = |days_back: u64| date - Days::new(days_back);
+            let on = |answers: Vec<BoardAnswer>| personal_board(answers, vec![], today);
+
+            // 10:59 pm and 11:00 pm on each side of the week.
+            for (at, counted) in [
+                (et(eve(7), 22, 59), 0),
+                (et(eve(7), 23, 0), 30),
+                (et(date, 22, 59), 30),
+                (et(date, 23, 0), 0),
+            ] {
+                let points = on(three_at(true, at)).points_this_week;
+                assert_eq!(points, counted, "week, today {date}, at {at}");
+            }
+
+            let recent_start = et(eve(30), 23, 0);
+            let before_start = et(eve(60), 23, 0);
+            let last_minute_today = et(date, 22, 59);
+            let improved = |wrong_at: i64, right_at: i64| {
+                let mut answers = three_at(false, wrong_at);
+                answers.extend(three_at(true, right_at));
+                on(answers).most_improved.len()
+            };
+            // The first and last minute of each window count...
+            assert_eq!(improved(before_start, recent_start), 3, "{date}");
+            assert_eq!(
+                improved(et(eve(30), 22, 59), last_minute_today),
+                3,
+                "{date}"
+            );
+            // ...and a minute outside them doesn't.
+            let too_old = et(eve(60), 22, 59);
+            assert_eq!(improved(too_old, recent_start), 0, "{date}");
+            assert_eq!(
+                improved(before_start, et(eve(30), 22, 59)),
+                0,
+                "{date}: still in the 30 before"
+            );
+            assert_eq!(improved(before_start, et(date, 23, 0)), 0, "{date}");
+        }
+    }
+
+    #[test]
+    fn a_kid_with_only_retakes_has_points_but_ranks_nothing() {
+        let mut answers = many("FR", 0, 6, 40);
+        answers.extend(many("FR", 6, 0, 1));
+        answers.extend(many("DE", 6, 0, 1));
+        // Attempt 0 (damaged data) isn't a first try either.
+        for (answer, attempt) in answers.iter_mut().zip([0, 2, u32::MAX].into_iter().cycle()) {
+            answer.attempt_number = attempt;
+        }
+        let b = board(answers);
+        assert!(b.has_answers);
+        assert_eq!((b.points_ever, b.points_this_week), (120, 120));
+        assert!(b.strongest_countries.is_empty());
+        assert!(b.strongest_continents.is_empty());
+        assert!(b.most_improved.is_empty());
+    }
+
+    #[test]
+    fn huge_points_saturate_instead_of_overflowing() {
+        let worth = |points| BoardAnswer {
+            points,
+            ..answer("FR", true, 0)
+        };
+        let b = board(vec![worth(i64::MAX), worth(i64::MAX), worth(i64::MIN)]);
+        assert_eq!((b.points_ever, b.points_this_week), (i64::MAX, i64::MAX));
+    }
+
+    #[test]
+    fn extreme_times_and_days_do_not_panic() {
+        let at = |answered_at| BoardAnswer {
+            answered_at,
+            ..answer("FR", true, 0)
+        };
+        let answers = vec![at(i64::MIN), at(i64::MAX)];
+        for today in [i32::MIN, i32::MAX] {
+            let b = personal_board(answers.clone(), vec![i32::MIN, i32::MAX], today);
+            assert_eq!((b.points_ever, b.points_this_week), (20, 0));
+            assert_eq!(b.streak, BoardStreak { now: 1, best: 1 });
+            assert!(b.most_improved.is_empty());
+        }
+        // The clock's clamped ends are still ordinary days to count from.
+        for time in [i64::MIN, i64::MAX] {
+            let b = personal_board(answers.clone(), vec![], game_day(time));
+            assert_eq!(b.points_this_week, 10);
+        }
+    }
+
+    #[test]
+    fn a_blank_country_id_is_not_a_second_country() {
+        let mut answers = many("FR", 6, 0, 1);
+        answers.extend((0..3).map(|_| BoardAnswer {
+            country_id: String::new(),
+            continent: "Europe".into(),
+            ..answer("FR", true, 1)
+        }));
+        let b = board(answers);
+        assert_eq!(keys(&b.strongest_countries), vec!["FR"]);
+        assert!(b.strongest_continents.is_empty());
+    }
+
+    #[test]
+    fn one_id_in_two_continents_is_still_one_country_in_each() {
+        let mut answers = many("FR", 6, 0, 1);
+        answers.extend(many("FR", 6, 0, 1).into_iter().map(|a| BoardAnswer {
+            continent: "Asia".into(),
+            ..a
+        }));
+        let b = board(answers);
+        assert_eq!(b.strongest_countries.len(), 1);
+        assert_eq!(b.strongest_countries[0].answered, 12);
+        assert!(b.strongest_continents.is_empty());
+    }
+
     fn arb_answer() -> impl Strategy<Value = BoardAnswer> {
         (
             prop::sample::select(vec!["FR", "DE", "BE", "NG", "KE", "JP", "XX"]),
@@ -832,6 +944,36 @@ mod tests {
             let mut reversed = answers.clone();
             reversed.reverse();
             prop_assert_eq!(board(answers), board(reversed));
+        }
+
+        #[test]
+        fn points_ever_is_the_sum_of_every_award(
+            points in prop::collection::vec(
+                prop_oneof![-100i64..1_000, any::<i64>()],
+                0..20,
+            ),
+        ) {
+            let expected = points.iter().fold(0i64, |sum, p| sum.saturating_add((*p).max(0)));
+            let answers = points
+                .into_iter()
+                .map(|points| BoardAnswer { points, ..answer("FR", true, 0) })
+                .collect();
+            prop_assert_eq!(board(answers).points_ever, expected);
+        }
+
+        #[test]
+        fn answers_older_than_60_days_never_change_most_improved(
+            answers in prop::collection::vec(arb_answer(), 0..60),
+            old in prop::collection::vec((arb_answer(), 90i64..1_000), 0..20),
+        ) {
+            let base = board(answers.clone()).most_improved;
+            let mut more = answers;
+            // arb_answer reaches back 90 days; move these well past 60.
+            more.extend(old.into_iter().map(|(a, days_ago)| BoardAnswer {
+                answered_at: NOON_TODAY - days_ago * 86_400,
+                ..a
+            }));
+            prop_assert_eq!(board(more).most_improved, base);
         }
 
         #[test]

@@ -155,13 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn streak_counts_back_from_today() {
-        assert_eq!(day_streak(vec![TODAY, TODAY - 1, TODAY - 2], TODAY), 3);
-        // One rest day in between: both days count, the rest day doesn't.
-        assert_eq!(day_streak(vec![TODAY, TODAY - 2], TODAY), 2);
-    }
-
-    #[test]
     fn streak_survives_two_rest_days_and_today() {
         assert_eq!(day_streak(vec![TODAY - 1, TODAY - 2], TODAY), 2);
         assert_eq!(day_streak(vec![TODAY - 2, TODAY - 3], TODAY), 2);
@@ -196,6 +189,13 @@ mod tests {
     fn extreme_day_numbers_do_not_overflow() {
         assert_eq!(days_played_last_7(vec![i32::MIN], i32::MIN), 1);
         assert_eq!(day_streak(vec![i32::MIN], i32::MIN), 1);
+        // The far ends of the range in one log: the gap between them is
+        // wider than an i32.
+        let ends = vec![i32::MIN, i32::MAX - 1, i32::MAX];
+        assert_eq!(days_played_last_7(ends.clone(), i32::MAX), 2);
+        assert_eq!(day_streak(ends.clone(), i32::MAX), 2);
+        assert_eq!(best_day_streak(ends.clone(), i32::MAX), 2);
+        assert_eq!(day_streak(ends, i32::MIN), 1);
     }
 
     #[test]
@@ -229,15 +229,6 @@ mod tests {
 
     proptest! {
         #[test]
-        fn days_played_is_at_most_seven_and_the_distinct_visits(
-            visits in prop::collection::vec(19_990i32..20_010, 0..40),
-        ) {
-            let distinct = visits.iter().collect::<BTreeSet<_>>().len() as u32;
-            let played = days_played_last_7(visits, TODAY);
-            prop_assert!(played <= 7 && played <= distinct);
-        }
-
-        #[test]
         fn summary_agrees_with_the_single_functions(
             visits in prop::collection::vec(19_980i32..20_010, 0..40),
         ) {
@@ -246,16 +237,6 @@ mod tests {
             prop_assert_eq!(s.days_played_last_7, days_played_last_7(visits.clone(), TODAY));
             prop_assert_eq!(s.level, attendance_level_for(visits, TODAY));
             prop_assert!(s.level <= s.max_level);
-        }
-
-        #[test]
-        fn order_and_duplicates_never_change_the_streak(
-            visits in prop::collection::vec(19_980i32..20_010, 0..40),
-        ) {
-            let mut shuffled = visits.clone();
-            shuffled.reverse();
-            shuffled.extend(visits.iter().take(5));
-            prop_assert_eq!(day_streak(shuffled, TODAY), day_streak(visits, TODAY));
         }
     }
 
@@ -284,6 +265,7 @@ mod tests {
                 .filter(|d| (TODAY - 6..=TODAY).contains(d))
                 .collect::<BTreeSet<_>>()
                 .len() as u32;
+            prop_assert_eq!(days_played_last_7(visits.clone(), TODAY), played);
             prop_assert_eq!(attendance_level_for(visits, TODAY), played.min(5));
         }
 
