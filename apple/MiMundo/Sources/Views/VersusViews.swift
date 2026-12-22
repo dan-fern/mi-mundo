@@ -20,10 +20,9 @@ struct VersusScores: View {
 
     @ViewBuilder
     private var chips: some View {
-        VersusChip(name: VersusWords.you, score: quiz.kid, isKid: true, beat: false)
+        VersusChip(name: VersusWords.you, score: quiz.kid, isKid: true)
         ForEach(quiz.grownUps, id: \.id) { grownUp in
-            VersusChip(name: grownUp.name, score: grownUp.score, isKid: false,
-                       beat: grownUp.outcome == .kidAhead)
+            VersusChip(name: grownUp.name, score: grownUp.score, isKid: false)
         }
     }
 }
@@ -31,19 +30,13 @@ struct VersusScores: View {
 private struct VersusChip: View {
     let name: String
     let score: VersusScore
+    /// The kid's own chip is outlined. Who won is said in words (and the
+    /// headline's trophy), never by a mark on a grown-up's chip.
     let isKid: Bool
-    /// The kid beat this grown-up: a small trophy, so it isn't told by
-    /// colour alone.
-    let beat: Bool
 
     var body: some View {
         VStack(spacing: 2) {
-            HStack(spacing: 4) {
-                Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                if beat {
-                    Image(systemName: "trophy.fill").foregroundStyle(.orange).font(.subheadline)
-                }
-            }
+            Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
             Text(VersusWords.points(score))
                 .font(.system(.title, design: .rounded, weight: .heavy))
                 .monospacedDigit()
@@ -72,6 +65,9 @@ private struct VersusChip: View {
 /// the Rust core's `mood`, never a comparison here.
 struct VersusEndBlock: View {
     let quiz: VersusQuiz
+    /// False once the burst has played (coming back from "See my map").
+    let celebrate: Bool
+    let onCelebrated: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -90,8 +86,8 @@ struct VersusEndBlock: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .overlay {
-            if quiz.mood == .beatAGrownUp && !reduceMotion {
-                StarBurst().allowsHitTesting(false)
+            if celebrate && quiz.mood == .beatAGrownUp && !reduceMotion {
+                StarBurst(onDone: onCelebrated).allowsHitTesting(false)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -103,6 +99,7 @@ struct VersusEndBlock: View {
 /// A one-off burst of stars flying out and fading, about a second long.
 /// Only shown when Reduce Motion is off; decoration only.
 private struct StarBurst: View {
+    let onDone: () -> Void
     @State private var out = false
     private static let count = 12
     private static let colours: [Color] = [.yellow, .orange, .pink, .mint, .blue]
@@ -121,7 +118,7 @@ private struct StarBurst: View {
         }
         .accessibilityHidden(true)
         .onAppear {
-            withAnimation(.easeOut(duration: 1.1)) { out = true }
+            withAnimation(.easeOut(duration: 1.1)) { out = true } completion: { onDone() }
         }
     }
 }

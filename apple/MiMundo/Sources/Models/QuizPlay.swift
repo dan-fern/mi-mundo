@@ -63,9 +63,15 @@ extension SchemaV4 {
             self.day = day
             self.number = number
             self.startedAt = startedAt
-            self.quizCountryIDs = quiz.countryIDs
-            self.questionCount = targets.reduce(0) { $0 + $1.kinds.count }
-            self.perfectPoints = targets.reduce(0) { total, target in
+            takeSnapshot(of: quiz, targets: targets)
+        }
+
+        /// Records the quiz as it is now: its countries, question count and
+        /// perfect score.
+        func takeSnapshot(of quiz: QuizSet, targets: [QuizTarget]) {
+            quizCountryIDs = quiz.countryIDs
+            questionCount = targets.reduce(0) { $0 + $1.kinds.count }
+            perfectPoints = targets.reduce(0) { total, target in
                 total + target.kinds.reduce(0) {
                     $0 + QuizScoring.best(base: quiz.basePoints(for: $1))
                 }
@@ -205,6 +211,14 @@ enum QuizPlay {
         let attempt: QuizAttempt
         if let unfinished = earlier.last(where: { $0.finishedAt == nil }) {
             attempt = unfinished
+            // Opened before but nothing answered: a parent may have edited
+            // the quiz since (it isn't locked until a kid answers), so the
+            // snapshot is taken again and kid vs. grown-ups (§3.8) compares
+            // the quiz actually played.
+            let unfinishedID = unfinished.id
+            let answered = (try? context.fetchCount(FetchDescriptor<QuizAnswer>(
+                predicate: #Predicate { $0.attemptID == unfinishedID }))) ?? 1
+            if answered == 0 { unfinished.takeSnapshot(of: quiz, targets: targets) }
         } else {
             attempt = QuizAttempt(profile: profile, quiz: quiz, run: run, day: Attendance.today(now: now),
                                   number: (earlier.map(\.number).max() ?? 0) + 1, startedAt: now,

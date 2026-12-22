@@ -48,6 +48,7 @@ struct QuizPlayView: View {
     /// The kid's first try next to the grown-ups' (§3.8); nil unless a
     /// grown-up played this run of the quiz, which is the usual case.
     @State private var versus: VersusQuiz?
+    @State private var celebrated = false
     /// The end screen set aside to look at the results map (UX review D10).
     @State private var lookingAtMap = false
     /// The end screen has been read out once; coming back from the map
@@ -501,7 +502,8 @@ struct QuizPlayView: View {
                     correct: correctCount, total: totalQuestions,
                     tally: resultTally(creditPercents: credits.map { UInt32(clamping: max($0, 0)) }),
                     countries: targets.count, points: points, versus: versus,
-                    isGrownUp: profile.isParent, speaker: speaker,
+                    isGrownUp: profile.isParent, celebrate: !celebrated,
+                    onCelebrated: { celebrated = true }, speaker: speaker,
                     readAloud: readingAloud, announce: !summaryAnnounced,
                     onAnnounced: { summaryAnnounced = true },
                     onSeeMap: { setLookingAtMap(true) },
@@ -942,8 +944,12 @@ private struct QuizSummary: View {
     let points: Int
     /// Kid vs. grown-ups (§3.8), only when a grown-up played this quiz.
     let versus: VersusQuiz?
-    /// A grown-up's own sitting: a note that it's only for comparing.
+    /// A grown-up's own sitting: says it's only for comparing instead of
+    /// what the points were worth.
     let isGrownUp: Bool
+    /// Beating a grown-up gets its star burst once, not again after "See my map".
+    let celebrate: Bool
+    let onCelebrated: () -> Void
     let speaker: CardSpeaker
     let readAloud: Bool
     let announce: Bool
@@ -963,11 +969,15 @@ private struct QuizSummary: View {
     }
 
     var body: some View {
-        // Scrolls only when it doesn't fit (large text, kid vs. grown-ups
-        // on an iPad mini in landscape).
-        ViewThatFits(in: .vertical) {
-            content
-            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+        // The results scroll only when they don't fit (large text, kid vs.
+        // grown-ups on an iPad mini in landscape); the buttons stay in view.
+        VStack(spacing: 18) {
+            ViewThatFits(in: .vertical) {
+                content
+                ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+            }
+            buttons
+                .padding([.horizontal, .bottom], 32)
         }
         .frame(maxWidth: 440)
         .background(.regularMaterial, in: .rect(cornerRadius: 32))
@@ -976,14 +986,18 @@ private struct QuizSummary: View {
         .padding(.vertical, 12)
         .onAppear {
             guard announce else { return }
-            var words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.",
-                         QuizWorth.note(forAttempt: attemptNumber)]
-            if let versus { words += VersusWords.spoken(versus) }
-            if isGrownUp { words.append(VersusWords.grownUpNote) }
-            if readAloud { speaker.say(words) }
-            AccessibilityNotification.Announcement(words.joined(separator: " ")).post()
+            let words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.", worthNote]
+            // VoiceOver hears the percentages; the read-aloud doesn't.
+            if readAloud { speaker.say(words + (versus.map { VersusWords.spoken($0, percent: false) } ?? [])) }
+            let announced = words + (versus.map { VersusWords.spoken($0) } ?? [])
+            AccessibilityNotification.Announcement(announced.joined(separator: " ")).post()
             onAnnounced()
         }
+    }
+
+    /// What the try was worth; a grown-up's points are only for comparing.
+    private var worthNote: String {
+        isGrownUp ? VersusWords.grownUpNote(forAttempt: attemptNumber) : QuizWorth.note(forAttempt: attemptNumber)
     }
 
     private var content: some View {
@@ -1005,23 +1019,16 @@ private struct QuizSummary: View {
             Label(PointsStyle.earned(points), systemImage: PointsStyle.earnedSymbol)
                 .font(.title2.bold())
                 .foregroundStyle(QuizColor.points)
-            Text(QuizWorth.note(forAttempt: attemptNumber))
+            Text(worthNote)
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             if let versus {
-                VersusEndBlock(quiz: versus)
+                VersusEndBlock(quiz: versus, celebrate: celebrate, onCelebrated: onCelebrated)
             }
-            if isGrownUp {
-                Text(VersusWords.grownUpNote)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            buttons
         }
-        .padding(32)
+        .padding([.horizontal, .top], 32)
     }
 
     private var buttons: some View {

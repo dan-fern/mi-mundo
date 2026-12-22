@@ -36,12 +36,12 @@ final class VersusTests: XCTestCase {
     /// up to 10 points; 100 is right).
     @discardableResult
     private func sit(_ profile: Profile, _ credits: [Int], quiz other: QuizSet? = nil, run: Int = 1,
-                     number: Int = 1, finished: Bool = true,
+                     number: Int = 1, finished: Bool = true, asked: Int? = nil,
                      at date: Date = TestSupport.morning) throws -> QuizAttempt {
         let attempt = QuizAttempt(profile: profile, quiz: other ?? quiz, run: run,
                                   day: Attendance.today(now: date), number: number,
                                   startedAt: date, targets: [])
-        attempt.questionCount = credits.count
+        attempt.questionCount = asked ?? credits.count
         attempt.finishedAt = finished ? date.addingTimeInterval(60) : nil
         context.insert(attempt)
         for (index, credit) in credits.enumerated() {
@@ -74,17 +74,26 @@ final class VersusTests: XCTestCase {
     }
 
     func testAnUnfinishedGrownUpTryIsLeftOut() throws {
-        try sit(dad, [100], finished: false)
-        let mine = try sit(kid, [100])
+        // Left part-way: one of two questions answered.
+        try sit(dad, [100], finished: false, asked: 2)
+        let mine = try sit(kid, [100, 100])
         XCTAssertNil(endScreen(mine))
         XCTAssertNil(tile())
     }
 
     func testAnUnfinishedKidTryShowsNothing() throws {
-        try sit(dad, [100])
-        let mine = try sit(kid, [100], finished: false)
+        try sit(dad, [100, 100])
+        let mine = try sit(kid, [100], finished: false, asked: 2)
         XCTAssertNil(endScreen(mine))
         XCTAssertNil(tile())
+    }
+
+    /// Closed after the last answer but before "Next": not marked finished,
+    /// but every question was answered, so it counts.
+    func testEveryQuestionAnsweredCountsAsFinished() throws {
+        try sit(dad, [0, 0], finished: false)
+        try sit(kid, [100, 100], finished: false)
+        XCTAssertEqual(tile()?.latest.mood, .beatAGrownUp)
     }
 
     func testAGrownUpOnAnotherRunOfTheQuizIsLeftOut() throws {
@@ -115,7 +124,6 @@ final class VersusTests: XCTestCase {
         XCTAssertEqual(result.grownUps.first?.outcome, .kidAhead)
         XCTAssertEqual(result.grownUps.first?.gap, 10)
         XCTAssertEqual(result.mood, .beatAGrownUp)
-        XCTAssertEqual(VersusWords.line(result), "You 20 · Dad 10")
         XCTAssertEqual(tile()?.latest, result)
         XCTAssertEqual(tile()?.board.quizzesWon, 1)
     }
@@ -144,8 +152,22 @@ final class VersusTests: XCTestCase {
         XCTAssertEqual(result.grownUps.map(\.name), ["Mom", "Dad"])
         XCTAssertEqual(result.grownUps.map(\.outcome), [.grownUpAhead, .kidAhead])
         XCTAssertEqual(result.mood, .beatAGrownUp)
-        XCTAssertEqual(VersusWords.line(result), "You 10 · Mom 20 · Dad 0")
         XCTAssertEqual(VersusWords.headline(result), "You beat Dad!")
+    }
+
+    func testAnArchivedGrownUpIsLeftOut() throws {
+        let mom = try profile("Mom", .parent, joined: 3_000)
+        try sit(dad, [0, 0])
+        try sit(mom, [100, 100])
+        mom.archivedAt = TestSupport.morning
+        try context.save()
+        let mine = try sit(kid, [100, 0])
+        XCTAssertEqual(endScreen(mine)?.grownUps.map(\.name), ["Dad"])
+
+        dad.archivedAt = TestSupport.morning
+        try context.save()
+        XCTAssertNil(endScreen(mine))
+        XCTAssertNil(tile())
     }
 
     func testATieSaysSo() throws {
@@ -229,6 +251,35 @@ final class VersusTests: XCTestCase {
     }
 
     // MARK: - Through the real quiz flow
+
+    /// Opened, then edited by a parent before anything was answered, then
+    /// played: the sitting records the quiz that was played.
+    func testReopeningAnUnansweredSittingRecordsTheEditedQuiz() async throws {
+        let atlas = try await TestSupport.atlas()
+        let before = try XCTUnwrap(QuizPlay.begin(quiz, targets: QuizTarget.all(for: quiz, in: atlas),
+                                                  for: kid, in: context, now: TestSupport.morning))
+        XCTAssertEqual(Set(before.quizCountryIDs), ["FRA", "DEU"])
+
+        quiz.countryIDs = ["FRA", "ESP", "ITA"]
+        let targets = QuizTarget.all(for: quiz, in: atlas)
+        let after = try XCTUnwrap(QuizPlay.begin(quiz, targets: targets, for: kid, in: context,
+                                                 now: TestSupport.morning))
+        XCTAssertEqual(after.id, before.id, "Carries on the same sitting")
+        XCTAssertEqual(Set(after.quizCountryIDs), ["FRA", "ESP", "ITA"])
+        XCTAssertEqual(after.questionCount, targets.reduce(0) { $0 + $1.kinds.count })
+
+        // Once something is answered, the snapshot stays as it was.
+        let target = try XCTUnwrap(targets.first)
+        let kind = try XCTUnwrap(target.kinds.first)
+        XCTAssertNotNil(QuizPlay.record("x", correctAnswer: "y", kind: kind, country: target.country,
+                                        chosenCountry: nil, choices: [], quiz: quiz, attempt: after,
+                                        askedAt: nil, in: context, now: TestSupport.morning))
+        quiz.countryIDs = ["FRA"] // (the editor would refuse this now; the model doesn't)
+        let again = try XCTUnwrap(QuizPlay.begin(quiz, targets: QuizTarget.all(for: quiz, in: atlas),
+                                                 for: kid, in: context, now: TestSupport.morning))
+        XCTAssertEqual(again.id, after.id)
+        XCTAssertEqual(Set(again.quizCountryIDs), ["FRA", "ESP", "ITA"])
+    }
 
     func testSittingsMadeByPlayingAreCompared() async throws {
         let atlas = try await TestSupport.atlas()
@@ -330,18 +381,16 @@ final class VersusTests: XCTestCase {
     }
 
     private func grownUp(_ name: String, _ outcome: VersusOutcome, points: Int64 = 38,
-                         gap: UInt64 = 4) -> VersusGrownUp {
+                         gap: Int64 = 4) -> VersusGrownUp {
         VersusGrownUp(id: name, name: name, score: score(points), outcome: outcome, gap: gap)
     }
 
-    private func compared(_ grownUps: [VersusGrownUp], _ mood: VersusMood,
-                          nearest: String? = nil) -> VersusQuiz {
-        VersusQuiz(quizId: "q", run: 1, kid: score(42), grownUps: grownUps, mood: mood, nearestAhead: nearest)
+    private func compared(_ grownUps: [VersusGrownUp], _ mood: VersusMood) -> VersusQuiz {
+        VersusQuiz(quizId: "q", run: 1, kid: score(42), grownUps: grownUps, mood: mood)
     }
 
     func testScoreWords() {
         let result = compared([grownUp("Dad", .kidAhead)], .beatAGrownUp)
-        XCTAssertEqual(VersusWords.line(result), "You 42 · Dad 38")
         XCTAssertEqual(VersusWords.right(result.kid), "8 of 10 right")
         XCTAssertEqual(VersusWords.spoken(name: "You", result.kid), "You: 42 points, 8 of 10 right, 80 percent.")
         XCTAssertEqual(VersusWords.spoken(name: "Dad", score(1, right: 1)),
@@ -350,6 +399,12 @@ final class VersusTests: XCTestCase {
             "You beat Dad!",
             "You: 42 points, 8 of 10 right, 80 percent.",
             "Dad: 38 points, 8 of 10 right, 80 percent.",
+        ])
+        // The read-aloud button leaves the percentages out.
+        XCTAssertEqual(VersusWords.spoken(result, percent: false), [
+            "You beat Dad!",
+            "You: 42 points, 8 of 10 right.",
+            "Dad: 38 points, 8 of 10 right.",
         ])
     }
 
@@ -364,10 +419,10 @@ final class VersusTests: XCTestCase {
         XCTAssertEqual(VersusWords.headline(compared([grownUp("Dad", .tied)], .tied)), "You tied with Dad!")
 
         let ahead = [grownUp("Dad", .grownUpAhead, gap: 9), grownUp("Mom", .grownUpAhead, gap: 3)]
-        XCTAssertEqual(VersusWords.headline(compared(ahead, .behind, nearest: "Mom")),
+        XCTAssertEqual(VersusWords.headline(compared(ahead, .behind(nearestAhead: "Mom"))),
                        "Mom is 3 points ahead. Try the next one!")
         let close = [grownUp("Mom", .grownUpAhead, gap: 1)]
-        XCTAssertEqual(VersusWords.headline(compared(close, .behind, nearest: "Mom")),
+        XCTAssertEqual(VersusWords.headline(compared(close, .behind(nearestAhead: "Mom"))),
                        "Mom is 1 point ahead. Try the next one!")
     }
 
@@ -385,5 +440,14 @@ final class VersusTests: XCTestCase {
                        + "You: 10 points, 1 of 1 right, 100 percent. "
                        + "Dad: 0 points, 0 of 1 right, 0 percent. "
                        + "You've beaten a grown-up on 1 quiz!")
+        XCTAssertEqual(VersusWords.boardSpoken(try XCTUnwrap(tile()), percent: false),
+                       "Me vs. grown-ups. Europe. You beat Dad! You: 10 points, 1 of 1 right. "
+                       + "Dad: 0 points, 0 of 1 right. You've beaten a grown-up on 1 quiz!")
+    }
+
+    func testAGrownUpsEndScreenSaysTheirPointsAreForComparing() {
+        XCTAssertTrue(VersusWords.grownUpNote(forAttempt: 1).hasPrefix("Your first try is the score"))
+        XCTAssertTrue(VersusWords.grownUpNote(forAttempt: 2).hasPrefix("Only your first try counts"))
+        XCTAssertFalse(VersusWords.grownUpNote(forAttempt: 1).contains("earned"))
     }
 }

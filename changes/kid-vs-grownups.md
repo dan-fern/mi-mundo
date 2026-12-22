@@ -10,5 +10,12 @@
   played, which is the usual case. First tries only; beat means more
   points; part credit isn't right. Every comparison is the Rust core's
   `kid_vs_grownups` and `versus_board` (core/src/versus.rs). Only the
-  kid's and the grown-ups' sittings are read. A grown-up's own end screen
-  says their first try is the score the kids try to beat.
+  kid's and the non-archived grown-ups' sittings are read. A grown-up's
+  own end screen says their first try is the score the kids try to beat
+  and their points don't go to the shop.
+
+### Changed
+- The quiz end screen's "See my map" and "Done" stay in view when the
+  results have to scroll.
+- Reopening a quiz sitting with nothing answered yet records the quiz as
+  it is now, so a parent's edit in between counts.

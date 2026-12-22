@@ -10,7 +10,10 @@ import SwiftData
 enum Versus {
     // MARK: Fetching (only the kid's and the grown-ups' rows)
 
-    static var grownUps: Predicate<Profile> { #Predicate { $0.roleRaw == "parent" } }
+    /// Grown-ups who can be compared with: an archived one is left out.
+    static var grownUps: Predicate<Profile> {
+        #Predicate { $0.roleRaw == "parent" && $0.archivedAt == nil }
+    }
 
     /// One run of one quiz: the kid's and every grown-up's first sittings.
     static func firstSittings(kidID: UUID, quizID: UUID, run: Int) -> Predicate<QuizAttempt> {
@@ -131,14 +134,11 @@ enum VersusWords {
     static func points(_ score: VersusScore) -> String { score.points.formatted() }
     static func right(_ score: VersusScore) -> String { "\(score.right) of \(score.questions) right" }
 
-    /// "You 42 · Dad 38 · Mom 45".
-    static func line(_ quiz: VersusQuiz) -> String {
-        ([("\(you) \(points(quiz.kid))")] + quiz.grownUps.map { "\($0.name) \(points($0.score))" })
-            .joined(separator: " · ")
-    }
-
-    static func spoken(name: String, _ score: VersusScore) -> String {
-        "\(name): \(pointsWord(score.points)), \(right(score)), \(score.percentRight) percent."
+    /// One player's score in words. VoiceOver also hears the percentage;
+    /// the read-aloud button, for kids who can't read yet, doesn't.
+    static func spoken(name: String, _ score: VersusScore, percent: Bool = true) -> String {
+        let base = "\(name): \(pointsWord(score.points)), \(right(score))"
+        return percent ? "\(base), \(score.percentRight) percent." : "\(base)."
     }
 
     /// The headline under the scores: a win first, then any tie; behind
@@ -151,19 +151,18 @@ enum VersusWords {
             return tied.isEmpty ? beat : "\(beat) You tied with \(tied)!"
         case .tied:
             return "You tied with \(names(quiz, .tied))!"
-        case .behind:
-            guard let ahead = quiz.grownUps.first(where: { $0.id == quiz.nearestAhead }) else {
-                return "Try the next one!"
-            }
-            return "\(ahead.name) is \(pointsWord(Int64(clamping: ahead.gap))) ahead. Try the next one!"
+        case .behind(let nearestAhead):
+            let ahead = quiz.grownUps.first { $0.id == nearestAhead }
+            let who = ahead.map { "\($0.name) is \(pointsWord($0.gap)) ahead. " } ?? ""
+            return who + "Try the next one!"
         }
     }
 
-    /// The end screen, read aloud and for VoiceOver: the headline, then
-    /// every score.
-    static func spoken(_ quiz: VersusQuiz) -> [String] {
-        [headline(quiz), spoken(name: you, quiz.kid)]
-            + quiz.grownUps.map { spoken(name: $0.name, $0.score) }
+    /// The end screen's words: the headline, then every score (with
+    /// percentages for VoiceOver, without for the read-aloud button).
+    static func spoken(_ quiz: VersusQuiz, percent: Bool = true) -> [String] {
+        [headline(quiz), spoken(name: you, quiz.kid, percent: percent)]
+            + quiz.grownUps.map { spoken(name: $0.name, $0.score, percent: percent) }
     }
 
     /// The board tile's line under the latest quiz; nil at 0 (hidden).
@@ -175,13 +174,21 @@ enum VersusWords {
         }
     }
 
-    static func boardSpoken(_ tile: Versus.BoardTile) -> String {
+    /// The tile in words: with percentages for VoiceOver, without for the
+    /// read-aloud button.
+    static func boardSpoken(_ tile: Versus.BoardTile, percent: Bool = true) -> String {
         let won = quizzesWon(tile.board.quizzesWon).map { " \($0)" } ?? ""
-        return "\(title). \(tile.quizTitle). " + spoken(tile.latest).joined(separator: " ") + won
+        return "\(title). \(tile.quizTitle). "
+            + spoken(tile.latest, percent: percent).joined(separator: " ") + won
     }
 
-    /// Under a grown-up's own end screen.
-    static let grownUpNote = "Your first try is the score the kids try to beat. Grown-ups don't earn shop points."
+    /// On a grown-up's own end screen, in place of what the try was worth
+    /// (grown-ups' points are only for comparing).
+    static func grownUpNote(forAttempt number: Int) -> String {
+        number <= 1
+            ? "Your first try is the score the kids try to beat. Grown-ups' points are just for comparing: they don't go to the shop."
+            : "Only your first try counts against the kids. Grown-ups' points don't go to the shop."
+    }
 
     private static func names(_ quiz: VersusQuiz, _ outcome: VersusOutcome) -> String {
         quiz.grownUps.filter { $0.outcome == outcome }.map(\.name).formatted(.list(type: .and))

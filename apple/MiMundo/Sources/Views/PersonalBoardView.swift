@@ -134,6 +134,9 @@ private struct BoardTile<Content: View>: View {
     let symbol: String
     let tint: Color
     let spoken: String
+    /// What the read-aloud button says, when it differs from VoiceOver's
+    /// words (kid vs. grown-ups leaves the percentages out).
+    var readAloud: String?
     let speaker: CardSpeaker
     @ViewBuilder let content: Content
 
@@ -148,7 +151,7 @@ private struct BoardTile<Content: View>: View {
                 .font(.title3.bold())
                 Spacer(minLength: 8)
                 Button {
-                    speaker.say([spoken])
+                    speaker.say([readAloud ?? spoken])
                 } label: {
                     Image(systemName: "speaker.wave.2.circle.fill")
                         .font(.title)
@@ -165,7 +168,7 @@ private struct BoardTile<Content: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityAction(named: "Read aloud") { speaker.say([spoken]) }
+        .accessibilityAction(named: "Read aloud") { speaker.say([readAloud ?? spoken]) }
     }
 }
 
@@ -204,7 +207,8 @@ private struct VersusTile: View {
 
     var body: some View {
         BoardTile(title: VersusWords.title, symbol: VersusWords.symbol, tint: .purple,
-                  spoken: VersusWords.boardSpoken(tile), speaker: speaker) {
+                  spoken: VersusWords.boardSpoken(tile),
+                  readAloud: VersusWords.boardSpoken(tile, percent: false), speaker: speaker) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(tile.quizTitle)
                     .font(.headline)

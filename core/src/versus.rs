@@ -6,7 +6,7 @@
 //! - **First tries only:** each player's sitting number 1 in the same run
 //!   of the quiz (attempts restart at 1 each time it comes up, §3.4). A
 //!   retake never counts, for either side, and an unfinished first try
-//!   isn't an entry yet.
+//!   isn't an entry yet (one with every question answered is finished).
 //! - **Hidden unless a grown-up played.** Grown-ups are assumed not to
 //!   play, so a grown-up with no finished first try at that run is left
 //!   out (never "0" or "not played yet"), and with none there's nothing
@@ -109,19 +109,21 @@ pub struct VersusGrownUp {
     pub name: String,
     pub score: VersusScore,
     pub outcome: VersusOutcome,
-    /// How many points apart they are (0 for a tie).
-    pub gap: u64,
+    /// How many points apart they are (0 for a tie; never negative).
+    pub gap: i64,
 }
 
 /// What the end screen celebrates, from the kid's best result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Enum)]
 pub enum VersusMood {
     /// Beat at least one grown-up: the celebration.
     BeatAGrownUp,
     /// Beat nobody but tied at least one.
     Tied,
     /// Every grown-up who played is ahead: point forwards, no "you lost".
-    Behind,
+    /// `nearest_ahead` is the id of the grown-up ahead by the fewest points
+    /// ("Mom is 3 points ahead"), the first listed if several are as close.
+    Behind { nearest_ahead: String },
 }
 
 /// The kid and the grown-ups who played one run of one quiz.
@@ -134,9 +136,6 @@ pub struct VersusQuiz {
     /// profile first.
     pub grown_ups: Vec<VersusGrownUp>,
     pub mood: VersusMood,
-    /// When the mood is `Behind`: the grown-up ahead by the fewest points
-    /// ("Mom is 3 ahead"), the first listed if several are equally close.
-    pub nearest_ahead: Option<String>,
 }
 
 /// The board's "Me vs. grown-ups" tile.
@@ -176,13 +175,13 @@ pub fn versus_board(
     answers: Vec<VersusAnswer>,
 ) -> VersusBoard {
     let table = Table::new(&kid_id, &grown_ups, &sittings, &answers);
-    // Each run the kid finished a first try at, latest first.
+    // Each run the kid completed a first try at, latest first.
     let mut kid_runs: Vec<&VersusSitting> = table
         .first_tries
         .iter()
         .filter(|((player, _, _), _)| *player == kid_id.as_str())
         .map(|(_, sitting)| *sitting)
-        .filter(|s| s.finished)
+        .filter(|s| table.is_complete(s))
         .collect();
     kid_runs.sort_by(|a, b| {
         b.started_at
@@ -272,7 +271,18 @@ impl<'a> Table<'a> {
         self.first_tries
             .get(&(player, quiz_id, run))
             .copied()
-            .filter(|s| s.finished)
+            .filter(|s| self.is_complete(s))
+    }
+
+    /// Marked finished, or every question answered: leaving with the
+    /// close button after the last answer (before "Next") doesn't mark a
+    /// sitting finished until the quiz is opened again, which may never
+    /// happen once the queue moves on.
+    fn is_complete(&self, sitting: &VersusSitting) -> bool {
+        let answered = self.answers.get(sitting.id.as_str()).map_or(0, Vec::len);
+        sitting.finished
+            || (sitting.question_count > 0
+                && u32::try_from(answered).unwrap_or(u32::MAX) >= sitting.question_count)
     }
 
     fn score(&self, sitting: &VersusSitting) -> VersusScore {
@@ -337,7 +347,8 @@ impl<'a> Table<'a> {
                     name: p.name.clone(),
                     score,
                     outcome,
-                    gap: kid.points.abs_diff(score.points),
+                    // Both are at least 0, so the difference fits.
+                    gap: (kid.points - score.points).abs(),
                 })
             })
             .collect();
@@ -350,21 +361,18 @@ impl<'a> Table<'a> {
         } else if has(VersusOutcome::Tied) {
             VersusMood::Tied
         } else {
-            VersusMood::Behind
+            // min_by_key keeps the first of equals: the first listed.
+            let nearest = grown_ups.iter().min_by_key(|g| g.gap)?;
+            VersusMood::Behind {
+                nearest_ahead: nearest.id.clone(),
+            }
         };
-        let nearest_ahead = (mood == VersusMood::Behind)
-            .then(|| {
-                // min_by_key keeps the first of equals: the first listed.
-                grown_ups.iter().min_by_key(|g| g.gap).map(|g| g.id.clone())
-            })
-            .flatten();
         Some(VersusQuiz {
             quiz_id: quiz_id.to_string(),
             run,
             kid,
             grown_ups,
             mood,
-            nearest_ahead,
         })
     }
 }
@@ -391,6 +399,10 @@ mod tests {
     const DAD: &str = "dad";
     const MOM: &str = "mom";
     const QUIZ: &str = "quiz";
+
+    /// A sitting, how many answers were right (worth 10 each), and the
+    /// points of a part-credit answer.
+    type Play = (VersusSitting, u32, i64);
     /// Each sitting asks names and capitals.
     const KINDS: [&str; 2] = ["name", "capital"];
 
@@ -445,18 +457,55 @@ mod tests {
     }
 
     /// Sittings and answers from (sitting, right, extra) triples.
-    fn data(plays: &[(VersusSitting, u32, i64)]) -> (Vec<VersusSitting>, Vec<VersusAnswer>) {
+    /// An unfinished sitting was left part-way: its last question has no
+    /// answer.
+    fn data(plays: &[Play]) -> (Vec<VersusSitting>, Vec<VersusAnswer>) {
         let sittings = plays.iter().map(|(s, _, _)| s.clone()).collect();
         let answers = plays
             .iter()
-            .flat_map(|(s, right, extra)| answers(s, *right, *extra))
+            .flat_map(|(s, right, extra)| {
+                let mut given = answers(s, *right, *extra);
+                if !s.finished {
+                    given.pop();
+                }
+                given
+            })
             .collect();
         (sittings, answers)
     }
 
-    fn compare(plays: &[(VersusSitting, u32, i64)], run: i64) -> Option<VersusQuiz> {
+    /// Like `sitting`, but of another quiz.
+    fn sitting_of(quiz: &str, player: &str, run: i64, started_at: i64) -> VersusSitting {
+        let mut s = sitting(player, run, 1, started_at);
+        s.id = format!("{quiz}-{}", s.id);
+        s.quiz_id = quiz.into();
+        s
+    }
+
+    fn board(plays: &[Play]) -> VersusBoard {
+        let (sittings, answers) = data(plays);
+        versus_board(KID.into(), grown_ups(), sittings, answers)
+    }
+
+    /// Gives every generated sitting its own id, as SwiftData does.
+    fn unique(mut plays: Vec<Play>) -> Vec<Play> {
+        for (i, (s, _, _)) in plays.iter_mut().enumerate() {
+            s.id = format!("{i}-{}", s.id);
+        }
+        plays
+    }
+
+    fn compare(plays: &[Play], run: i64) -> Option<VersusQuiz> {
         let (sittings, answers) = data(plays);
         kid_vs_grownups(KID.into(), QUIZ.into(), run, grown_ups(), sittings, answers)
+    }
+
+    /// The grown-up named when the kid is behind; None otherwise.
+    fn nearest(q: &VersusQuiz) -> Option<&str> {
+        match &q.mood {
+            VersusMood::Behind { nearest_ahead } => Some(nearest_ahead),
+            _ => None,
+        }
     }
 
     fn ids(q: &VersusQuiz) -> Vec<&str> {
@@ -519,7 +568,7 @@ mod tests {
         assert_eq!(q.grown_ups[1].outcome, VersusOutcome::GrownUpAhead);
         assert_eq!(q.grown_ups[1].score.percent_right, 100);
         assert_eq!(q.mood, VersusMood::BeatAGrownUp);
-        assert_eq!(q.nearest_ahead, None);
+        assert_eq!(nearest(&q), None);
     }
 
     #[test]
@@ -548,8 +597,7 @@ mod tests {
             1,
         )
         .unwrap();
-        assert_eq!(q.mood, VersusMood::Behind);
-        assert_eq!(q.nearest_ahead.as_deref(), Some(MOM));
+        assert_eq!(nearest(&q), Some(MOM));
     }
 
     #[test]
@@ -563,7 +611,7 @@ mod tests {
             1,
         )
         .unwrap();
-        assert_eq!(q.nearest_ahead.as_deref(), Some(DAD));
+        assert_eq!(nearest(&q), Some(DAD));
     }
 
     #[test]
@@ -635,7 +683,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(q.kid.points, 10);
-        assert_eq!(q.mood, VersusMood::Behind);
     }
 
     #[test]
@@ -843,21 +890,8 @@ mod tests {
         assert_eq!(board.latest, compare(&plays, 1));
     }
 
-    /// Like `sitting`, but of another quiz.
-    fn sitting_of(quiz: &str, player: &str, run: i64, started_at: i64) -> VersusSitting {
-        let mut s = sitting(player, run, 1, started_at);
-        s.id = format!("{quiz}-{}", s.id);
-        s.quiz_id = quiz.into();
-        s
-    }
-
-    fn board(plays: &[(VersusSitting, u32, i64)]) -> VersusBoard {
-        let (sittings, answers) = data(plays);
-        versus_board(KID.into(), grown_ups(), sittings, answers)
-    }
-
     #[test]
-    fn a_retake_started_before_the_other_parents_first_try_does_not_count() {
+    fn a_retake_started_before_the_other_grown_ups_first_try_does_not_count() {
         let q = compare(
             &[
                 (sitting(KID, 1, 1, 10), 2, 0),
@@ -876,6 +910,26 @@ mod tests {
     }
 
     #[test]
+    fn a_first_try_with_every_question_answered_counts_as_finished() {
+        // Closed after the last answer, before "Next": not marked finished.
+        let mut kid = sitting(KID, 1, 1, 10);
+        kid.finished = false;
+        let mut dad = sitting(DAD, 1, 1, 20);
+        dad.finished = false;
+        let (sittings, mut answers) = data(&[(kid.clone(), 3, 0), (dad.clone(), 1, 0)]);
+        // Put back each one's last answer.
+        answers.extend([kid, dad].iter().map(|s| VersusAnswer {
+            sitting_id: s.id.clone(),
+            kind: KINDS[1].into(),
+            right: false,
+            points: 0,
+        }));
+        let q =
+            kid_vs_grownups(KID.into(), QUIZ.into(), 1, grown_ups(), sittings, answers).unwrap();
+        assert_eq!(q.mood, VersusMood::BeatAGrownUp);
+    }
+
+    #[test]
     fn a_kids_finished_retake_does_not_stand_in_for_an_unfinished_first_try() {
         let mut first = sitting(KID, 1, 1, 10);
         first.finished = false;
@@ -889,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn beating_one_parent_and_tying_the_other_is_still_a_win() {
+    fn beating_one_grown_up_and_tying_the_other_is_still_a_win() {
         // Dad (listed first) is tied, Mom is beaten.
         let q = compare(
             &[
@@ -908,11 +962,11 @@ mod tests {
             [(VersusOutcome::Tied, 0), (VersusOutcome::KidAhead, 10)]
         );
         assert_eq!(q.mood, VersusMood::BeatAGrownUp);
-        assert_eq!(q.nearest_ahead, None);
+        assert_eq!(nearest(&q), None);
     }
 
     #[test]
-    fn tying_one_parent_and_trailing_the_other_is_a_tie() {
+    fn tying_one_grown_up_and_trailing_the_other_is_a_tie() {
         let q = compare(
             &[
                 (sitting(KID, 1, 1, 10), 2, 0),
@@ -923,11 +977,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(q.mood, VersusMood::Tied);
-        assert_eq!(q.nearest_ahead, None);
+        assert_eq!(nearest(&q), None);
     }
 
     #[test]
-    fn only_the_parent_who_played_the_same_run_is_compared() {
+    fn only_the_grown_up_who_played_the_same_run_is_compared() {
         let plays = [
             (sitting(DAD, 1, 1, 20), 4, 0),
             (sitting(KID, 2, 1, 100), 2, 0),
@@ -1018,7 +1072,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(q.kid.points, i64::MAX);
-        assert_eq!(q.grown_ups[0].gap, i64::MAX.unsigned_abs());
+        assert_eq!(q.grown_ups[0].gap, i64::MAX);
         assert_eq!(q.grown_ups[0].outcome, VersusOutcome::KidAhead);
         assert_eq!(q.grown_ups[1].outcome, VersusOutcome::Tied);
     }
@@ -1049,7 +1103,7 @@ mod tests {
         ]);
         let q = kid_vs_grownups(KID.into(), QUIZ.into(), 1, players, sittings, answers).unwrap();
         assert_eq!(ids(&q), [DAD, MOM]);
-        assert_eq!(q.nearest_ahead.as_deref(), Some(DAD));
+        assert_eq!(nearest(&q), Some(DAD));
     }
 
     #[test]
@@ -1098,7 +1152,7 @@ mod tests {
         prop_oneof![Just(KID), Just(SIBLING), Just(DAD), Just(MOM), Just("gone")]
     }
 
-    fn arb_sitting() -> impl Strategy<Value = (VersusSitting, u32, i64)> {
+    fn arb_sitting() -> impl Strategy<Value = Play> {
         (
             arb_player(),
             0i64..3,
@@ -1119,14 +1173,6 @@ mod tests {
                     (s, right.min(4), extra)
                 },
             )
-    }
-
-    /// Gives every generated sitting its own id, as SwiftData does.
-    fn unique(mut plays: Vec<(VersusSitting, u32, i64)>) -> Vec<(VersusSitting, u32, i64)> {
-        for (i, (s, _, _)) in plays.iter_mut().enumerate() {
-            s.id = format!("{i}-{}", s.id);
-        }
-        plays
     }
 
     proptest! {
@@ -1154,9 +1200,8 @@ mod tests {
                         Ordering::Less => VersusOutcome::GrownUpAhead,
                     };
                     prop_assert_eq!(g.outcome, expected);
-                    prop_assert_eq!(g.gap, q.kid.points.abs_diff(g.score.points));
+                    prop_assert_eq!(g.gap, (q.kid.points - g.score.points).abs());
                 }
-                prop_assert_eq!(q.nearest_ahead.is_some(), q.mood == VersusMood::Behind);
             }
         }
 
@@ -1187,7 +1232,7 @@ mod tests {
         ) {
             let plays = unique(plays);
             let (sittings, answers) = data(&plays);
-            let kept: Vec<(VersusSitting, u32, i64)> = plays
+            let kept: Vec<Play> = plays
                 .iter()
                 .filter(|(s, _, _)| s.player_id != SIBLING && s.number == 1)
                 .cloned()
