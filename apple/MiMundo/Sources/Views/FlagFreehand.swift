@@ -332,6 +332,29 @@ struct FreehandPad: View {
     private static let sizes: [(name: String, width: CGFloat)] = [("Thin", 0.025), ("Medium", 0.08), ("Big", 0.16)]
     private static let toolSize: CGFloat = 64
     private static let toolsWidth: CGFloat = 3 * 64 + 2 * 10
+    /// Room the tools need below the canvas when stacked: three rows of
+    /// 64 pt tools and the gaps between them, plus a note.
+    // Built from typed parts: a long sum of literals as CGFloat is too slow
+    // to type-check for older Swift compilers (CI's Xcode 16.4).
+    static let stackedToolsHeight: CGFloat = {
+        let rows: CGFloat = 3 * toolSize
+        let gaps: CGFloat = 2 * 10
+        let note: CGFloat = 18 + 40
+        return rows + gaps + note
+    }()
+
+    /// The canvas width when it goes above the tools, or nil to keep the
+    /// tools beside it: whichever layout gives the bigger 4:3 canvas in an
+    /// area of `size`.
+    static func stackedCanvasWidth(in size: CGSize) -> CGFloat? {
+        let aspect: CGFloat = 4 / 3
+        let besideWidth: CGFloat = size.width - toolsWidth - 18
+        let beside: CGFloat = min(besideWidth, size.height * aspect)
+        let aboveHeight: CGFloat = size.height - stackedToolsHeight
+        let above: CGFloat = min(size.width, aboveHeight * aspect)
+        guard above > beside, above > 0 else { return nil }
+        return above
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -347,11 +370,25 @@ struct FreehandPad: View {
                 Spacer()
                 Button("Back", action: onCancel).font(.title3).hidden()
             }
-            HStack(alignment: .top, spacing: 18) {
-                canvas
-                tools
+            GeometryReader { geo in
+                if let width = Self.stackedCanvasWidth(in: geo.size) {
+                    // Portrait: the canvas across the top, the tools in rows
+                    // below (beside it, the canvas got only what the tool
+                    // column left over).
+                    VStack(spacing: 18) {
+                        let height: CGFloat = width * 0.75
+                        canvas.frame(width: width, height: height)
+                        stackedTools
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else {
+                    HStack(alignment: .top, spacing: 18) {
+                        canvas
+                        tools
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
             }
-            .frame(maxHeight: .infinity)
             Button {
                 check()
             } label: {
@@ -446,105 +483,159 @@ struct FreehandPad: View {
                 y: min(max(location.y / max(size.height, 1), 0), 1))
     }
 
+    /// The tools in a column beside the canvas (landscape).
     private var tools: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.toolSize), spacing: 10), count: 3), spacing: 10) {
-                    ForEach(FlagPaint.names, id: \.self) { name in
-                        // With the colour hint, the flag's colours get a star
-                        // and the others fade (they can still be used).
-                        let inFlag = hintColours.contains(name)
-                        let faded = !hintColours.isEmpty && !inFlag
-                        Button {
-                            brush = name
-                        } label: {
-                            Circle()
-                                .fill(FlagPaint.color(name))
-                                .overlay(Circle().stroke(.black.opacity(0.25), lineWidth: 1))
-                                .overlay(Circle().stroke(Color.accentColor, lineWidth: brush == name ? 5 : 0).padding(-6))
-                                .frame(width: 52, height: 52)
-                                .opacity(faded ? 0.3 : 1)
-                                .overlay(alignment: .topTrailing) {
-                                    if inFlag {
-                                        Image(systemName: "star.circle.fill")
-                                            .font(.title3)
-                                            .symbolRenderingMode(.palette)
-                                            .foregroundStyle(.white, Color.orange)
-                                            .offset(x: 6, y: -6)
-                                    }
-                                }
-                                .frame(width: Self.toolSize, height: Self.toolSize)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(FlagPaint.spoken(name) + (inFlag ? ", in the flag" : ""))
-                        .accessibilityAddTraits(brush == name ? .isSelected : [])
-                    }
+                    colourButtons
+                }
+                HStack(spacing: 10) { sizeButtons }
+                HStack(spacing: 10) {
+                    fillButton
+                    undoButton
                 }
                 HStack(spacing: 10) {
-                    ForEach(Self.sizes, id: \.width) { size in
-                        let on = width == size.width && !filling
-                        Button {
-                            width = size.width
-                            filling = false
-                        } label: {
-                            Circle()
-                                .fill(Color.primary)
-                                .frame(width: 8 + size.width * 140, height: 8 + size.width * 140)
-                                .frame(width: Self.toolSize, height: Self.toolSize)
-                                .background(on ? Color.accentColor.opacity(0.2) : Color(uiColor: .secondarySystemGroupedBackground),
-                                            in: .rect(cornerRadius: 14))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.accentColor, lineWidth: on ? 3 : 0))
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(size.name) brush")
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                HStack(spacing: 10) {
-                    ToolButton(title: filling ? "Fill: on" : "Fill", symbol: filling ? "drop.circle.fill" : "drop.fill",
-                               on: filling) { filling.toggle() }
-                        .accessibilityHint("Then tap an area of the flag to fill it with the colour")
-                    ToolButton(title: "Undo", symbol: "arrow.uturn.backward") {
-                        currentStroke = nil
-                        sketch.undo()
-                    }
-                        .disabled(sketch.isEmpty)
-                }
-                HStack(spacing: 10) {
-                    if spec != nil {
-                        ToolButton(title: showOutline ? "Hide outline" : "Add outline", symbol: "square.dashed",
-                                   on: showOutline) { showOutline.toggle() }
-                            .accessibilityHint("Shows the flag's shapes as lines to trace and fill")
-                    }
-                    ToolButton(title: "Clear", symbol: "trash", role: .destructive) { confirmingClear = true }
-                        .disabled(sketch.isEmpty)
+                    outlineButton
+                    clearButton
                 }
                 if country.flagAsset != nil {
-                    HStack(spacing: 10) {
-                        ToolButton(title: colourHint ? "Colours shown" : "Show colours", symbol: "paintpalette.fill",
-                                   on: colourHint) { confirmingHint = true }
-                            .disabled(colourHint)
-                            .accessibilityHint("Marks the flag's colours in the paint box. Costs a quarter of the points.")
-                        if !colourHint {
-                            Text("costs ¼ of the points")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityHidden(true)
-                        }
-                    }
+                    HStack(spacing: 10) { hintButton }
                 }
-                if spec?.emblem == true {
-                    Text("Emblems and small details are just for fun: they're not marked.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                emblemNote
             }
         }
         .frame(width: Self.toolsWidth)
+    }
+
+    /// The tools in rows below the canvas (portrait): the paint box, then
+    /// brushes and drawing tools, then the helpers.
+    private var stackedTools: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.toolSize, maximum: Self.toolSize), spacing: 10)],
+                          alignment: .leading, spacing: 10) {
+                    colourButtons
+                }
+                HStack(spacing: 10) {
+                    sizeButtons
+                    fillButton
+                    undoButton
+                }
+                HStack(spacing: 10) {
+                    outlineButton
+                    clearButton
+                    if country.flagAsset != nil { hintButton }
+                }
+                emblemNote
+            }
+        }
+    }
+
+    @ViewBuilder private var colourButtons: some View {
+        ForEach(FlagPaint.names, id: \.self) { name in
+            // With the colour hint, the flag's colours get a star
+            // and the others fade (they can still be used).
+            let inFlag = hintColours.contains(name)
+            let faded = !hintColours.isEmpty && !inFlag
+            Button {
+                brush = name
+            } label: {
+                Circle()
+                    .fill(FlagPaint.color(name))
+                    .overlay(Circle().stroke(.black.opacity(0.25), lineWidth: 1))
+                    .overlay(Circle().stroke(Color.accentColor, lineWidth: brush == name ? 5 : 0).padding(-6))
+                    .frame(width: 52, height: 52)
+                    .opacity(faded ? 0.3 : 1)
+                    .overlay(alignment: .topTrailing) {
+                        if inFlag {
+                            Image(systemName: "star.circle.fill")
+                                .font(.title3)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.orange)
+                                .offset(x: 6, y: -6)
+                        }
+                    }
+                    .frame(width: Self.toolSize, height: Self.toolSize)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(FlagPaint.spoken(name) + (inFlag ? ", in the flag" : ""))
+            .accessibilityAddTraits(brush == name ? .isSelected : [])
+        }
+    }
+
+    @ViewBuilder private var sizeButtons: some View {
+        ForEach(Self.sizes, id: \.width) { size in
+            let on = width == size.width && !filling
+            Button {
+                width = size.width
+                filling = false
+            } label: {
+                Circle()
+                    .fill(Color.primary)
+                    .frame(width: 8 + size.width * 140, height: 8 + size.width * 140)
+                    .frame(width: Self.toolSize, height: Self.toolSize)
+                    .background(on ? Color.accentColor.opacity(0.2) : Color(uiColor: .secondarySystemGroupedBackground),
+                                in: .rect(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.accentColor, lineWidth: on ? 3 : 0))
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(size.name) brush")
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+
+    private var fillButton: some View {
+        ToolButton(title: filling ? "Fill: on" : "Fill", symbol: filling ? "drop.circle.fill" : "drop.fill",
+                   on: filling) { filling.toggle() }
+            .accessibilityHint("Then tap an area of the flag to fill it with the colour")
+    }
+
+    private var undoButton: some View {
+        ToolButton(title: "Undo", symbol: "arrow.uturn.backward") {
+            currentStroke = nil
+            sketch.undo()
+        }
+            .disabled(sketch.isEmpty)
+    }
+
+    @ViewBuilder private var outlineButton: some View {
+        if spec != nil {
+            ToolButton(title: showOutline ? "Hide outline" : "Add outline", symbol: "square.dashed",
+                       on: showOutline) { showOutline.toggle() }
+                .accessibilityHint("Shows the flag's shapes as lines to trace and fill")
+        }
+    }
+
+    private var clearButton: some View {
+        ToolButton(title: "Clear", symbol: "trash", role: .destructive) { confirmingClear = true }
+            .disabled(sketch.isEmpty)
+    }
+
+    /// The colour hint and what it costs (only for flags with a picture).
+    @ViewBuilder private var hintButton: some View {
+        ToolButton(title: colourHint ? "Colours shown" : "Show colours", symbol: "paintpalette.fill",
+                   on: colourHint) { confirmingHint = true }
+            .disabled(colourHint)
+            .accessibilityHint("Marks the flag's colours in the paint box. Costs a quarter of the points.")
+        if !colourHint {
+            Text("costs ¼ of the points")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var emblemNote: some View {
+        if spec?.emblem == true {
+            Text("Emblems and small details are just for fun: they're not marked.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func check() {
@@ -606,6 +697,17 @@ private struct OutlineGuide: View {
     }
 }
 
+/// Taps that land just after a button appears are ignored: "Pick it from
+/// four instead" comes up exactly where "Next question" was, so a quick
+/// second tap on Next would otherwise pick it (UX review).
+enum StrayTapGuard {
+    static let delay: TimeInterval = 0.6
+
+    static func accepts(shownAt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(shownAt) >= delay
+    }
+}
+
 /// The question card's part for a flag drawing: start drawing, or the help
 /// (pick from four, half points), and afterwards the drawing beside the
 /// real flag.
@@ -614,6 +716,16 @@ struct FreehandPanel: View {
     let result: FreehandResult?
     let onStart: () -> Void
     let onUseChoices: () -> Void
+
+    /// When "Pick it from four instead" came up, for `StrayTapGuard`.
+    @State private var shownAt = Date()
+
+    private func guarded(_ action: @escaping () -> Void) -> () -> Void {
+        {
+            guard StrayTapGuard.accepts(shownAt: shownAt, now: .now) else { return }
+            action()
+        }
+    }
 
     var body: some View {
         if let result {
@@ -646,7 +758,7 @@ struct FreehandPanel: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
-                Button(action: onUseChoices) {
+                Button(action: guarded(onUseChoices)) {
                     VStack(spacing: 2) {
                         Label("Pick it from four instead", systemImage: "square.grid.2x2")
                             .font(.title3.bold())
@@ -659,6 +771,7 @@ struct FreehandPanel: View {
                 .buttonBorderShape(.roundedRectangle(radius: 16))
                 .accessibilityLabel("Pick it from four instead, half points")
             }
+            .task(id: country.id) { shownAt = .now }
         }
     }
 }

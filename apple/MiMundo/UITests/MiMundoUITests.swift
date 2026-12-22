@@ -94,7 +94,12 @@ final class MiMundoUITests: XCTestCase {
         startQuiz(app)
         answerNameAndCapital(app)
 
-        tap(app.buttons["Pick it from four instead, half points"])
+        // It ignores taps for a moment after it appears (it comes up where
+        // "Next question" was), so wait like a person would.
+        let pickFromFour = app.buttons["Pick it from four instead, half points"]
+        XCTAssertTrue(pickFromFour.waitForExistence(timeout: patient))
+        Thread.sleep(forTimeInterval: 1)
+        tap(pickFromFour)
         let flags = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Flag '"))
         XCTAssertTrue(flags.element(boundBy: 3).waitForExistence(timeout: patient), "Expected four flags")
         XCTAssertEqual(flags.count, 4)
@@ -196,7 +201,7 @@ final class MiMundoUITests: XCTestCase {
     func testKidSpendsPointsInTheRewardsShop() {
         let app = launch(seeded: true, rewards: true)
         tap(app.buttons["Kit"])
-        tap(app.buttons["Rewards shop, 20 points"])
+        tap(app.buttons["Rewards shop, 20 points to spend"])
 
         let trip = app.buttons["Trip, 500 points, 480 more to go"]
         XCTAssertTrue(trip.waitForExistence(timeout: patient))
@@ -212,7 +217,7 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: patient))
         XCTAssertFalse(again.isEnabled, "5 points left: not enough for another")
         tap(app.buttons["Done"])
-        XCTAssertTrue(app.buttons["Rewards shop, 5 points"].waitForExistence(timeout: patient))
+        XCTAssertTrue(app.buttons["Rewards shop, 5 points to spend"].waitForExistence(timeout: patient))
 
         // Parent side: it's waiting, and Given clears it.
         tap(app.buttons["Switch player"])

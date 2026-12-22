@@ -44,10 +44,11 @@ struct MapInsets: Equatable {
 enum QuizMark: Equatable, Sendable {
     /// Still to answer: a bold border.
     case todo
-    /// Answered, everything right.
-    case right
-    /// Answered, with at least one miss.
-    case missed
+    /// Finished: its result (UX review D3), filled and badged.
+    case done(QuizResult)
+    /// Not a target: the country a wrong answer picked, outlined while its
+    /// mistake is on screen so the kid sees where it really is.
+    case picked
 }
 
 /// Asks the map to move so a map rectangle fills the view. Change `token`
@@ -146,11 +147,19 @@ struct WorldMapView: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 select(at: location, size: size)
             }
-            .onChange(of: size) { _, newSize in
-                camera = layout(newSize).clamped(camera)
+            .onChange(of: size) { oldSize, newSize in
+                // Turning the iPad at the home view moves to the new
+                // size's home view (portrait and landscape differ).
+                let atHome = camera == MapCamera() || camera == layout(oldSize).home()
+                camera = atHome ? layout(newSize).home() : layout(newSize).clamped(camera)
             }
             .onAppear {
-                if let fit { camera = layout(size).camera(fitting: fit.rect) }
+                if let fit {
+                    camera = layout(size).camera(fitting: fit.rect)
+                } else if camera == MapCamera() {
+                    // Never moved yet: start at the home view.
+                    camera = layout(size).home()
+                }
             }
             .onChange(of: fit) { _, fit in
                 guard let fit else { return }
@@ -178,7 +187,7 @@ struct WorldMapView: View {
                 @unknown default: break
                 }
             }
-            .accessibilityAction(named: "Show the whole world") { showWholeWorld(size: size) }
+            .accessibilityAction(named: Self.homeLabel) { goHome(size: size) }
             .accessibilityAction(named: "Look left") { look(by: CGSize(width: size.width / 3, height: 0), size: size) }
             .accessibilityAction(named: "Look right") { look(by: CGSize(width: -size.width / 3, height: 0), size: size) }
             .accessibilityAction(named: "Look up") { look(by: CGSize(width: 0, height: size.height / 3), size: size) }
@@ -195,12 +204,14 @@ struct WorldMapView: View {
     }
 
     /// Big zoom buttons (pinching is hard for small hands) and a "whole
-    /// world" button so a kid lost in the ocean can always get back.
+    /// world" button so a kid lost in the ocean can always get back. It goes
+    /// to the home view: in portrait the world fills the height, and zooming
+    /// out shows every last bit of it.
     private func controls(size: CGSize) -> some View {
         VStack(spacing: 12) {
             mapButton("plus.magnifyingglass", label: "Zoom in") { zoom(by: 2, size: size) }
             mapButton("minus.magnifyingglass", label: "Zoom out") { zoom(by: 0.5, size: size) }
-            mapButton("globe.americas.fill", label: "Show the whole world") { showWholeWorld(size: size) }
+            mapButton("globe.americas.fill", label: Self.homeLabel) { goHome(size: size) }
         }
         .padding(20)
         .padding(.bottom, 12)
@@ -277,8 +288,14 @@ struct WorldMapView: View {
         move(to: layout(size).zoomed(camera, by: factor, around: viewCenter(size)))
     }
 
-    private func showWholeWorld(size: CGSize) {
-        move(to: layout(size).clamped(MapCamera()))
+    /// The globe button and its VoiceOver action: back to the home view
+    /// (Rust's `camera_home`). In landscape that's the whole world; in
+    /// portrait the world fills the height, so the name doesn't promise all
+    /// of it.
+    static let homeLabel = "Back to the start"
+
+    private func goHome(size: CGSize) {
+        move(to: layout(size).home())
     }
 
     /// Moves the map as a finger dragged by `translation` would.
@@ -429,6 +446,13 @@ struct MapLayout {
         MapCamera(cameraFitting(view: viewport, rect: MapRect(rect)))
     }
 
+    /// Where the map starts and the globe button goes (the core's
+    /// `camera_home`): the whole world in landscape; in portrait, zoomed in
+    /// until the world fills the height.
+    func home() -> MapCamera {
+        MapCamera(cameraHome(view: viewport))
+    }
+
     /// Keeps the zoom in range and the world covering the view.
     func clamped(_ camera: MapCamera) -> MapCamera {
         MapCamera(cameraClamped(view: viewport, camera: camera.state))
@@ -499,10 +523,8 @@ struct MapCanvas: View, Animatable {
     private static let highlight = Color(red: 0.86, green: 0.30, blue: 0.20)
     private static let highlightEdge = Color(red: 0.35, green: 0.08, blue: 0.05)
     private static let todoEdge = Color(red: 0.05, green: 0.25, blue: 0.75)
-    /// Right is a darker green, missed a lighter amber, so the two differ
-    /// in lightness too (colour-blind kids); each also gets a glyph.
-    private static let rightFill = Color(red: 0.24, green: 0.58, blue: 0.30)
-    private static let missedFill = Color(red: 0.99, green: 0.80, blue: 0.42)
+    /// A wrong answer's country: a dark dashed edge, no result fill.
+    private static let pickedEdge = Color(red: 0.20, green: 0.18, blue: 0.16)
     /// The country being asked about in a quiz: yellow, not the card's red.
     private static let quizHighlightFill = Color(red: 1.0, green: 0.86, blue: 0.30)
     private static let quizHighlightEdge = Color(red: 0.45, green: 0.30, blue: 0.0)
@@ -539,14 +561,20 @@ struct MapCanvas: View, Animatable {
             map.stroke(fine ? country.fine : country.coarse,
                        with: .color(Self.border.opacity(0.8)), lineWidth: 0.7 * hairline)
         }
-        // Quiz targets: answered ones are tinted (green: all right, amber:
-        // a miss); ones still to do get a bold blue border on top.
+        // Quiz targets: finished ones are filled by result (QuizResult);
+        // ones still to do get a bold blue border on top.
         for country in shown {
-            guard let mark = marks[country.id], mark != .todo else { continue }
             let path = fine ? country.fine : country.coarse
-            map.fill(path, with: .color(mark == .right ? Self.rightFill : Self.missedFill),
-                     style: FillStyle(eoFill: true))
-            map.stroke(path, with: .color(Self.border), lineWidth: 1.2 * hairline)
+            switch marks[country.id] {
+            case .done(let result):
+                map.fill(path, with: .color(result.fill), style: FillStyle(eoFill: true))
+                map.stroke(path, with: .color(Self.border), lineWidth: 1.2 * hairline)
+            case .picked:
+                map.stroke(path, with: .color(Self.pickedEdge),
+                           style: StrokeStyle(lineWidth: 2.5 * hairline, dash: [6 * hairline, 4 * hairline]))
+            case .todo, nil:
+                break
+            }
         }
         for country in shown where marks[country.id] == .todo {
             let path = fine ? country.fine : country.coarse
@@ -699,17 +727,16 @@ struct MapCanvas: View, Animatable {
             }
         }
 
-        // Quiz: a glyph on each finished target, so right and missed don't
-        // rely on colour alone.
-        for (id, mark) in marks where mark != .todo {
+        // Quiz: a badge on each finished target, so results don't rely on
+        // colour alone.
+        for (id, mark) in marks {
+            guard let result = mark.result else { continue }
             let country = atlas.countries[Int(id)]
             let p = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
             let box = CGRect(x: p.x - 11, y: p.y - 30, width: 22, height: 22)
             guard screen.contains(box) else { continue }
-            let symbol = mark == .right ? "checkmark.circle.fill" : "questionmark.circle.fill"
-            var glyph = context.resolve(Image(systemName: symbol))
-            glyph.shading = .color(mark == .right ? Color(red: 0.08, green: 0.40, blue: 0.16)
-                                                  : Color(red: 0.62, green: 0.36, blue: 0.0))
+            var glyph = context.resolve(Image(systemName: result.symbol))
+            glyph.shading = .color(result.badge)
             var layer = context
             layer.addFilter(.shadow(color: .white, radius: 2))
             layer.draw(glyph, in: box)

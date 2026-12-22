@@ -2,7 +2,11 @@ import SwiftData
 import SwiftUI
 
 /// Shown until a parent profile exists: name + avatar, then a PIN twice.
+/// Also how a parent adds another grown-up (`addingGrownUp`, UX review A3).
 struct FirstRunView: View {
+    var addingGrownUp = false
+    /// Adding a grown-up: back out of the first step.
+    var onCancel: (() -> Void)?
     let onCreated: (Profile) -> Void
 
     private enum Step: Equatable {
@@ -21,15 +25,9 @@ struct FirstRunView: View {
         case .details:
             ScrollView {
                 VStack(spacing: 32) {
-                    VStack(spacing: 8) {
-                        Text("Welcome to Mi Mundo")
-                            .font(.largeTitle.bold())
-                        Text("First, set up a parent account. You'll add the kids next.")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    ProfileDetailsForm(name: $name, emoji: $emoji, namePrompt: "Your name")
+                    heading
+                    ProfileDetailsForm(name: $name, emoji: $emoji,
+                                       namePrompt: addingGrownUp ? "Their name" : "Your name")
                     Button {
                         step = .choosePIN
                     } label: {
@@ -37,7 +35,12 @@ struct FirstRunView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(Profiles.cleanName(name) == nil)
+                    if let onCancel {
+                        Button("Cancel", action: onCancel)
+                            .font(.headline)
+                            .frame(minHeight: 44)
+                    }
                 }
                 .padding(48)
                 .frame(maxWidth: 720)
@@ -45,12 +48,12 @@ struct FirstRunView: View {
             }
         case .choosePIN:
             PinPadView(
-                title: "Choose a PIN",
+                title: addingGrownUp ? "Choose \(Profiles.cleanName(name) ?? "their")'s PIN" : "Choose a PIN",
                 subtitle: "4 digits, to keep kids out of parent mode",
                 onCancel: { step = .details },
                 onComplete: { pin in
                     step = .confirmPIN(pin)
-                    return true
+                    return .accepted
                 }
             )
             .id("choose")
@@ -60,24 +63,31 @@ struct FirstRunView: View {
                 subtitle: "Just to be sure",
                 onCancel: { step = .choosePIN },
                 onComplete: { pin in
-                    guard pin == first else { return false }
+                    guard pin == first else { return .rejected(PIN.mismatchMessage) }
                     createParent(pin: pin)
-                    return true
+                    return .accepted
                 }
             )
             .id("confirm")
         }
     }
 
+    @ViewBuilder
+    private var heading: some View {
+        VStack(spacing: 8) {
+            Text(addingGrownUp ? "Add a grown-up" : "Welcome to Mi Mundo")
+                .font(.largeTitle.bold())
+            Text(addingGrownUp
+                 ? "They get their own PIN and can do everything you can in parent mode."
+                 : "First, set up a parent account. You'll add the kids next.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+    }
+
     private func createParent(pin: String) {
-        let parent = Profile(
-            name: name.trimmingCharacters(in: .whitespaces),
-            emoji: emoji,
-            role: .parent
-        )
-        PIN.set(pin, on: parent)
-        context.insert(parent)
-        guard context.saveOrRollback("create parent") else { return }
+        guard let parent = Profiles.addParent(name: name, emoji: emoji, pin: pin, in: context) else { return }
         onCreated(parent)
     }
 }

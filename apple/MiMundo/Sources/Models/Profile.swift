@@ -49,6 +49,30 @@ extension Profile {
 }
 
 enum Profiles {
+    /// A profile name as typed, trimmed; nil when nothing is left.
+    static func cleanName(_ typed: String) -> String? {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    /// Adds a grown-up with their own PIN (requirements §2: any parent can
+    /// add another; all are equal). Returns nil if the name is empty, the
+    /// PIN isn't 4 digits, or it didn't save.
+    @MainActor
+    static func addParent(name: String, emoji: String, pin: String, in context: ModelContext) -> Profile? {
+        guard let name = cleanName(name), PIN.isValid(pin) else { return nil }
+        let parent = Profile(name: name, emoji: emoji, role: .parent)
+        PIN.set(pin, on: parent)
+        context.insert(parent)
+        return context.saveOrRollback("add parent") ? parent : nil
+    }
+
+    /// The grown-ups, oldest first, with `me` first of all.
+    static func grownUps(_ profiles: [Profile], me: Profile) -> [Profile] {
+        let parents = profiles.filter { $0.isParent && !$0.isArchived }.sorted { $0.createdAt < $1.createdAt }
+        return parents.filter { $0.id == me.id } + parents.filter { $0.id != me.id }
+    }
+
     /// Deletes a kid and everything recorded about them, all or nothing: if
     /// anything fails, nothing is deleted. Returns whether it worked.
     @MainActor

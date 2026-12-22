@@ -136,9 +136,11 @@ private struct ParentUnlockView: View {
                     switch PIN.attempt(pin, for: parent, in: context) {
                     case .accepted:
                         onUnlocked()
-                        return true
-                    case .wrong, .locked:
-                        return false
+                        return .accepted
+                    case .wrong:
+                        return .rejected(PIN.wrongMessage(afterFailures: parent.failedPINAttempts))
+                    case .locked:
+                        return .rejected(nil) // the countdown says it
                     }
                 }
             )
@@ -150,7 +152,7 @@ private struct ParentUnlockView: View {
                 onCancel: { step = .enterPIN },
                 onComplete: { pin in
                     step = .confirmNewPIN(pin)
-                    return true
+                    return .accepted
                 }
             )
             .id("choose")
@@ -160,11 +162,11 @@ private struct ParentUnlockView: View {
                 subtitle: "Just to be sure",
                 onCancel: { step = .chooseNewPIN },
                 onComplete: { pin in
-                    guard pin == first else { return false }
+                    guard pin == first else { return .rejected(PIN.mismatchMessage) }
                     PIN.set(pin, on: parent)
-                    guard context.saveOrRollback("reset PIN") else { return false }
+                    guard context.saveOrRollback("reset PIN") else { return .rejected("That didn't save. Please try again.") }
                     onUnlocked()
-                    return true
+                    return .accepted
                 }
             )
             .id("confirm")

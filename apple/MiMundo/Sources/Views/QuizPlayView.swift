@@ -27,8 +27,10 @@ struct QuizPlayView: View {
     @State private var attempt: QuizAttempt?
     @State private var targets: [QuizTarget] = []
     @State private var nothingToAsk = false
-    /// What has been answered this sitting: country → kind → was it right.
-    @State private var answered: [UInt32: [QuestionKind: Bool]] = [:]
+    /// What has been answered this sitting: country → kind → the share of
+    /// its points it earned, in percent (100 right, 75 or 50 for a nearly
+    /// right drawing, 0 to learn).
+    @State private var answered: [UInt32: [QuestionKind: Int]] = [:]
     @State private var points = 0
     @State private var question: ActiveQuestion?
     /// After a wrong name answer: the country that was picked, shown on the
@@ -43,6 +45,11 @@ struct QuizPlayView: View {
     @State private var topBarBottom: CGFloat = 96
     @State private var viewSize: CGSize = .zero
     @State private var showingSummary = false
+    /// The end screen set aside to look at the results map (UX review D10).
+    @State private var lookingAtMap = false
+    /// The end screen has been read out once; coming back from the map
+    /// doesn't read it again.
+    @State private var summaryAnnounced = false
     @State private var confirmingStop = false
     @State private var saveFailed = false
     /// The full-screen pad for drawing a flag freehand.
@@ -94,6 +101,12 @@ struct QuizPlayView: View {
             guard let credit = freehand?.grade.credit, credit == .mirrored || credit == .colours else { return nil }
             return credit
         }
+        /// The share of the points earned, in percent (the Rust core's
+        /// credit for a drawing).
+        var creditPercent: Int {
+            if isRight { return 100 }
+            return partialCredit.map { Int(drawCreditPercent(credit: $0)) } ?? 0
+        }
     }
 
     enum FlagMode: Equatable {
@@ -109,7 +122,7 @@ struct QuizPlayView: View {
             }
 
             VStack {
-                topBar
+                topArea
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                         topBarBottom = $0
                     }
@@ -149,15 +162,8 @@ struct QuizPlayView: View {
                 NothingToAsk { dismiss() }
             }
 
-            if showingSummary, let attempt {
-                Color.black.opacity(0.35).ignoresSafeArea()
-                QuizSummary(quizTitle: quiz.title, attemptNumber: attempt.number,
-                            correct: correctCount, total: totalQuestions,
-                            countries: targets.count, points: points, speaker: speaker,
-                            readAloud: readingAloud) {
-                    dismiss()
-                }
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+            if showingSummary {
+                endOfQuiz
             }
         }
         .background(MapCanvas.space)
@@ -206,19 +212,29 @@ struct QuizPlayView: View {
     }
 
     private var marks: [UInt32: QuizMark] {
-        var marks = Dictionary(uniqueKeysWithValues: targets.map { target in
-            guard isDone(target) else { return (target.id, QuizMark.todo) }
-            let allRight = answered[target.id]?.values.allSatisfy { $0 } ?? false
-            return (target.id, allRight ? QuizMark.right : .missed)
-        })
-        if let wrongPick, marks[wrongPick] == nil { marks[wrongPick] = .missed }
+        var marks: [UInt32: QuizMark] = [:]
+        for target in targets {
+            marks[target.id] = mark(for: target)
+        }
+        if let wrongPick, marks[wrongPick] == nil { marks[wrongPick] = .picked }
         return marks
+    }
+
+    private func mark(for target: QuizTarget) -> QuizMark {
+        guard isDone(target) else { return .todo }
+        let credits: [Int] = Array((answered[target.id] ?? [:]).values)
+        return .done(QuizResult(credits: credits))
     }
 
     /// Countries whose river, lake and landmark names may show: finished,
     /// and named correctly (or never asked for their name).
     private var revealed: Set<UInt32> {
-        Set(targets.filter { isDone($0) && answered[$0.id]?[.name] != false }.map(\.id))
+        Set(targets.filter { isDone($0) && namedRight($0) }.map(\.id))
+    }
+
+    private func namedRight(_ target: QuizTarget) -> Bool {
+        guard let credit = answered[target.id]?[.name] else { return true }
+        return credit >= 100
     }
 
     /// Countries whose own name is drawn: once the name question is behind
@@ -231,6 +247,18 @@ struct QuizPlayView: View {
     }
 
     // MARK: Top bar
+
+    /// The top bar, and under it a key to the results once there are any.
+    private var topArea: some View {
+        VStack(spacing: 10) {
+            topBar
+            let results = QuizResult.present(in: marks)
+            if !results.isEmpty {
+                QuizResultLegend(results: results)
+                    .transition(.opacity)
+            }
+        }
+    }
 
     private var topBar: some View {
         HStack(spacing: 14) {
@@ -258,11 +286,12 @@ struct QuizPlayView: View {
                     .contentTransition(.numericText())
             }
 
-            Label("\(points)", systemImage: "star.fill")
+            Label(PointsStyle.thisQuiz(points), systemImage: PointsStyle.earnedSymbol)
                 .font(.title3.bold())
                 .foregroundStyle(QuizColor.points)
+                .lineLimit(1)
                 .contentTransition(.numericText())
-                .accessibilityLabel("\(points) points")
+                .accessibilityLabel(PointsStyle.thisQuizSpoken(points))
 
             Spacer(minLength: 8)
 
@@ -295,7 +324,11 @@ struct QuizPlayView: View {
 
     private var remaining: Int { targets.count { !isDone($0) } }
     private var totalQuestions: Int { targets.reduce(0) { $0 + $1.kinds.count } }
-    private var correctCount: Int { answered.values.reduce(0) { $0 + $1.values.count { $0 } } }
+    /// Every answer's credit this sitting, in percent.
+    private var credits: [Int] { answered.values.flatMap(\.values) }
+    /// Right answers, for the stars: a nearly right drawing doesn't count
+    /// (that's a scoring rule; UX review D10 left it as it is).
+    private var correctCount: Int { credits.count { $0 >= 100 } }
 
     private func start() {
         guard attempt == nil, !nothingToAsk, let atlas = atlasStore.atlas else { return }
@@ -314,9 +347,10 @@ struct QuizPlayView: View {
         let earlier = (try? context.fetch(FetchDescriptor<QuizAnswer>(
             predicate: #Predicate { $0.attemptID == attemptID }))) ?? []
         let idOf = Dictionary(targets.map { ($0.country.meta.id, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let drawingCredit = QuizPlay.drawingCredits(for: earlier, in: context)
         for answer in earlier {
             guard let id = idOf[answer.countryID], let kind = answer.kind else { continue }
-            answered[id, default: [:]][kind] = answer.correct
+            answered[id, default: [:]][kind] = answer.correct ? 100 : (drawingCredit[answer.id] ?? 0)
             points += answer.pointsAwarded
         }
         if let bounds = Self.bounds(of: targets.map(\.country)) {
@@ -417,7 +451,7 @@ struct QuizPlayView: View {
         let right = asked.isRight
         withAnimation(reduceMotion ? nil : .snappy) {
             question = asked
-            answered[target.id, default: [:]][asked.kind] = right
+            answered[target.id, default: [:]][asked.kind] = asked.creditPercent
             points += asked.earned
             // Show where the wrong pick is: the country tapped by name, or
             // the country whose flag was picked.
@@ -444,6 +478,34 @@ struct QuizPlayView: View {
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { question = nil }
         if remaining == 0 { finish() }
+    }
+
+    /// The end screen, or the results map with a way back to it.
+    @ViewBuilder
+    private var endOfQuiz: some View {
+        if lookingAtMap {
+            ResultsMapBar(onBack: { setLookingAtMap(false) }, onDone: { dismiss() })
+                .transition(.opacity)
+        } else if let attempt {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            summary(attemptNumber: attempt.number)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
+        }
+    }
+
+    private func summary(attemptNumber: Int) -> some View {
+        QuizSummary(quizTitle: quiz.title, attemptNumber: attemptNumber,
+                    correct: correctCount, total: totalQuestions,
+                    tally: resultTally(creditPercents: credits.map { UInt32(clamping: max($0, 0)) }),
+                    countries: targets.count, points: points, speaker: speaker,
+                    readAloud: readingAloud, announce: !summaryAnnounced,
+                    onAnnounced: { summaryAnnounced = true },
+                    onSeeMap: { setLookingAtMap(true) },
+                    onDone: { dismiss() })
+    }
+
+    private func setLookingAtMap(_ on: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { lookingAtMap = on }
     }
 
     private func finish() {
@@ -859,17 +921,23 @@ private struct NothingToAsk: View {
     }
 }
 
-/// The end of a sitting: stars, how many were right, points earned, and
+/// The end of a sitting: stars, how the answers went, points earned, and
 /// something kind to say even when most answers were wrong.
 private struct QuizSummary: View {
     let quizTitle: String
     let attemptNumber: Int
+    /// Right answers, for the stars (a rule in Rust; nearly right isn't right).
     let correct: Int
     let total: Int
+    /// How the answers went: right, so close, to learn (UX review D10).
+    let tally: ResultTally
     let countries: Int
     let points: Int
     let speaker: CardSpeaker
     let readAloud: Bool
+    let announce: Bool
+    let onAnnounced: () -> Void
+    let onSeeMap: () -> Void
     let onDone: () -> Void
 
     private var stars: Int { Int(quizStars(correct: UInt32(clamping: correct), total: UInt32(clamping: total))) }
@@ -896,15 +964,42 @@ private struct QuizSummary: View {
             .accessibilityElement()
             .accessibilityLabel("\(stars) of 3 stars")
             Text(cheer).font(.title2.bold()).multilineTextAlignment(.center)
-            Text("\(correct) of \(total) right")
-                .font(.title.bold())
-            Label("+\(points) points", systemImage: "star.circle.fill")
+            Text(QuizSummaryWords.tally(tally))
+                .font(.title2.bold())
+                .multilineTextAlignment(.center)
+            Label(PointsStyle.earned(points), systemImage: PointsStyle.earnedSymbol)
                 .font(.title2.bold())
                 .foregroundStyle(QuizColor.points)
             Text(QuizWorth.note(forAttempt: attemptNumber))
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            buttons
+        }
+        .padding(32)
+        .frame(maxWidth: 440)
+        .background(.regularMaterial, in: .rect(cornerRadius: 32))
+        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .onAppear {
+            guard announce else { return }
+            let words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.",
+                         QuizWorth.note(forAttempt: attemptNumber)]
+            if readAloud { speaker.say(words) }
+            AccessibilityNotification.Announcement(words.joined(separator: " ")).post()
+            onAnnounced()
+        }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 10) {
+            Button(action: onSeeMap) {
+                Label(QuizSummaryWords.seeMap, systemImage: "map.fill")
+                    .font(.title3.bold())
+                    .frame(maxWidth: .infinity, minHeight: 52)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: 16))
             Button(action: onDone) {
                 Text("Done")
                     .font(.title3.bold())
@@ -913,17 +1008,52 @@ private struct QuizSummary: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.roundedRectangle(radius: 16))
         }
-        .padding(32)
-        .frame(maxWidth: 440)
-        .background(.regularMaterial, in: .rect(cornerRadius: 32))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .onAppear {
-            let words = [cheer, "\(correct) of \(total) right.", "\(points) points.",
-                         QuizWorth.note(forAttempt: attemptNumber)]
-            if readAloud { speaker.say(words) }
-            AccessibilityNotification.Announcement(words.joined(separator: " ")).post()
+    }
+}
+
+/// Over the results map after "See my map": back to the end screen, or done.
+private struct ResultsMapBar: View {
+    let onBack: () -> Void
+    let onDone: () -> Void
+
+    var body: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 12) {
+                Button(action: onBack) {
+                    Label(QuizSummaryWords.backToResults, systemImage: "list.bullet.rectangle")
+                        .font(.title3.bold())
+                        .frame(minHeight: 52)
+                        .padding(.horizontal, 8)
+                }
+                .buttonStyle(.bordered)
+                .background(.regularMaterial, in: .rect(cornerRadius: 16))
+                Button(action: onDone) {
+                    Text("Done")
+                        .font(.title3.bold())
+                        .frame(minWidth: 120, minHeight: 52)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .buttonBorderShape(.roundedRectangle(radius: 16))
+            .padding(24)
         }
+    }
+}
+
+/// The end screen's words (UX review D10). The counts are Rust's
+/// `result_tally`; this is only how they read.
+enum QuizSummaryWords {
+    static let seeMap = "See my map"
+    static let backToResults = "My results"
+
+    /// "1 right · 1 so close · 1 to learn", leaving out empty groups (but
+    /// always saying how many were right).
+    static func tally(_ tally: ResultTally) -> String {
+        var parts = ["\(tally.right) right"]
+        if tally.soClose > 0 { parts.append("\(tally.soClose) so close") }
+        if tally.toLearn > 0 { parts.append("\(tally.toLearn) to learn") }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -940,12 +1070,14 @@ enum QuizWorth {
         }
     }
 
+    /// Says why the points are what they are, without sounding like every
+    /// answer earned them in full (UX review D10).
     static func note(forAttempt number: Int) -> String {
         switch number {
-        case ...1: "First try: full points."
-        case 2: "Second try: three quarters of the points."
-        case 3: "Third try: half points."
-        default: "Just for fun: no points this time."
+        case ...1: "This was your first try, so your answers earned full points."
+        case 2: "This was your second try, so your answers earned three quarters of the points."
+        case 3: "This was your third try, so your answers earned half points."
+        default: "This one was just for fun: no points this time."
         }
     }
 }
