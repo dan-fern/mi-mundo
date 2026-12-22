@@ -85,6 +85,15 @@ struct ChildHomeView: View {
         } label: {
             HStack(spacing: compact ? 10 : 14) {
                 ProfileAvatar(emoji: child.emoji, size: compact ? 44 : 52)
+                    // A small trophy says "there's something to open here".
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: BoardWords.pointsSymbol)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.orange, in: .circle)
+                            .offset(x: 4, y: 4)
+                    }
                 if !compact {
                     Text(child.name).font(.title2.bold()).lineLimit(1)
                 }

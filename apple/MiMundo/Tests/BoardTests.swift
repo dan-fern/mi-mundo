@@ -50,10 +50,9 @@ final class BoardTests: XCTestCase {
         return drawing
     }
 
-    private func board(_ answers: [QuizAnswer], drawings: [FlagDrawing] = [], visitDays: [Int32] = [],
+    private func board(_ answers: [QuizAnswer], visitDays: [Int32] = [],
                        now: Date = TestSupport.morning) -> PersonalBoard {
-        Board.board(answers: answers, drawings: drawings, visitDays: visitDays,
-                    today: Attendance.today(now: now), places: places)
+        Board.board(answers: answers, visitDays: visitDays, today: Attendance.today(now: now), places: places)
     }
 
     // MARK: - Records
@@ -61,12 +60,12 @@ final class BoardTests: XCTestCase {
     func testRecordsCarryEverythingTheRustCoreNeeds() throws {
         let right = try answer("FRA", attempt: 2)
         let unknown = try answer("XXX", credit: 0)
-        let records = Board.records(answers: [right, unknown], drawingCredits: [:], places: places)
+        let records = Board.records(answers: [right, unknown], places: places)
         XCTAssertEqual(records, [
-            BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe", creditPercent: 100,
+            BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe", right: true,
                         attemptNumber: 2, points: Int64(right.pointsAwarded),
                         answeredAt: Int64(TestSupport.morning.timeIntervalSince1970)),
-            BoardAnswer(countryId: "XXX", area: "", continent: "", creditPercent: 0,
+            BoardAnswer(countryId: "XXX", area: "", continent: "", right: false,
                         attemptNumber: 1, points: 0,
                         answeredAt: Int64(TestSupport.morning.timeIntervalSince1970)),
         ])
@@ -117,27 +116,26 @@ final class BoardTests: XCTestCase {
         let drawing = try drawing(for: soClose, credit: 75)
         let fullPoints = Int64(answers[0].pointsAwarded)
 
-        func check(right: UInt32, credit: UInt32, line: UInt = #line) {
-            let board = board(answers, drawings: [drawing])
+        // The board reads only the answers: a parent's verdict on the drawing
+        // reaches it through the answer's right-or-not and points.
+        func check(right: UInt32, line: UInt = #line) {
+            let board = board(answers)
             XCTAssertEqual(board.strongestCountries.first?.right, right, line: line)
             XCTAssertEqual(board.strongestCountries.first?.answered, 3, line: line)
             XCTAssertEqual(board.pointsEver, 2 * fullPoints + Int64(soClose.pointsAwarded), line: line)
-            let records = Board.records(answers: [soClose],
-                                        drawingCredits: Board.drawingCredits([drawing]), places: places)
-            XCTAssertEqual(records.first?.creditPercent, credit, line: line)
         }
 
         XCTAssertGreaterThan(soClose.pointsAwarded, 0)
         XCTAssertLessThan(Int64(soClose.pointsAwarded), fullPoints)
-        check(right: 2, credit: 75)
+        check(right: 2)
 
         XCTAssertTrue(DrawingReview.setVerdict(true, on: drawing, in: context))
         XCTAssertEqual(Int64(soClose.pointsAwarded), fullPoints)
-        check(right: 3, credit: 100)
+        check(right: 3)
 
         XCTAssertTrue(DrawingReview.setVerdict(false, on: drawing, in: context))
         XCTAssertEqual(soClose.pointsAwarded, 0)
-        check(right: 2, credit: 0)
+        check(right: 2)
     }
 
     /// `PersonalBoardView` fetches with `Board`'s predicates: a sibling's
@@ -146,15 +144,13 @@ final class BoardTests: XCTestCase {
         let sibling = Profile(name: "Sib", emoji: "🐸", role: .child)
         context.insert(sibling)
         let mine = try answer("FRA")
-        let theirs = try answer("DEU", credit: 75, by: sibling)
-        _ = try drawing(for: theirs, credit: 75)
+        try answer("DEU", by: sibling)
         Attendance.logVisit(for: sibling, in: context, now: TestSupport.morning)
 
         let id = family.kid.id
         let answers = try context.fetch(FetchDescriptor(predicate: Board.answers(of: id)))
-        let drawings = try context.fetch(FetchDescriptor(predicate: Board.drawings(of: id)))
         let visits = try context.fetch(FetchDescriptor(predicate: Board.visits(of: id)))
-        let board = board(answers, drawings: drawings, visitDays: visits.map(\.day))
+        let board = board(answers, visitDays: visits.map(\.day))
 
         XCTAssertEqual(answers.map(\.id), [mine.id])
         XCTAssertEqual(board.pointsEver, Int64(mine.pointsAwarded))
@@ -203,20 +199,48 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(names.name(of: BoardImprovement(level: .country, key: "FRA",
                                                        starsBefore: 1, starsAfter: 2)), "France")
         XCTAssertEqual(names.name(of: BoardImprovement(level: .area, key: "Balkans",
-                                                       starsBefore: 1, starsAfter: 2)), "Balkans")
+                                                       starsBefore: 1, starsAfter: 2)), "the Balkans")
+    }
+
+    /// Every quizzable country is on one of the six continents a kid knows:
+    /// the Maldives, Mauritius and the Seychelles go with their area's
+    /// continent, not Natural Earth's "Seven seas (open ocean)".
+    func testEveryCountryIsOnAContinentAKidKnows() async throws {
+        let atlas = try await TestSupport.atlas()
+        let places = BoardPlaces(atlas: atlas)
+        let known: Set<String> = ["Africa", "Asia", "Europe", "North America", "Oceania", "South America",
+                                  "Antarctica"]
+        let quizzable = atlas.countries.filter { $0.facts?.independent == true }
+        XCTAssertGreaterThan(quizzable.count, 150)
+        for country in quizzable {
+            let continent = places.continent[country.meta.id]
+            XCTAssertTrue(continent.map(known.contains) ?? false,
+                          "\(country.name): \(continent ?? "none")")
+            XCTAssertNotNil(places.area[country.meta.id], country.name)
+        }
+        let seychelles = try XCTUnwrap(atlas.countries.first { $0.name == "Seychelles" })
+        XCTAssertEqual(places.continent[seychelles.meta.id], "Africa")
+    }
+
+    func testAreaNamesReadTheWayAKidSaysThem() {
+        XCTAssertEqual(BoardWords.areaName("Middle East"), "the Middle East")
+        XCTAssertEqual(BoardWords.areaName("West Africa (east)"), "West Africa")
+        XCTAssertEqual(BoardWords.areaName("West Africa (west)"), "West Africa")
+        XCTAssertEqual(BoardWords.areaName("East Asia"), "East Asia")
     }
 
     // MARK: - Words
 
     func testStreakAndDayWords() {
-        XCTAssertEqual(BoardWords.streak(BoardStreak(now: 3, best: 12)), "Now: 3 · Best: 12")
+        XCTAssertEqual(BoardWords.streak(BoardStreak(now: 3, best: 12)), "Streak: 3 days · Best: 12 days")
+        XCTAssertEqual(BoardWords.streak(BoardStreak(now: 1, best: 1)), "Streak: 1 day · Best: 1 day")
         XCTAssertEqual(BoardWords.streakStart(BoardStreak(now: 0, best: 4)),
-                       "Best: 4. Play today to start a new streak!")
+                       "Best: 4 days. Play today to start a new streak!")
         XCTAssertEqual(BoardWords.daysThisWeek(0), "Your first day this week starts now!")
         XCTAssertEqual(BoardWords.daysThisWeek(1), "1 day this week")
         XCTAssertEqual(BoardWords.daysThisWeek(2), "2 days this week")
         XCTAssertEqual(BoardWords.daysSpoken(daysThisWeek: 1, streak: BoardStreak(now: 3, best: 12)),
-                       "My days: 1 day this week. Your streak is 3, and your best is 12.")
+                       "My days: 1 day this week. Your streak is 3 days, and your best is 12 days.")
         XCTAssertEqual(StreakWords.long(4), "4-day streak!")
         XCTAssertEqual(StreakWords.spoken(4), "4 day streak")
     }
@@ -226,6 +250,7 @@ final class BoardTests: XCTestCase {
     func testPointsNeverShowOrSayZero() {
         func board(ever: Int64, week: Int64) -> PersonalBoard {
             PersonalBoard(pointsEver: ever, pointsThisWeek: week, streak: BoardStreak(now: 0, best: 0),
+                          attendance: attendanceSummary(visitDays: [], today: 0),
                           strongestCountries: [], strongestContinents: [], mostImproved: [], hasAnswers: true)
         }
         XCTAssertNil(BoardWords.points(board(ever: 0, week: 0)))
@@ -243,5 +268,7 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(words, "My continents: Europe, 3 stars; Africa, 1 star.")
         XCTAssertEqual(BoardWords.improvedSpoken("Balkans", before: 1, after: 2),
                        "You got better at Balkans! From 1 star to 2 stars.")
+        XCTAssertEqual(BoardWords.improvedSpoken("Asia", before: 0, after: 2),
+                       "You got better at Asia! From no stars to 2 stars.")
     }
 }

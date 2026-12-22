@@ -48,6 +48,12 @@ pub fn attendance_level_for(visit_days: Vec<i32>, today: i32) -> u32 {
 /// cap says rest days are fine, so a streak forgives up to two of them.
 pub const STREAK_REST_DAYS: i32 = 2;
 
+/// Whether a streak that played on `earlier` is still alive on `later`:
+/// no more than [`STREAK_REST_DAYS`] days missed in between.
+fn rested_at_most(earlier: i32, later: i32) -> bool {
+    i64::from(later) - i64::from(earlier) <= i64::from(STREAK_REST_DAYS) + 1
+}
+
 /// The streak's runs: distinct days played up to `today`, grouped so that
 /// no more than [`STREAK_REST_DAYS`] days are missed in a row inside a run.
 /// Returns how many days each run played, and the last day of the newest.
@@ -56,8 +62,7 @@ fn streak_runs(visit_days: Vec<i32>, today: i32) -> (Vec<u32>, Option<i32>) {
     let mut runs: Vec<u32> = Vec::new();
     let mut previous: Option<i32> = None;
     for day in days {
-        let continues = previous
-            .is_some_and(|p| i64::from(day) - i64::from(p) <= i64::from(STREAK_REST_DAYS) + 1);
+        let continues = previous.is_some_and(|p| rested_at_most(p, day));
         match runs.last_mut() {
             Some(count) if continues => *count += 1,
             _ => runs.push(1),
@@ -76,9 +81,8 @@ fn streak_runs(visit_days: Vec<i32>, today: i32) -> (Vec<u32>, Option<i32>) {
 pub fn day_streak(visit_days: Vec<i32>, today: i32) -> u32 {
     let (runs, last) = streak_runs(visit_days, today);
     match last {
-        Some(last) if i64::from(today) - i64::from(last) <= i64::from(STREAK_REST_DAYS) + 1 => {
-            runs.last().copied().unwrap_or(0)
-        }
+        // Today counts as not missed yet, so `today` itself is the check.
+        Some(last) if rested_at_most(last, today) => runs.last().copied().unwrap_or(0),
         _ => 0,
     }
 }

@@ -33,7 +33,7 @@ final class UniFFISmokeTests: XCTestCase {
     func testPersonalBoard() {
         XCTAssertEqual(bestDayStreak(visitDays: [90, 91, 92, 98, 100], today: 100), 3)
         let answer = BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe",
-                                 creditPercent: 100, attemptNumber: 1, points: 10,
+                                 right: true, attemptNumber: 1, points: 10,
                                  answeredAt: 1_768_392_000)
         let board = personalBoard(answers: Array(repeating: answer, count: 3), visitDays: [],
                                   today: gameDay(unixSeconds: 1_768_392_000))

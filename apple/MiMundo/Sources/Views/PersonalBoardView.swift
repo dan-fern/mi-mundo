@@ -14,7 +14,6 @@ struct PersonalBoardView: View {
     @Environment(GameDayClock.self) private var clock
     @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var answers: [QuizAnswer]
-    @Query private var drawings: [FlagDrawing]
     @Query private var visits: [Visit]
     @State private var speaker = CardSpeaker()
 
@@ -22,7 +21,6 @@ struct PersonalBoardView: View {
         self.kid = kid
         let id = kid.id
         _answers = Query(filter: Board.answers(of: id))
-        _drawings = Query(filter: Board.drawings(of: id))
         _visits = Query(filter: Board.visits(of: id))
     }
 
@@ -50,10 +48,8 @@ struct PersonalBoardView: View {
     }
 
     private func content(atlas: Atlas) -> some View {
-        let visitDays = visits.map(\.day)
-        let board = Board.board(answers: answers, drawings: drawings, visitDays: visitDays,
+        let board = Board.board(answers: answers, visitDays: visits.map(\.day),
                                 today: clock.today, places: BoardPlaces(atlas: atlas))
-        let attendance = attendanceSummary(visitDays: visitDays, today: clock.today)
         let names = CountryNames(atlas: atlas)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -62,7 +58,7 @@ struct PersonalBoardView: View {
                 }
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     PointsTile(board: board, speaker: speaker)
-                    DaysTile(attendance: attendance, streak: board.streak, speaker: speaker)
+                    DaysTile(attendance: board.attendance, streak: board.streak, speaker: speaker)
                     CountriesTile(strengths: board.strongestCountries, names: names, speaker: speaker)
                     ContinentsTile(strengths: board.strongestContinents, speaker: speaker)
                     if !board.mostImproved.isEmpty {
@@ -77,10 +73,12 @@ struct PersonalBoardView: View {
         .accessibilityIdentifier("personalBoard")
     }
 
-    /// Two columns on an iPad mini in portrait, three in landscape; one at
-    /// the largest text sizes so nothing gets squeezed.
+    /// Two columns on an iPad mini (either way round), three on a bigger
+    /// iPad in landscape; one at the largest text sizes, whatever the width.
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 560 : 320), spacing: 20, alignment: .top)]
+        typeSize.isAccessibilitySize
+            ? [GridItem(.flexible(), alignment: .top)]
+            : [GridItem(.adaptive(minimum: 320), spacing: 20, alignment: .top)]
     }
 
     private var welcome: some View {
@@ -107,15 +105,22 @@ struct CountryNames {
     /// A most-improved place's name: a country's from the map data, an
     /// area's or continent's as it is.
     func name(of improvement: BoardImprovement) -> String {
-        improvement.level == .country ? name(improvement.key) : improvement.key
+        switch improvement.level {
+        case .country: name(improvement.key)
+        case .area: BoardWords.areaName(improvement.key)
+        case .continent: improvement.key
+        }
     }
 }
 
 // MARK: - Tiles
 
-/// One tile: a title with a read-aloud button, and its content. The tile
-/// reads as one VoiceOver element with `spoken` as its label; the button
-/// reads the same words aloud for kids who can't read them yet.
+/// One tile: a title with a read-aloud button, and its content. For
+/// VoiceOver the whole tile is one element whose label is `spoken` (which
+/// starts with the title), a header, with "Read aloud" as an action; the
+/// button reads the same words aloud for kids who can't read them yet. The
+/// title is in the primary colour (the tint alone is too pale on white);
+/// only its symbol is tinted.
 private struct BoardTile<Content: View>: View {
     let title: String
     let symbol: String
@@ -127,9 +132,12 @@ private struct BoardTile<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Label(title, systemImage: symbol)
-                    .font(.title3.bold())
-                    .foregroundStyle(tint)
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: symbol).foregroundStyle(tint)
+                }
+                .font(.title3.bold())
                 Spacer(minLength: 8)
                 Button {
                     speaker.say([spoken])
@@ -140,19 +148,23 @@ private struct BoardTile<Content: View>: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(tint)
-                .accessibilityLabel("Read \(title) aloud")
             }
             content
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(spoken)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: .rect(cornerRadius: 24))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityAction(named: "Read aloud") { speaker.say([spoken]) }
     }
 }
 
-/// 0–3 stars, the quiz's rating symbol.
+/// 0–3 stars, the quiz's rating symbol: filled yellow (with an orange
+/// outline) as on the quiz's end screen, empty ones as secondary outlines,
+/// so shape and not only colour tells them apart. Read as words by the
+/// tile, so hidden here.
 private struct BoardStars: View {
     let stars: UInt32
     var size: Font = .title3
@@ -160,8 +172,15 @@ private struct BoardStars: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<3, id: \.self) { i in
-                Image(systemName: i < Int(stars) ? PointsStyle.ratingSymbol : "star")
-                    .foregroundStyle(i < Int(stars) ? Color.yellow : Color.gray.opacity(0.4))
+                if i < Int(stars) {
+                    // Yellow alone is too pale on the light tile: a darker
+                    // outline keeps a filled star visible.
+                    Image(systemName: PointsStyle.ratingSymbol)
+                        .foregroundStyle(.yellow)
+                        .overlay { Image(systemName: "star").foregroundStyle(.orange) }
+                } else {
+                    Image(systemName: "star").foregroundStyle(.secondary)
+                }
             }
         }
         .font(size)
@@ -261,7 +280,7 @@ private struct CountriesTile: View {
     }
 
     private func row(_ strength: BoardStrength) -> some View {
-        HStack(spacing: 12) {
+        PlaceRow(name: names.name(strength.key), stars: strength.stars) {
             if let flag = names.flag(strength.key) {
                 Image(flag)
                     .resizable()
@@ -270,11 +289,32 @@ private struct CountriesTile: View {
                     .clipShape(.rect(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(.black.opacity(0.15)))
             }
-            Text(names.name(strength.key))
-                .font(.headline)
-                .lineLimit(2)
-            Spacer(minLength: 8)
-            BoardStars(stars: strength.stars)
+        }
+    }
+}
+
+/// A place and its stars on one line; at the largest text sizes the stars
+/// go under the name, so long names ("Bosnia and Herzegovina") wrap rather
+/// than being cut off.
+private struct PlaceRow<Leading: View>: View {
+    let name: String
+    let stars: UInt32
+    @ViewBuilder var leading: Leading
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            HStack(spacing: 12) {
+                leading
+                Text(name)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+            BoardStars(stars: stars)
         }
     }
 }
@@ -297,11 +337,7 @@ private struct ContinentsTile: View {
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(strengths, id: \.key) { strength in
-                        HStack {
-                            Text(strength.key).font(.headline)
-                            Spacer(minLength: 8)
-                            BoardStars(stars: strength.stars)
-                        }
+                        PlaceRow(name: strength.key, stars: strength.stars) { EmptyView() }
                     }
                 }
             }

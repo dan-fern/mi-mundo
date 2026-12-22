@@ -5,6 +5,10 @@ import SwiftUI
 
 /// The area ("Balkans") and continent of each country, by its id in the
 /// map data, for the personal board's strongest and most-improved places.
+/// A country's continent is its area's, as the quiz editor lists them
+/// (`QuizRegion`): Natural Earth puts the Maldives, Mauritius and the
+/// Seychelles in "Seven seas (open ocean)", which a kid shouldn't see,
+/// and their answers belong with Asia and Africa.
 struct BoardPlaces: Equatable {
     var area: [String: String] = [:]
     var continent: [String: String] = [:]
@@ -15,10 +19,15 @@ struct BoardPlaces: Equatable {
     }
 
     init(atlas: Atlas) {
-        for country in atlas.countries {
-            let id = country.meta.id
-            continent[id] = country.meta.continent
-            if let region = country.facts?.region { area[id] = region }
+        self.init(regions: QuizRegion.all(in: atlas))
+    }
+
+    init(regions: [QuizRegion]) {
+        for region in regions {
+            for country in region.countries {
+                area[country.meta.id] = region.name
+                continent[country.meta.id] = region.continent
+            }
         }
     }
 }
@@ -30,39 +39,29 @@ enum Board {
     // Only this kid's rows: siblings never see each other's scores. The
     // board view fetches with these, and the tests check them.
     static func answers(of kidID: UUID) -> Predicate<QuizAnswer> { #Predicate { $0.profileID == kidID } }
-    static func drawings(of kidID: UUID) -> Predicate<FlagDrawing> { #Predicate { $0.profileID == kidID } }
     static func visits(of kidID: UUID) -> Predicate<Visit> { #Predicate { $0.childID == kidID } }
 
-    /// A kid's answers as `BoardAnswer` records for `personal_board`. The
-    /// credit is 100 for a right answer, else a drawn flag's part credit
-    /// (`drawingCredits`, with any parent verdict), else 0, as on the quiz
-    /// end screen.
-    static func records(answers: [QuizAnswer], drawingCredits: [UUID: Int],
-                        places: BoardPlaces) -> [BoardAnswer] {
+    /// A kid's answers as `BoardAnswer` records for `personal_board`.
+    /// Right or not is the answer's own, which a parent's verdict on a drawn
+    /// flag updates; a nearly right drawing's part credit is in its points.
+    /// So the board needs no drawings (and doesn't load their strokes).
+    static func records(answers: [QuizAnswer], places: BoardPlaces) -> [BoardAnswer] {
         answers.map { answer in
-            let credit = answer.correct ? 100 : (drawingCredits[answer.id] ?? 0)
-            return BoardAnswer(
+            BoardAnswer(
                 countryId: answer.countryID,
                 area: places.area[answer.countryID] ?? "",
                 continent: places.continent[answer.countryID] ?? "",
-                creditPercent: UInt32(clamping: max(credit, 0)),
+                right: answer.correct,
                 attemptNumber: UInt32(clamping: max(answer.attemptNumber, 0)),
                 points: Int64(answer.pointsAwarded),
                 answeredAt: Int64(answer.answeredAt.timeIntervalSince1970.rounded(.down)))
         }
     }
 
-    /// The credit of each drawn flag, by answer, from the kid's drawings.
-    static func drawingCredits(_ drawings: [FlagDrawing]) -> [UUID: Int] {
-        Dictionary(drawings.map { ($0.answerID, $0.creditPercent) }, uniquingKeysWith: { a, _ in a })
-    }
-
     /// A kid's board: calls `personal_board` (core/src/board.rs).
-    static func board(answers: [QuizAnswer], drawings: [FlagDrawing], visitDays: [Int32],
-                      today: Int32, places: BoardPlaces) -> PersonalBoard {
-        personalBoard(
-            answers: records(answers: answers, drawingCredits: drawingCredits(drawings), places: places),
-            visitDays: visitDays, today: today)
+    static func board(answers: [QuizAnswer], visitDays: [Int32], today: Int32,
+                      places: BoardPlaces) -> PersonalBoard {
+        personalBoard(answers: records(answers: answers, places: places), visitDays: visitDays, today: today)
     }
 }
 
@@ -103,19 +102,20 @@ enum BoardWords {
         default: "\(days) days this week"
         }
     }
-    /// "Now: 3 · Best: 12"; nil when there's no streak yet or now (a broken
+    /// "Streak: 3 days · Best: 12 days"; nil when there's no streak yet or now (a broken
     /// streak is never shown as a red 0: the "start one" words show instead).
     static func streak(_ streak: BoardStreak) -> String? {
         guard streak.now > 0 else { return nil }
-        return "Now: \(streak.now) · Best: \(streak.best)"
+        return "Streak: \(days(streak.now)) · Best: \(days(streak.best))"
     }
     static func streakStart(_ streak: BoardStreak) -> String {
-        streak.best > 0 ? "Best: \(streak.best). Play today to start a new streak!"
+        streak.best > 0 ? "Best: \(days(streak.best)). Play today to start a new streak!"
             : "Play today to start a streak!"
     }
+    static func days(_ n: UInt32) -> String { n == 1 ? "1 day" : "\(n) days" }
     static func daysSpoken(daysThisWeek days: UInt32, streak: BoardStreak) -> String {
         let streakWords = Self.streak(streak).map {
-            _ in "Your streak is \(streak.now), and your best is \(streak.best)."
+            _ in "Your streak is \(Self.days(streak.now)), and your best is \(Self.days(streak.best))."
         } ?? streakStart(streak)
         return "\(daysTitle): \(daysThisWeek(days)). \(streakWords)"
     }
@@ -128,7 +128,13 @@ enum BoardWords {
     static let continentsEmpty = "Keep playing to see your best continents."
     static let improvedTitle = "Getting better at"
 
-    static func starsSpoken(_ stars: UInt32) -> String { stars == 1 ? "1 star" : "\(stars) stars" }
+    static func starsSpoken(_ stars: UInt32) -> String {
+        switch stars {
+        case 0: "no stars"
+        case 1: "1 star"
+        default: "\(stars) stars"
+        }
+    }
 
     static func placesSpoken(title: String, _ places: [(name: String, stars: UInt32)], empty: String) -> String {
         guard !places.isEmpty else { return "\(title). \(empty)" }
@@ -136,6 +142,19 @@ enum BoardWords {
     }
 
     static func improved(_ name: String) -> String { "You got better at \(name)!" }
+
+    /// Areas the way a kid says them: "the Middle East", and "West Africa"
+    /// without the data's "(east)" or "(west)" (only one area is named).
+    static func areaName(_ area: String) -> String {
+        var name = area
+        for suffix in [" (east)", " (west)"] where name.hasSuffix(suffix) {
+            name.removeLast(suffix.count)
+        }
+        return areasWithThe.contains(name) ? "the \(name)" : name
+    }
+    private static let areasWithThe: Set<String> = [
+        "Arabian Peninsula", "Balkans", "Caribbean", "Middle East", "Pacific Islands",
+    ]
     static func improvedSpoken(_ name: String, before: UInt32, after: UInt32) -> String {
         "\(improved(name)) From \(starsSpoken(before)) to \(starsSpoken(after))."
     }

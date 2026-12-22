@@ -1,7 +1,7 @@
 ### Added
 - Personal board (requirements §3.6). A kid taps their avatar or name in
   the top bar to see their own points ever (a trophy, "+N this week"),
-  their days and streak ("Now: 3 · Best: 12"), their best countries (with
+  their days and streak ("Streak: 3 days · Best: 12 days"), their best countries (with
   flags) and continents in stars, and "You got better at Africa!" with
   stars before and after. Every number and choice is the Rust core's
   `personal_board` (core/src/board.rs). Strength is first-try accuracy,

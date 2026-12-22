@@ -6,7 +6,8 @@
 //! - **Strength** is first-sitting accuracy: only answers from the first
 //!   sitting each time a quiz comes up (attempt 1), since a retake comes
 //!   straight after the first try. Part credit ("so close", a ¾ mirror
-//!   flag) isn't right, as for the stars ([`crate::results`]).
+//!   flag) isn't right, as for the stars: Swift passes each answer's stored
+//!   right or not (a parent's verdict included), and its points.
 //! - A country ranks after [`COUNTRY_MIN_ANSWERS`] such answers, a
 //!   continent after [`CONTINENT_MIN_ANSWERS`] from at least
 //!   [`CONTINENT_MIN_COUNTRIES`] countries. The board shows the top
@@ -26,11 +27,12 @@
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::RangeInclusive;
 
-use crate::attendance::{best_day_streak, day_streak};
+use crate::attendance::{AttendanceSummary, attendance_summary, best_day_streak};
 use crate::days::game_day;
 use crate::quiz::quiz_stars;
-use crate::results::{AnswerOutcome, answer_outcome};
+use crate::rewards::earned_total;
 
 /// First-sitting answers a country needs before it can rank.
 pub const COUNTRY_MIN_ANSWERS: u32 = 3;
@@ -58,9 +60,10 @@ pub struct BoardAnswer {
     pub area: String,
     /// Its continent ("Europe"), or empty if unknown.
     pub continent: String,
-    /// Share of the points it earned, in percent (100 = right; see
-    /// [`crate::results::answer_outcome`]).
-    pub credit_percent: u32,
+    /// Whether it was right, as stored (a parent's verdict on a drawn flag
+    /// included). A nearly right drawing isn't right; its part credit only
+    /// shows in `points`.
+    pub right: bool,
     /// Which sitting of the quiz this was, counted from 1 each time the
     /// quiz comes up.
     pub attempt_number: u32,
@@ -122,6 +125,8 @@ pub struct PersonalBoard {
     /// What answers in the last 7 game days earned.
     pub points_this_week: i64,
     pub streak: BoardStreak,
+    /// The attendance gauge and days played this week, as in the top bar.
+    pub attendance: AttendanceSummary,
     /// Strongest first, at most [`TOP_COUNTRIES`]. Empty until a country
     /// has enough answers (Swift shows a friendly placeholder then).
     pub strongest_countries: Vec<BoardStrength>,
@@ -142,18 +147,16 @@ pub fn personal_board(
     visit_days: Vec<i32>,
     today: i32,
 ) -> PersonalBoard {
-    let week_start = i64::from(today) - i64::from(WEEK_DAYS) + 1;
-    let mut points_ever = 0i64;
-    let mut points_this_week = 0i64;
-    for answer in &answers {
-        let points = answer.points.max(0);
-        points_ever = points_ever.saturating_add(points);
-        let day = i64::from(game_day(answer.answered_at));
-        if (week_start..=i64::from(today)).contains(&day) {
-            points_this_week = points_this_week.saturating_add(points);
-        }
-    }
+    let week = (i64::from(today) - i64::from(WEEK_DAYS) + 1)..=i64::from(today);
+    let points_ever = earned_total(answers.iter().map(|a| a.points));
+    let points_this_week = earned_total(
+        answers
+            .iter()
+            .filter(|a| week.contains(&i64::from(game_day(a.answered_at))))
+            .map(|a| a.points),
+    );
 
+    let attendance = attendance_summary(visit_days.clone(), today);
     let first_tries: Vec<FirstTry> = answers
         .iter()
         .filter(|a| a.attempt_number == 1)
@@ -164,9 +167,10 @@ pub fn personal_board(
         points_ever,
         points_this_week,
         streak: BoardStreak {
-            now: day_streak(visit_days.clone(), today),
+            now: attendance.streak,
             best: best_day_streak(visit_days, today),
         },
+        attendance,
         strongest_countries: strongest_countries(&first_tries),
         strongest_continents: strongest_continents(&first_tries),
         most_improved: most_improved(&first_tries, today),
@@ -200,7 +204,7 @@ impl<'a> From<&'a BoardAnswer> for FirstTry<'a> {
             country: &answer.country_id,
             area: &answer.area,
             continent: &answer.continent,
-            right: answer_outcome(answer.credit_percent) == AnswerOutcome::Right,
+            right: answer.right,
             day: game_day(answer.answered_at),
         }
     }
@@ -292,52 +296,79 @@ fn strongest_continents(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
 
 /// For each level, the place whose stars went up most between the 30 game
 /// days before the last 30 and the last 30. Ties go to the bigger gain in
-/// accuracy, then more recent answers, then the key.
-fn most_improved<'a>(first_tries: &'a [FirstTry<'a>], today: i32) -> Vec<BoardImprovement> {
+/// accuracy, then the place with more answers in the last 30 days, then
+/// the alphabetically first key.
+fn most_improved(first_tries: &[FirstTry], today: i32) -> Vec<BoardImprovement> {
     let today = i64::from(today);
     let window = i64::from(IMPROVEMENT_WINDOW_DAYS);
     let recent = (today - window + 1)..=today;
     let before = (today - 2 * window + 1)..=(today - window);
-    let in_recent = || {
-        first_tries
-            .iter()
-            .filter(|f| recent.contains(&i64::from(f.day)))
-    };
-    let in_before = || {
-        first_tries
-            .iter()
-            .filter(|f| before.contains(&i64::from(f.day)))
-    };
 
     [BoardLevel::Area, BoardLevel::Continent, BoardLevel::Country]
         .into_iter()
         .filter_map(|level| {
-            let after = tally_by(in_recent(), |f| f.key(level));
-            let earlier = tally_by(in_before(), |f| f.key(level));
-            after
-                .iter()
-                .filter_map(|(k, a)| {
-                    let b = earlier.get(k)?;
-                    let enough = a.answered >= IMPROVEMENT_MIN_ANSWERS
-                        && b.answered >= IMPROVEMENT_MIN_ANSWERS;
-                    (enough && a.stars() > b.stars()).then_some((*k, *b, *a))
+            let earlier = tally_in(first_tries, &before, level);
+            tally_in(first_tries, &recent, level)
+                .into_iter()
+                .filter_map(|(key, after)| {
+                    let gain = Gain {
+                        key,
+                        before: *earlier.get(key)?,
+                        after,
+                    };
+                    gain.counts().then_some(gain)
                 })
-                .max_by(|(ka, ba, aa), (kb, bb, ab)| {
-                    (aa.stars() - ba.stars())
-                        .cmp(&(ab.stars() - bb.stars()))
-                        .then_with(|| accuracy_gain_cmp((*ba, *aa), (*bb, *ab)))
-                        .then(aa.answered.cmp(&ab.answered))
-                        // Reversed so the alphabetically first key wins.
-                        .then(kb.cmp(ka))
-                })
-                .map(|(k, b, a)| BoardImprovement {
+                .max_by(Gain::cmp_size)
+                .map(|gain| BoardImprovement {
                     level,
-                    key: k.to_string(),
-                    stars_before: b.stars(),
-                    stars_after: a.stars(),
+                    key: gain.key.to_string(),
+                    stars_before: gain.before.stars(),
+                    stars_after: gain.after.stars(),
                 })
         })
         .collect()
+}
+
+/// First tries on game days in `days`, tallied by place at `level`.
+fn tally_in<'a>(
+    first_tries: &'a [FirstTry<'a>],
+    days: &RangeInclusive<i64>,
+    level: BoardLevel,
+) -> BTreeMap<&'a str, Tally> {
+    tally_by(
+        first_tries
+            .iter()
+            .filter(|f| days.contains(&i64::from(f.day))),
+        |f| f.key(level),
+    )
+}
+
+/// One place's first tries before and after, as a candidate for "most
+/// improved".
+struct Gain<'a> {
+    key: &'a str,
+    before: Tally,
+    after: Tally,
+}
+
+impl Gain<'_> {
+    /// Enough answers in both windows, and more stars than before.
+    fn counts(&self) -> bool {
+        self.before.answered >= IMPROVEMENT_MIN_ANSWERS
+            && self.after.answered >= IMPROVEMENT_MIN_ANSWERS
+            && self.after.stars() > self.before.stars()
+    }
+
+    /// Which gain is bigger (see [`most_improved`] for the tie-breaks).
+    fn cmp_size(&self, other: &Self) -> Ordering {
+        let stars_up = |g: &Gain| g.after.stars() - g.before.stars();
+        stars_up(self)
+            .cmp(&stars_up(other))
+            .then_with(|| accuracy_gain_cmp((self.before, self.after), (other.before, other.after)))
+            .then(self.after.answered.cmp(&other.after.answered))
+            // Reversed, so that the alphabetically first key is the bigger.
+            .then(other.key.cmp(self.key))
+    }
 }
 
 /// Compares two accuracy gains (after − before) exactly, as fractions.
@@ -374,7 +405,7 @@ mod tests {
             country_id: country.into(),
             area: area_of(country).into(),
             continent: continent_of(country).into(),
-            credit_percent: if right { 100 } else { 0 },
+            right,
             attempt_number: 1,
             points: if right { 10 } else { 0 },
             answered_at: NOON_TODAY - days_ago * 86_400,
@@ -437,6 +468,7 @@ mod tests {
                 points_ever: 0,
                 points_this_week: 0,
                 streak: BoardStreak::default(),
+                attendance: attendance_summary(vec![], today()),
                 strongest_countries: vec![],
                 strongest_continents: vec![],
                 most_improved: vec![],
@@ -505,10 +537,9 @@ mod tests {
     }
 
     #[test]
-    fn part_credit_is_not_right() {
+    fn a_nearly_right_flag_counts_its_points_but_not_as_right() {
         let mut answers = many("FR", 2, 0, 1);
         answers.push(BoardAnswer {
-            credit_percent: 75,
             points: 7,
             ..answer("FR", false, 1)
         });
@@ -705,6 +736,12 @@ mod tests {
         let t = today();
         let b = personal_board(vec![], vec![t, t - 2, t - 3, t - 10], t);
         assert_eq!(b.streak, BoardStreak { now: 3, best: 3 });
+        // The days tile's gauge comes in the same call, as the top bar has it.
+        assert_eq!(
+            b.attendance,
+            attendance_summary(vec![t, t - 2, t - 3, t - 10], t)
+        );
+        assert_eq!(b.attendance.days_played_last_7, 3);
         assert!(!b.has_answers);
     }
 
@@ -881,15 +918,15 @@ mod tests {
     fn arb_answer() -> impl Strategy<Value = BoardAnswer> {
         (
             prop::sample::select(vec!["FR", "DE", "BE", "NG", "KE", "JP", "XX"]),
-            prop::sample::select(vec![0u32, 50, 75, 100]),
+            any::<bool>(),
             1u32..4,
             -5i64..200,
             0i64..90,
             0i64..86_400,
         )
             .prop_map(
-                |(country, credit, attempt, points, days_ago, secs)| BoardAnswer {
-                    credit_percent: credit,
+                |(country, right, attempt, points, days_ago, secs)| BoardAnswer {
+                    right,
                     attempt_number: attempt,
                     points,
                     answered_at: NOON_TODAY - days_ago * 86_400 + secs - 43_200,
@@ -947,13 +984,14 @@ mod tests {
         }
 
         #[test]
-        fn points_ever_is_the_sum_of_every_award(
+        fn points_ever_is_what_the_shop_counts_as_earned(
             points in prop::collection::vec(
                 prop_oneof![-100i64..1_000, any::<i64>()],
                 0..20,
             ),
         ) {
-            let expected = points.iter().fold(0i64, |sum, p| sum.saturating_add((*p).max(0)));
+            // The board and the shop must always agree on what was earned.
+            let expected = crate::rewards::reward_balance(points.clone(), vec![]).earned;
             let answers = points
                 .into_iter()
                 .map(|points| BoardAnswer { points, ..answer("FR", true, 0) })

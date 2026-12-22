@@ -254,7 +254,7 @@ core/src/board.rs):
 - **Total score** is every point ever earned (a trophy), with "+N this
   week" (the last 7 game days). It isn't the shop balance, which keeps
   its bag and "to spend".
-- **Day streak:** "Now: 3 · Best: 12", by the forgiving rule in §3.7.
+- **Day streak:** "Streak: 3 days · Best: 12 days", by the forgiving rule in §3.7.
   With no streak the board says "Play today to start a streak!", never a
   red 0.
 - **Strongest** is first-try accuracy: only answers from the first sitting

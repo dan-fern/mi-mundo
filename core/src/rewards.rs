@@ -40,15 +40,23 @@ pub struct RewardForm {
     pub cost: i64,
 }
 
+/// Every point these awards earned: a negative award (only possible in
+/// damaged data) counts as 0, and the sum saturates rather than overflows.
+/// The shop's `earned` and the personal board's "points ever" both use
+/// this, so they can't drift apart.
+pub(crate) fn earned_total(awarded: impl IntoIterator<Item = i64>) -> i64 {
+    awarded
+        .into_iter()
+        .fold(0i64, |sum, p| sum.saturating_add(p.max(0)))
+}
+
 /// The balance from what each answer was awarded and what was bought.
 /// An answer can't take points away (a negative award, only possible in
 /// damaged data, counts as 0); an undone purchase costs nothing. Sums
 /// saturate rather than overflow.
 #[uniffi::export]
 pub fn reward_balance(awarded: Vec<i64>, purchases: Vec<Purchase>) -> RewardBalance {
-    let earned = awarded
-        .iter()
-        .fold(0i64, |sum, p| sum.saturating_add((*p).max(0)));
+    let earned = earned_total(awarded);
     let spent = purchases
         .iter()
         .filter(|p| !p.cancelled)
