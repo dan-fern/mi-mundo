@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Nightly: the slow, thorough checks that would bloat every PR (all five
+  # Nightly: the slow, thorough checks that would bloat every PR (all six
   # UI tests, mutation tests of the whole core, 1024-case property tests,
   # coverage). PRs and pushes keep to the quick ones (~10 min).
   schedule:
@@ -269,9 +269,9 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      # Five UI smoke flows (first run, play a country, freehand flag pad,
-      # colour hint, rewards shop). About 2.5 min locally, so likely 5+ on a
-      # runner: all five on main and nightly. PRs run the two drawing-pad
+      # Six UI flows (first run, play a country, freehand flag pad, colour
+      # hint, rewards shop, VoiceOver quiz map). About 3 min locally, so
+      # likely 5+ on a runner: all six on main and nightly. PRs run the two drawing-pad
       # flows and the shop (about 100 s locally): they also answer the name
       # and capital questions on the way, so a PR that breaks answering,
       # the pad's layout, the colour hint (it costs points) or spending

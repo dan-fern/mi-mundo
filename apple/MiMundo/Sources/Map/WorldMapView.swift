@@ -85,11 +85,15 @@ struct WorldMapView: View {
     /// and the selection is drawn in a neutral yellow, not the card's red
     /// (red means "wrong" in a quiz).
     var quizTargets: Set<UInt32> = []
+    /// Quiz: all its countries in the quiz's order (numbers the secret ones).
+    var quizOrder: [UInt32] = []
     var quizHighlight = false
     /// What VoiceOver says the map is for.
     var accessibilityHintText = "Drag to move, pinch to zoom, tap a country to learn about it."
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlOn
 
     /// Baseline for the gesture in progress.
     @State private var gesture: GestureBaseline?
@@ -109,45 +113,76 @@ struct WorldMapView: View {
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            MapCanvas(atlas: atlas, camera: camera, selection: selection,
-                      layout: MapLayout(atlas: atlas, size: size, insets: insets),
-                      labelMode: labelMode,
-                      covered: insets.avoid + [Self.controlsRect(in: size)],
-                      chosen: chosen, showsCountryNames: showsCountryNames,
-                      namedCountries: namedCountries, marks: marks,
-                      quizHighlight: quizHighlight)
-                // Map labels are already big; past this they mostly collide
-                // and vanish, so they stop growing (the card keeps growing).
-                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .contentShape(.rect)
-                .gesture(panAndZoom(size: size))
-                .onChange(of: gestureActive) { _, active in
-                    if !active { gesture = nil }
-                }
-                .onTapGesture(coordinateSpace: .local) { location in
-                    select(at: location, size: size)
-                }
-                .onChange(of: size) { _, newSize in
-                    camera = layout(newSize).clamped(camera)
-                }
-                .onAppear {
-                    if let fit { camera = layout(size).camera(fitting: fit.rect) }
-                }
-                .onChange(of: fit) { _, fit in
-                    guard let fit else { return }
-                    let target = layout(size).camera(fitting: fit.rect)
-                    if reduceMotion {
-                        camera = target
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.6)) { camera = target }
-                    }
-                }
-                .accessibilityElement()
-                .accessibilityLabel("World map")
-                .accessibilityHint(accessibilityHintText)
+            // Built once per body pass, and only when something is reading
+            // the map: sighted kids pay nothing. (A zoom glide changes the
+            // camera once and the canvas animates itself, so this isn't
+            // rebuilt per frame.)
+            let elements = accessibilityElements(size)
+            let canvas = MapCanvas(atlas: atlas, camera: camera, selection: selection,
+                                   layout: MapLayout(atlas: atlas, size: size, insets: insets),
+                                   labelMode: labelMode,
+                                   covered: insets.avoid + [Self.controlsRect(in: size)],
+                                   chosen: chosen, showsCountryNames: showsCountryNames,
+                                   namedCountries: namedCountries, marks: marks,
+                                   quizHighlight: quizHighlight)
+            // Map labels are already big; past this they mostly collide
+            // and vanish, so they stop growing (the card keeps growing).
+            let touchable = interactive(canvas.dynamicTypeSize(...DynamicTypeSize.xxxLarge), size: size)
+            readable(touchable, size: size, elements: elements)
+                .overlay { countryElements(elements, size: size) }
                 .overlay(alignment: .bottomLeading) { controls(size: size) }
         }
         .background(MapCanvas.space)
+    }
+
+    /// Pan, pinch, tap, and following the quiz's `fit` and the view's size.
+    private func interactive(_ canvas: some View, size: CGSize) -> some View {
+        canvas
+            .contentShape(.rect)
+            .gesture(panAndZoom(size: size))
+            .onChange(of: gestureActive) { _, active in
+                if !active { gesture = nil }
+            }
+            .onTapGesture(coordinateSpace: .local) { location in
+                select(at: location, size: size)
+            }
+            .onChange(of: size) { _, newSize in
+                camera = layout(newSize).clamped(camera)
+            }
+            .onAppear {
+                if let fit { camera = layout(size).camera(fitting: fit.rect) }
+            }
+            .onChange(of: fit) { _, fit in
+                guard let fit else { return }
+                let target = layout(size).camera(fitting: fit.rect)
+                if reduceMotion {
+                    camera = target
+                } else {
+                    withAnimation(.easeInOut(duration: 0.6)) { camera = target }
+                }
+            }
+    }
+
+    /// What VoiceOver says the map is, and what it can do without gestures.
+    private func readable(_ map: some View, size: CGSize, elements: [MapElement]) -> some View {
+        let value = MapAccessibility.value(camera: camera, listedCount: listsCountries ? elements.count : nil)
+        return map
+            .accessibilityElement()
+            .accessibilityLabel(MapAccessibility.label(rules: accessibilityRules))
+            .accessibilityValue(value)
+            .accessibilityHint(accessibilityHintText)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: zoom(by: 2, size: size)
+                case .decrement: zoom(by: 0.5, size: size)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction(named: "Show the whole world") { showWholeWorld(size: size) }
+            .accessibilityAction(named: "Look left") { look(by: CGSize(width: size.width / 3, height: 0), size: size) }
+            .accessibilityAction(named: "Look right") { look(by: CGSize(width: -size.width / 3, height: 0), size: size) }
+            .accessibilityAction(named: "Look up") { look(by: CGSize(width: 0, height: size.height / 3), size: size) }
+            .accessibilityAction(named: "Look down") { look(by: CGSize(width: 0, height: -size.height / 3), size: size) }
     }
 
     /// Where the zoom buttons sit (bottom left), so labels avoid them.
@@ -162,27 +197,97 @@ struct WorldMapView: View {
     /// Big zoom buttons (pinching is hard for small hands) and a "whole
     /// world" button so a kid lost in the ocean can always get back.
     private func controls(size: CGSize) -> some View {
-        let layout = layout(size)
-        let center = CGPoint(x: size.width / 2, y: insets.top + (size.height - insets.top) / 2)
-        return VStack(spacing: 12) {
-            mapButton("plus.magnifyingglass", label: "Zoom in") {
-                camera = layout.zoomed(camera, by: 2, around: center)
-            }
-            mapButton("minus.magnifyingglass", label: "Zoom out") {
-                camera = layout.zoomed(camera, by: 0.5, around: center)
-            }
-            mapButton("globe.americas.fill", label: "Show the whole world") {
-                camera = layout.clamped(MapCamera())
-            }
+        VStack(spacing: 12) {
+            mapButton("plus.magnifyingglass", label: "Zoom in") { zoom(by: 2, size: size) }
+            mapButton("minus.magnifyingglass", label: "Zoom out") { zoom(by: 0.5, size: size) }
+            mapButton("globe.americas.fill", label: "Show the whole world") { showWholeWorld(size: size) }
         }
         .padding(20)
         .padding(.bottom, 12)
     }
 
+    // MARK: Without gestures (VoiceOver, Switch Control)
+
+    private var accessibilityRules: MapAccessibilityRules {
+        var rules = MapAccessibilityRules(marks: marks, quizTargets: quizTargets, quizOrder: quizOrder,
+                                          namedCountries: namedCountries, chosen: chosen, selected: selection?.id)
+        if case .quiz = labelMode {
+            rules.mode = .quiz
+        } else if onPick != nil {
+            rules.mode = .picking
+        }
+        return rules
+    }
+
+    /// Whether anything is reading the map (VoiceOver, Switch Control; the
+    /// UI tests stand in for them).
+    private var listsCountries: Bool {
+        #if DEBUG
+        if CommandLine.arguments.contains(UITestLaunch.voiceOverFlag) { return true }
+        #endif
+        return voiceOverOn || switchControlOn
+    }
+
+    private func accessibilityElements(_ size: CGSize) -> [MapElement] {
+        guard listsCountries else { return [] }
+        return MapAccessibility.elements(atlas: atlas, layout: layout(size), camera: camera,
+                                         rules: accessibilityRules)
+    }
+
+    /// An invisible element over each country on screen: touch exploration
+    /// reads the country under the finger, swiping steps through them.
+    /// Activating one does what a tap on it does.
+    private func countryElements(_ elements: [MapElement], size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(elements) { element in
+                Color.clear
+                    .frame(width: element.frame.width, height: element.frame.height)
+                    .offset(x: element.frame.minX, y: element.frame.minY)
+                    .accessibilityElement()
+                    .accessibilityLabel(element.label)
+                    .accessibilityValue(element.value)
+                    .accessibilityAddTraits(element.isSelected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { activate(element, size: size) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+    }
+
+    private func activate(_ element: MapElement, size: CGSize) {
+        guard atlas.countries.indices.contains(Int(element.id)) else { return }
+        choose(atlas.countries[Int(element.id)], at: element.frame, size: size)
+    }
+
+    private func viewCenter(_ size: CGSize) -> CGPoint {
+        CGPoint(x: size.width / 2, y: insets.top + (size.height - insets.top) / 2)
+    }
+
+    /// Moves the camera the way the zoom buttons do: a glide, or a jump
+    /// with Reduce Motion.
+    private func move(to next: MapCamera) {
+        if reduceMotion {
+            camera = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.35)) { camera = next }
+        }
+    }
+
+    private func zoom(by factor: CGFloat, size: CGSize) {
+        move(to: layout(size).zoomed(camera, by: factor, around: viewCenter(size)))
+    }
+
+    private func showWholeWorld(size: CGSize) {
+        move(to: layout(size).clamped(MapCamera()))
+    }
+
+    /// Moves the map as a finger dragged by `translation` would.
+    private func look(by translation: CGSize, size: CGSize) {
+        move(to: layout(size).panned(camera, by: translation))
+    }
+
     private func mapButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.35), action)
-        } label: {
+        Button(action: action) {
             Image(systemName: symbol)
                 .font(.title2.weight(.semibold))
                 .frame(width: 56, height: 56)
@@ -255,10 +360,13 @@ struct WorldMapView: View {
         // ~22 pt of fingertip slack, in map units.
         let hit = nearbyTarget(at: location, layout: layout)
             ?? atlas.country(at: point, tolerance: 22 / layout.pointsPerUnit(camera))
-        if let hit {
-            let box = hit.bounds.applying(layout.mapToScreen(camera))
-            cardOnLeadingSide = box.midX > size.width / 2
-        }
+        choose(hit, at: hit.map { $0.bounds.applying(layout.mapToScreen(camera)) }, size: size)
+    }
+
+    /// What a tap on `hit` (nil: the sea) does. `box` is where it is on
+    /// screen, so the card opens on the other side.
+    private func choose(_ hit: AtlasCountry?, at box: CGRect?, size: CGSize) {
+        if let box { cardOnLeadingSide = box.midX > size.width / 2 }
         if let onPick {
             if let hit { onPick(hit) }
             return
@@ -283,7 +391,7 @@ struct MapLayout {
         CGRect(x: 0, y: insets.top, width: size.width, height: max(size.height - insets.top, 1))
     }
 
-    private var viewport: MapViewport {
+    var viewport: MapViewport {
         let w = atlas.bounds
         return MapViewport(width: Double(size.width), height: Double(size.height), topInset: Double(insets.top),
                            world: MapRect(w))
@@ -577,7 +685,7 @@ struct MapCanvas: View, Animatable {
         if showsCountryNames || namedCountries != nil {
             let toScreenRect = { (c: AtlasCountry) in c.bounds.applying(toScreen) }
             let named = atlas.countriesByArea
-                .filter { $0.bounds.intersects(visible) && (namedCountries?.contains($0.id) ?? true) }
+                .filter { $0.bounds.intersects(visible) && countryNameShown($0.id, showsAll: showsCountryNames, named: namedCountries) }
             for country in named {
                 let box = toScreenRect(country)
                 // Too small to label at this zoom (tiny islands): skip.

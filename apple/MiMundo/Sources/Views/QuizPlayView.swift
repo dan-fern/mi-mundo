@@ -198,6 +198,7 @@ struct QuizPlayView: View {
             marks: marks,
             fit: fit,
             quizTargets: Set(targets.filter { !isDone($0) }.map(\.id)),
+            quizOrder: targets.map(\.id),
             quizHighlight: true,
             accessibilityHintText: "A quiz map. Use Find one for me to pick the next country, or tap a country with a blue border."
         )

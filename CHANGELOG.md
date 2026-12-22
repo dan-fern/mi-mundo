@@ -16,6 +16,17 @@ Versions: [Semantic Versioning](https://semver.org/).
   before; Swift keeps the hashing, counting and storage.
 
 ### Added
+- The world map works with VoiceOver, Switch Control and Voice Control
+  (open since PR #8). Each country on screen is an element with its name
+  (or, in a quiz, "Country 2 of 5" so answers stay hidden) and its state:
+  to do, answered, chosen. Activating one does what a tap does. The map
+  itself says "World map, 12 countries to find" and is adjustable (swipe up
+  or down to zoom), with actions to look left, right, up and down and to
+  show the whole world. Which countries are listed (visible and big enough,
+  or still to find), their touch-sized frames and reading order are the
+  Rust core's `listed_countries`. Secret quiz countries keep their number
+  for the whole quiz; the list is built only while VoiceOver or Switch
+  Control is on. The slow UI test for it runs nightly.
 - Rewards shop (§3.5): parents add rewards (name, picture, cost in points)
   under Parent home → Rewards; kids spend points from a points button in
   their top bar and see what's waiting for a grown-up. Parents mark each
