@@ -10,6 +10,31 @@ Versions: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Portrait layouts (UX review C1, E1). The kid's map now opens, and its
+  globe button returns, at a "home" view: in portrait the world fills the
+  height below the top bar instead of a thin band across the middle, so
+  countries are about three times bigger (pan sideways; zoom out for all
+  of it). Landscape is unchanged. The rule is the core's `camera_home`.
+  Turning the iPad at the home view moves to the new home view. The flag
+  drawing pad puts the canvas full width above the tools in portrait
+  (it was about 570 pt wide beside them, with half the screen empty).
+- UX review "must" items. Points won in a quiz (sparkles, "+21 this
+  quiz") and points to spend (the bag, "53 to spend") look and read
+  differently, and neither uses the star of the star rating (D2). The
+  results map says how each country went: all right, so close, some
+  right or to learn, in deep colours that don't clash with the yellow of
+  the country being asked or the pale land, each with its own badge, and
+  a key under the top bar (D3; Rust's `country_result`). The end screen
+  says "1 right · 1 so close · 1 to learn" (Rust's `result_tally`), words
+  the worth line so it doesn't promise full points, and has "See my map"
+  (D10). Stars and the 90%/60% thresholds are unchanged; there's no
+  "Try the missed ones" yet, as nothing retakes only the missed
+  questions. A wrong PIN says so with the tries left before a wait (Rust's
+  new `pin_tries_left`), and Cancel works during a lockout (A1, A2).
+  Parent home has a Grown-ups section: add another grown-up with their
+  own PIN, edit your own name and avatar, change your PIN (A3, A4). A
+  quick second tap on "Next question" no longer lands on "Pick it from
+  four instead", which now ignores taps for 0.6 s after it appears.
 - The parent PIN's lockout schedule (30 s after 3 wrong guesses, 2 min after
   5, 10 min after 7) now lives in the Rust core with unit tests, a proptest
   and mutation testing, as the architecture standard asks. Same answers as
@@ -22,7 +47,8 @@ Versions: [Semantic Versioning](https://semver.org/).
   to do, answered, chosen. Activating one does what a tap does. The map
   itself says "World map, 12 countries to find" and is adjustable (swipe up
   or down to zoom), with actions to look left, right, up and down and to
-  show the whole world. Which countries are listed (visible and big enough,
+  go back to the start (the globe button, renamed from "Show the whole
+  world": in portrait the start view fills the height instead). Which countries are listed (visible and big enough,
   or still to find), their touch-sized frames and reading order are the
   Rust core's `listed_countries`. Secret quiz countries keep their number
   for the whole quiz; the list is built only while VoiceOver or Switch

@@ -167,6 +167,23 @@ extension QuizSet {
 /// Starting, resuming and recording quiz sittings. Scoring and the queue's
 /// rules are the Rust core's; this loads and saves around them.
 enum QuizPlay {
+    /// The credit (percent) of each drawn flag among `answers`, by answer:
+    /// a nearly right drawing earns part of the points without being right,
+    /// and the answer itself only keeps right or not. Includes a parent's
+    /// verdict. Answers without a drawing are left out.
+    @MainActor
+    static func drawingCredits(for answers: [QuizAnswer], in context: ModelContext) -> [UUID: Int] {
+        let ids = Set(answers.map(\.id))
+        guard let profileID = answers.first?.profileID else { return [:] }
+        let drawings = (try? context.fetch(FetchDescriptor<FlagDrawing>(
+            predicate: #Predicate { $0.profileID == profileID }))) ?? []
+        var credits: [UUID: Int] = [:]
+        for drawing in drawings where ids.contains(drawing.answerID) {
+            credits[drawing.answerID] = drawing.creditPercent
+        }
+        return credits
+    }
+
     /// The sitting to play now: an unfinished one from this run if there is
     /// one (leaving a quiz and coming back carries on), else a new one. A
     /// kid's sitting locks today's quiz against edits for the rest of its

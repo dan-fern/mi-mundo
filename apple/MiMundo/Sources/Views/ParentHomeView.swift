@@ -62,6 +62,8 @@ struct ParentHomeView: View {
                     }
                 }
 
+                GrownUpsSection(me: parent)
+
                 Section("Kids") {
                     if kids.isEmpty {
                         Text("No kids yet. Add one to get started.")
@@ -204,10 +206,11 @@ private struct KidRow: View {
     }
 }
 
-/// Name + avatar editor for adding or editing a kid.
-private struct KidEditor: View {
+/// Name + avatar editor for adding or editing a kid (or your own profile).
+struct KidEditor: View {
     let title: String
     let saveTitle: String
+    let namePrompt: String
     let onSave: (String, String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -219,10 +222,12 @@ private struct KidEditor: View {
         saveTitle: String,
         name: String = "",
         emoji: String = Profile.emojiChoices[0],
+        namePrompt: String = "Kid's name",
         onSave: @escaping (String, String) -> Void
     ) {
         self.title = title
         self.saveTitle = saveTitle
+        self.namePrompt = namePrompt
         self.onSave = onSave
         _name = State(initialValue: name)
         _emoji = State(initialValue: emoji)
@@ -233,7 +238,7 @@ private struct KidEditor: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                ProfileDetailsForm(name: $name, emoji: $emoji, namePrompt: "Kid's name")
+                ProfileDetailsForm(name: $name, emoji: $emoji, namePrompt: namePrompt)
                     .padding(32)
             }
             .navigationTitle(title)

@@ -86,7 +86,7 @@ final class MapAccessibilityTests: XCTestCase {
         let france = try country("France"), spain = try country("Spain"), germany = try country("Germany")
         let rules = MapAccessibilityRules(
             mode: .quiz,
-            marks: [france.id: .todo, spain.id: .right, germany.id: .missed],
+            marks: [france.id: .todo, spain.id: .done(.allRight), germany.id: .done(.someRight)],
             quizTargets: [france.id], quizOrder: [france.id, spain.id, germany.id],
             namedCountries: [spain.id, germany.id])
         let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
@@ -97,8 +97,8 @@ final class MapAccessibilityTests: XCTestCase {
         XCTAssertEqual(todo.value, "To do")
         XCTAssertFalse(elements.map(\.label).contains("France"))
         XCTAssertEqual(elements.first { $0.id == spain.id }?.label, "Spain")
-        XCTAssertEqual(elements.first { $0.id == spain.id }?.value, "Answered, all right")
-        XCTAssertEqual(elements.first { $0.id == germany.id }?.value, "Answered, with a mistake")
+        XCTAssertEqual(elements.first { $0.id == spain.id }?.value, "Answered: all right")
+        XCTAssertEqual(elements.first { $0.id == germany.id }?.value, "Answered: some right")
     }
 
     func testSecretCountriesAreNumberedSoTheyCanBeToldApart() throws {
@@ -134,7 +134,7 @@ final class MapAccessibilityTests: XCTestCase {
     /// reads none: it must never fail open.
     func testAQuizWithNoNamedSetNeverReadsAnAnswer() throws {
         let france = try country("France"), spain = try country("Spain")
-        let rules = MapAccessibilityRules(mode: .quiz, marks: [france.id: .todo, spain.id: .right],
+        let rules = MapAccessibilityRules(mode: .quiz, marks: [france.id: .todo, spain.id: .done(.allRight)],
                                           quizTargets: [france.id], namedCountries: nil)
         let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
                                                  rules: rules)

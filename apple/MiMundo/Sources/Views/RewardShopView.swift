@@ -14,17 +14,17 @@ struct PointsButton: View {
         WithBalance(profileID: kid.id) { balance in
             Button(action: onOpen) {
                 Label {
-                    Text(compact ? "\(balance.available)" : "\(balance.available) points")
+                    Text(PointsStyle.toSpend(balance.available, compact: compact))
                         .monospacedDigit()
                 } icon: {
-                    Image(systemName: "bag.fill").foregroundStyle(.orange)
+                    Image(systemName: PointsStyle.spendSymbol).foregroundStyle(.orange)
                 }
                 .font(.headline)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             }
             .buttonStyle(.bordered)
-            .accessibilityLabel("Rewards shop, \(balance.available) points")
+            .accessibilityLabel(PointsStyle.shopSpoken(balance.available))
             .accessibilityIdentifier("pointsButton")
         }
     }

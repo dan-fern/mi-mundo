@@ -1,4 +1,5 @@
 import Foundation
+import MiMundoCore
 import SwiftData
 import XCTest
 @testable import MiMundo
@@ -38,5 +39,22 @@ final class PINTests: XCTestCase {
         XCTAssertEqual(PIN.attempt("1234", for: parent, in: context, now: until + 1), .accepted)
         XCTAssertEqual(parent.failedPINAttempts, 0)
         XCTAssertNil(parent.pinLockedUntil)
+    }
+
+    /// UX review A1: a wrong PIN says so in words, with the tries left
+    /// before a wait (Rust's pin_tries_left and pin_lockout_seconds).
+    func testAWrongPINSaysSoWithTheTriesLeft() {
+        XCTAssertEqual(PIN.wrongMessage(afterFailures: 1), "That's not the PIN. 2 more tries before a 30-second wait.")
+        XCTAssertEqual(PIN.wrongMessage(afterFailures: 2), "That's not the PIN. 1 more try before a 30-second wait.")
+        XCTAssertEqual(PIN.wrongMessage(afterFailures: 4), "That's not the PIN. 1 more try before a 2-minute wait.")
+        XCTAssertEqual(PIN.wrongMessage(afterFailures: 6), "That's not the PIN. 1 more try before a 10-minute wait.")
+        XCTAssertEqual(PIN.wrongMessage(afterFailures: -3), PIN.wrongMessage(afterFailures: 0))
+        XCTAssertEqual(PIN.waitWords(45), "a 45-second wait")
+    }
+
+    func testTheTriesLeftAreRustsRule() {
+        XCTAssertEqual(pinTriesLeft(failures: 0), 3)
+        XCTAssertEqual(pinTriesLeft(failures: 2), 1)
+        XCTAssertEqual(pinTriesLeft(failures: 9), 1)
     }
 }

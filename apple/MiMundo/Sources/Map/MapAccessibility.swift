@@ -60,10 +60,11 @@ struct MapAccessibilityRules {
         case .picking:
             return chosen.contains(id) ? "Chosen" : "Not chosen"
         case .quiz:
+            // The same words as the results map's key (`QuizResult.word`).
             switch marks[id] {
             case .todo: return "To do"
-            case .right: return "Answered, all right"
-            case .missed: return "Answered, with a mistake"
+            case .done(let result): return "Answered: \(result.word.lowercased())"
+            case .picked: return "Your answer"
             case nil: return ""
             }
         }

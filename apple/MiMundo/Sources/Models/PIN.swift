@@ -36,6 +36,27 @@ enum PIN {
         pinLockoutSeconds(failures: UInt32(clamping: failures))
     }
 
+    /// What the pad says after a wrong guess that didn't lock it (UX review
+    /// A1): that it was wrong, and how many tries are left before a wait.
+    /// The counts are Rust's `pin_tries_left` and `pin_lockout_seconds`.
+    static func wrongMessage(afterFailures failures: Int) -> String {
+        let count = UInt32(clamping: failures)
+        let left = pinTriesLeft(failures: count)
+        let wait = pinLockoutSeconds(failures: count.addingReportingOverflow(left).partialValue)
+            .map(waitWords) ?? "a wait"
+        let tries = left == 1 ? "1 more try" : "\(left) more tries"
+        return "That's not the PIN. \(tries) before \(wait)."
+    }
+
+    /// When the PIN typed again isn't the one chosen.
+    static let mismatchMessage = "Those didn't match. Enter the same 4 digits again."
+
+    /// "a 30-second wait", "a 2-minute wait".
+    static func waitWords(_ seconds: TimeInterval) -> String {
+        let whole = Int(seconds.rounded())
+        return whole >= 60 && whole % 60 == 0 ? "a \(whole / 60)-minute wait" : "a \(whole)-second wait"
+    }
+
     /// Checks a PIN, counting wrong guesses and locking out as needed. The
     /// count and lock are saved, so restarting the app doesn't reset them.
     @MainActor
