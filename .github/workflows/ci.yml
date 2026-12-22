@@ -290,6 +290,7 @@ jobs:
             -only-testing:MiMundoUITests/MiMundoUITests/testFreehandPadCheckButtonIsVisibleAndTappable \
             -only-testing:MiMundoUITests/MiMundoUITests/testColourHintMarksTheFlagsColoursAndStaysUsed \
             -only-testing:MiMundoUITests/MiMundoUITests/testKidSpendsPointsInTheRewardsShop \
+            -only-testing:MiMundoUITests/MiMundoUITests/testKidOpensTheirPersonalBoard \
             -retry-tests-on-failure \
             -test-iterations 2 \
             -resultBundlePath build/MiMundoUITests.xcresult \

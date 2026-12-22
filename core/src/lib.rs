@@ -3,6 +3,7 @@
 //! Everything marked `#[uniffi::export]` is callable from Swift.
 
 pub mod attendance;
+pub mod board;
 pub mod choices;
 #[cfg(feature = "mapgen")]
 pub mod datagen;
@@ -20,8 +21,12 @@ pub mod rewards;
 pub mod scoring;
 
 pub use attendance::{
-    AttendanceSummary, attendance_level, attendance_level_for, attendance_summary, day_streak,
-    days_played_last_7,
+    AttendanceSummary, attendance_level, attendance_level_for, attendance_summary, best_day_streak,
+    day_streak, days_played_last_7,
+};
+pub use board::{
+    BoardAnswer, BoardImprovement, BoardLevel, BoardStreak, BoardStrength, PersonalBoard,
+    personal_board,
 };
 pub use choices::{
     AskedAbout, ChoiceCountry, ChoiceOwner, QuestionChoices, flag_look_alikes, question_choices,

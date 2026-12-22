@@ -43,26 +43,56 @@ pub fn attendance_level_for(visit_days: Vec<i32>, today: i32) -> u32 {
     attendance_level(days_played_last_7(visit_days, today))
 }
 
-/// Consecutive days played, ending today. If the child hasn't played yet
-/// today, the streak ending yesterday still counts (it isn't broken until
-/// today ends).
+/// Game days a child may miss in a row without losing their streak
+/// (owner's decision, Dec 2026; UX review question 5). The gauge's 5-of-7
+/// cap says rest days are fine, so a streak forgives up to two of them.
+pub const STREAK_REST_DAYS: i32 = 2;
+
+/// Whether a streak that played on `earlier` is still alive on `later`:
+/// no more than [`STREAK_REST_DAYS`] days missed in between.
+fn rested_at_most(earlier: i32, later: i32) -> bool {
+    i64::from(later) - i64::from(earlier) <= i64::from(STREAK_REST_DAYS) + 1
+}
+
+/// The streak's runs: distinct days played up to `today`, grouped so that
+/// no more than [`STREAK_REST_DAYS`] days are missed in a row inside a run.
+/// Returns how many days each run played, and the last day of the newest.
+fn streak_runs(visit_days: Vec<i32>, today: i32) -> (Vec<u32>, Option<i32>) {
+    let days: BTreeSet<i32> = visit_days.into_iter().filter(|d| *d <= today).collect();
+    let mut runs: Vec<u32> = Vec::new();
+    let mut previous: Option<i32> = None;
+    for day in days {
+        let continues = previous.is_some_and(|p| rested_at_most(p, day));
+        match runs.last_mut() {
+            Some(count) if continues => *count += 1,
+            _ => runs.push(1),
+        }
+        previous = Some(day);
+    }
+    (runs, previous)
+}
+
+/// Days played in the current streak. Up to [`STREAK_REST_DAYS`] missed
+/// game days in a row don't break it; the streak counts the days played,
+/// not the rest days between them. Today hasn't been missed until it ends,
+/// so a child who last played 3 days ago (2 rest days, and today still
+/// open) keeps their streak.
 #[uniffi::export]
 pub fn day_streak(visit_days: Vec<i32>, today: i32) -> u32 {
-    let days: BTreeSet<i32> = visit_days.into_iter().filter(|d| *d <= today).collect();
-    let mut day = if days.contains(&today) {
-        today
-    } else {
-        today.saturating_sub(1)
-    };
-    let mut streak = 0;
-    while days.contains(&day) {
-        streak += 1;
-        day = match day.checked_sub(1) {
-            Some(previous) => previous,
-            None => break,
-        };
+    let (runs, last) = streak_runs(visit_days, today);
+    match last {
+        // Today counts as not missed yet, so `today` itself is the check.
+        Some(last) if rested_at_most(last, today) => runs.last().copied().unwrap_or(0),
+        _ => 0,
     }
-    streak
+}
+
+/// The longest streak ever, by the same rule as [`day_streak`] (and never
+/// less than it): "Best: 12" next to "Now: 3" on the personal board.
+#[uniffi::export]
+pub fn best_day_streak(visit_days: Vec<i32>, today: i32) -> u32 {
+    let (runs, _) = streak_runs(visit_days, today);
+    runs.into_iter().max().unwrap_or(0)
 }
 
 /// Everything a screen needs about one child's attendance, in one FFI call.
@@ -129,15 +159,13 @@ mod tests {
     }
 
     #[test]
-    fn streak_counts_back_from_today() {
-        assert_eq!(day_streak(vec![TODAY, TODAY - 1, TODAY - 2], TODAY), 3);
-        assert_eq!(day_streak(vec![TODAY, TODAY - 2], TODAY), 1);
-    }
-
-    #[test]
-    fn streak_survives_until_today_ends() {
+    fn streak_survives_two_rest_days_and_today() {
         assert_eq!(day_streak(vec![TODAY - 1, TODAY - 2], TODAY), 2);
-        assert_eq!(day_streak(vec![TODAY - 2, TODAY - 3], TODAY), 0);
+        assert_eq!(day_streak(vec![TODAY - 2, TODAY - 3], TODAY), 2);
+        // Last played 3 days ago: 2 rest days, and today isn't over yet.
+        assert_eq!(day_streak(vec![TODAY - 3, TODAY - 4], TODAY), 2);
+        // 4 days ago: 3 rest days, so it's gone.
+        assert_eq!(day_streak(vec![TODAY - 4, TODAY - 5], TODAY), 0);
     }
 
     #[test]
@@ -155,7 +183,8 @@ mod tests {
                 level: 5,
                 max_level: 5,
                 days_played_last_7: 6,
-                streak: 3,
+                // TODAY - 3 is a forgiven rest day.
+                streak: 6,
             }
         );
     }
@@ -164,28 +193,45 @@ mod tests {
     fn extreme_day_numbers_do_not_overflow() {
         assert_eq!(days_played_last_7(vec![i32::MIN], i32::MIN), 1);
         assert_eq!(day_streak(vec![i32::MIN], i32::MIN), 1);
+        // The far ends of the range in one log: the gap between them is
+        // wider than an i32.
+        let ends = vec![i32::MIN, i32::MAX - 1, i32::MAX];
+        assert_eq!(days_played_last_7(ends.clone(), i32::MAX), 2);
+        assert_eq!(day_streak(ends.clone(), i32::MAX), 2);
+        assert_eq!(best_day_streak(ends.clone(), i32::MAX), 2);
+        assert_eq!(day_streak(ends, i32::MIN), 1);
     }
 
     #[test]
-    fn a_missed_day_breaks_the_streak() {
+    fn three_missed_days_in_a_row_break_the_streak() {
+        // Two missed days (TODAY-2, TODAY-3) are forgiven...
         assert_eq!(
-            day_streak(vec![TODAY, TODAY - 1, TODAY - 3, TODAY - 4], TODAY),
+            day_streak(vec![TODAY, TODAY - 1, TODAY - 4, TODAY - 5], TODAY),
+            4
+        );
+        // ...three (TODAY-2..=TODAY-4) are not.
+        assert_eq!(
+            day_streak(vec![TODAY, TODAY - 1, TODAY - 5, TODAY - 6], TODAY),
             2
         );
-        // A gap further back stops a streak anchored on yesterday too.
-        assert_eq!(day_streak(vec![TODAY - 1, TODAY - 2, TODAY - 4], TODAY), 2);
+    }
+
+    #[test]
+    fn best_streak_is_the_longest_run_and_at_least_now() {
+        assert_eq!(best_day_streak(vec![], TODAY), 0);
+        let old_run: Vec<i32> = (TODAY - 40..TODAY - 30).collect();
+        let mut days = old_run.clone();
+        days.extend([TODAY, TODAY - 1]);
+        assert_eq!(day_streak(days.clone(), TODAY), 2);
+        assert_eq!(best_day_streak(days, TODAY), 10);
+        // A run that ended long ago is still the best, though "now" is 0.
+        assert_eq!(day_streak(old_run.clone(), TODAY), 0);
+        assert_eq!(best_day_streak(old_run, TODAY), 10);
+        // Days after today don't count yet.
+        assert_eq!(best_day_streak(vec![TODAY + 1, TODAY + 2], TODAY), 0);
     }
 
     proptest! {
-        #[test]
-        fn days_played_is_at_most_seven_and_the_distinct_visits(
-            visits in prop::collection::vec(19_990i32..20_010, 0..40),
-        ) {
-            let distinct = visits.iter().collect::<BTreeSet<_>>().len() as u32;
-            let played = days_played_last_7(visits, TODAY);
-            prop_assert!(played <= 7 && played <= distinct);
-        }
-
         #[test]
         fn summary_agrees_with_the_single_functions(
             visits in prop::collection::vec(19_980i32..20_010, 0..40),
@@ -196,25 +242,21 @@ mod tests {
             prop_assert_eq!(s.level, attendance_level_for(visits, TODAY));
             prop_assert!(s.level <= s.max_level);
         }
-
-        #[test]
-        fn order_and_duplicates_never_change_the_streak(
-            visits in prop::collection::vec(19_980i32..20_010, 0..40),
-        ) {
-            let mut shuffled = visits.clone();
-            shuffled.reverse();
-            shuffled.extend(visits.iter().take(5));
-            prop_assert_eq!(day_streak(shuffled, TODAY), day_streak(visits, TODAY));
-        }
     }
 
     #[test]
     fn a_year_long_streak_counts_every_day() {
         let year: Vec<i32> = (TODAY - 364..=TODAY).collect();
         assert_eq!(day_streak(year.clone(), TODAY), 365);
-        // Missing one day in the middle cuts it back to the days since.
-        let gap: Vec<i32> = year.into_iter().filter(|&d| d != TODAY - 100).collect();
-        assert_eq!(day_streak(gap, TODAY), 100);
+        // Missing one day in the middle is forgiven; it just doesn't count.
+        let gap: Vec<i32> = year.iter().copied().filter(|&d| d != TODAY - 100).collect();
+        assert_eq!(day_streak(gap, TODAY), 364);
+        // Missing three in a row cuts it back to the days since.
+        let long_gap: Vec<i32> = year
+            .into_iter()
+            .filter(|&d| !(TODAY - 102..=TODAY - 100).contains(&d))
+            .collect();
+        assert_eq!(day_streak(long_gap, TODAY), 100);
     }
 
     proptest! {
@@ -227,20 +269,32 @@ mod tests {
                 .filter(|d| (TODAY - 6..=TODAY).contains(d))
                 .collect::<BTreeSet<_>>()
                 .len() as u32;
+            prop_assert_eq!(days_played_last_7(visits.clone(), TODAY), played);
             prop_assert_eq!(attendance_level_for(visits, TODAY), played.min(5));
         }
 
         #[test]
-        fn a_streak_needs_today_or_yesterday_and_real_visits(visits in proptest::collection::vec(TODAY - 30..TODAY + 5, 0..60)) {
+        fn the_streak_matches_counting_back_with_rest_days(visits in proptest::collection::vec(TODAY - 30..TODAY + 5, 0..60)) {
             let streak = day_streak(visits.clone(), TODAY);
-            let distinct: std::collections::BTreeSet<i32> = visits.iter().copied().filter(|d| *d <= TODAY).collect();
-            prop_assert!(streak as usize <= distinct.len());
-            if streak > 0 {
-                prop_assert!(distinct.contains(&TODAY) || distinct.contains(&(TODAY - 1)));
+            let best = best_day_streak(visits.clone(), TODAY);
+            let played: BTreeSet<i32> = visits.iter().copied().filter(|d| *d <= TODAY).collect();
+            prop_assert!(streak <= best);
+            prop_assert!(best as usize <= played.len());
+            // Walk back from today one day at a time, counting played days
+            // and stopping after 3 missed in a row (today can't be missed yet).
+            let mut expected = 0u32;
+            let mut missed = 0;
+            for day in (TODAY - 40..=TODAY).rev() {
+                if played.contains(&day) {
+                    expected += 1;
+                    missed = 0;
+                } else if day != TODAY {
+                    missed += 1;
+                    if missed > STREAK_REST_DAYS {
+                        break;
+                    }
+                }
             }
-            // Count back from today, or from yesterday if today isn't played yet.
-            let anchor = if distinct.contains(&TODAY) { TODAY } else { TODAY - 1 };
-            let expected = (0..).take_while(|i| distinct.contains(&(anchor - i))).count() as u32;
             prop_assert_eq!(streak, expected);
         }
     }

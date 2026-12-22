@@ -30,6 +30,18 @@ final class UniFFISmokeTests: XCTestCase {
         XCTAssertEqual(summary.level, attendanceLevelFor(visitDays: days, today: 100))
     }
 
+    func testPersonalBoard() {
+        XCTAssertEqual(bestDayStreak(visitDays: [90, 91, 92, 98, 100], today: 100), 3)
+        let answer = BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe",
+                                 right: true, attemptNumber: 1, points: 10,
+                                 answeredAt: 1_768_392_000)
+        let board = personalBoard(answers: Array(repeating: answer, count: 3), visitDays: [],
+                                  today: gameDay(unixSeconds: 1_768_392_000))
+        XCTAssertEqual(board.pointsEver, 30)
+        XCTAssertEqual(board.strongestCountries.first?.key, "FRA")
+        XCTAssertEqual(board.strongestCountries.first?.stars, 3)
+    }
+
     func testGameDays() {
         // Wednesday 14 Jan 2026, 7 am ET; 11 pm ET that night starts the next game day.
         let day = gameDay(unixSeconds: 1_768_392_000)

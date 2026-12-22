@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A child's home: the explore worldview (requirements §3.1), with their
 /// name, attendance gauge, streak and points (the rewards shop) floating
-/// on top.
+/// on top. Their avatar and name open their personal board (§3.6).
 struct ChildHomeView: View {
     let child: Profile
     let onSwitchPlayer: () -> Void
@@ -12,6 +12,7 @@ struct ChildHomeView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmingSwitch = false
     @State private var shopping = false
+    @State private var showingBoard = false
 
     var body: some View {
         ExploreMapView(profileID: child.id) { topBar }
@@ -19,6 +20,7 @@ struct ChildHomeView: View {
             // no parent looks at it.
             .onAppear { QuizQueue.refresh(in: context) }
             .sheet(isPresented: $shopping) { RewardShopView(kid: child) }
+            .sheet(isPresented: $showingBoard) { PersonalBoardView(kid: child) }
     }
 
     /// Everything fits in landscape; on a narrow screen (portrait, big text)
@@ -34,21 +36,19 @@ struct ChildHomeView: View {
 
     private func barContent(compact: Bool) -> some View {
         HStack(spacing: compact ? 10 : 14) {
-            ProfileAvatar(emoji: child.emoji, size: compact ? 44 : 52)
-            if !compact {
-                Text(child.name).font(.title2.bold()).lineLimit(1)
-            }
+            boardButton(compact: compact)
             WithAttendance(childID: child.id) { summary in
                 AttendanceGauge(summary: summary)
                 if summary.streak > 1 {
                     // When space is short, just the star and the number.
                     Label {
-                        Text(compact || typeSize.isAccessibilitySize ? "\(summary.streak)" : "\(summary.streak) days in a row!")
+                        Text(compact || typeSize.isAccessibilitySize
+                             ? StreakWords.short(summary.streak) : StreakWords.long(summary.streak))
                     } icon: {
                         Image(systemName: "star.fill").foregroundStyle(.yellow)
                     }
                     .font(.headline)
-                    .accessibilityLabel("\(summary.streak) days in a row")
+                    .accessibilityLabel(StreakWords.spoken(summary.streak))
                 }
             }
             TodayQuizButton(profile: child, compact: compact)
@@ -75,5 +75,34 @@ struct ChildHomeView: View {
         .background(.regularMaterial, in: .capsule)
         // Full size or not at all, so ViewThatFits can tell when it fits.
         .fixedSize(horizontal: !compact, vertical: false)
+    }
+
+    /// The kid's avatar and name: their own board. The sheet's state lives
+    /// in this view, not the button, which exists once per layout.
+    private func boardButton(compact: Bool) -> some View {
+        Button {
+            showingBoard = true
+        } label: {
+            HStack(spacing: compact ? 10 : 14) {
+                ProfileAvatar(emoji: child.emoji, size: compact ? 44 : 52)
+                    // A small trophy says "there's something to open here".
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: BoardWords.pointsSymbol)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.orange, in: .circle)
+                            .offset(x: 4, y: 4)
+                    }
+                if !compact {
+                    Text(child.name).font(.title2.bold()).lineLimit(1)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(child.name), \(BoardWords.title)")
+        .accessibilityHint("Shows your points, days and best countries")
+        .accessibilityIdentifier("boardButton")
     }
 }
