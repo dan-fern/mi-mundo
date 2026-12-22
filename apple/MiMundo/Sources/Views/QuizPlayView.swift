@@ -45,6 +45,9 @@ struct QuizPlayView: View {
     @State private var topBarBottom: CGFloat = 96
     @State private var viewSize: CGSize = .zero
     @State private var showingSummary = false
+    /// The kid's first try next to the grown-ups' (§3.8); nil unless a
+    /// grown-up played this run of the quiz, which is the usual case.
+    @State private var versus: VersusQuiz?
     /// The end screen set aside to look at the results map (UX review D10).
     @State private var lookingAtMap = false
     /// The end screen has been read out once; coming back from the map
@@ -497,7 +500,8 @@ struct QuizPlayView: View {
         QuizSummary(quizTitle: quiz.title, attemptNumber: attemptNumber,
                     correct: correctCount, total: totalQuestions,
                     tally: resultTally(creditPercents: credits.map { UInt32(clamping: max($0, 0)) }),
-                    countries: targets.count, points: points, speaker: speaker,
+                    countries: targets.count, points: points, versus: versus,
+                    isGrownUp: profile.isParent, speaker: speaker,
                     readAloud: readingAloud, announce: !summaryAnnounced,
                     onAnnounced: { summaryAnnounced = true },
                     onSeeMap: { setLookingAtMap(true) },
@@ -509,7 +513,10 @@ struct QuizPlayView: View {
     }
 
     private func finish() {
-        if let attempt { QuizPlay.finish(attempt, in: context) }
+        if let attempt {
+            QuizPlay.finish(attempt, in: context)
+            versus = Versus.endScreen(for: attempt, in: context)
+        }
         if let bounds = Self.bounds(of: targets.map(\.country)) {
             fit = MapFit(rect: bounds, token: (fit?.token ?? 0) + 1)
         }
@@ -933,6 +940,10 @@ private struct QuizSummary: View {
     let tally: ResultTally
     let countries: Int
     let points: Int
+    /// Kid vs. grown-ups (§3.8), only when a grown-up played this quiz.
+    let versus: VersusQuiz?
+    /// A grown-up's own sitting: a note that it's only for comparing.
+    let isGrownUp: Bool
     let speaker: CardSpeaker
     let readAloud: Bool
     let announce: Bool
@@ -952,6 +963,30 @@ private struct QuizSummary: View {
     }
 
     var body: some View {
+        // Scrolls only when it doesn't fit (large text, kid vs. grown-ups
+        // on an iPad mini in landscape).
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: 440)
+        .background(.regularMaterial, in: .rect(cornerRadius: 32))
+        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .padding(.vertical, 12)
+        .onAppear {
+            guard announce else { return }
+            var words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.",
+                         QuizWorth.note(forAttempt: attemptNumber)]
+            if let versus { words += VersusWords.spoken(versus) }
+            if isGrownUp { words.append(VersusWords.grownUpNote) }
+            if readAloud { speaker.say(words) }
+            AccessibilityNotification.Announcement(words.joined(separator: " ")).post()
+            onAnnounced()
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 18) {
             Text(quizTitle).font(.title2.bold()).multilineTextAlignment(.center)
             HStack(spacing: 10) {
@@ -974,21 +1009,19 @@ private struct QuizSummary: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            if let versus {
+                VersusEndBlock(quiz: versus)
+            }
+            if isGrownUp {
+                Text(VersusWords.grownUpNote)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             buttons
         }
         .padding(32)
-        .frame(maxWidth: 440)
-        .background(.regularMaterial, in: .rect(cornerRadius: 32))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .onAppear {
-            guard announce else { return }
-            let words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.",
-                         QuizWorth.note(forAttempt: attemptNumber)]
-            if readAloud { speaker.say(words) }
-            AccessibilityNotification.Announcement(words.joined(separator: " ")).post()
-            onAnnounced()
-        }
     }
 
     private var buttons: some View {

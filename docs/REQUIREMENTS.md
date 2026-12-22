@@ -271,8 +271,8 @@ core/src/board.rs):
   stars before → after). Nothing improved: the tile isn't shown.
 - **Empty board:** a new kid sees friendly words on each tile ("Play a quiz
   to fill your map!"), not zeros.
-- Kid vs. grown-ups (§3.8) will add its row to the board after the kid's
-  own tiles.
+- Kid vs. grown-ups (§3.8) adds its tile after the kid's own tiles, only
+  once a grown-up has played a quiz the kid played.
 
 ### 3.7 Attendance gauge
 - Shown next to the child's name.
@@ -300,6 +300,30 @@ core/src/board.rs):
   never count toward attendance, and are left out of the kids' stats (§5.2).
 - Kids never see each other's scores.
 - **Later:** a points multiplier or special rewards when a kid beats a parent.
+
+How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
+`versus_board` in core/src/versus.rs):
+- **Hidden unless a grown-up played.** Grown-ups are assumed not to play,
+  so nothing shows until one has finished a first try at that quiz, the
+  same time it came up. A grown-up who hasn't is left out (never "0" or
+  "not played yet").
+- **First tries:** each player's 1st sitting in that run; a retake or an
+  unfinished first try doesn't count. A grown-up's first try at an older
+  version of the quiz (edited before any kid answered) doesn't count either.
+- **Beat** means more first-try points. A tie is "You tied with Dad!", with
+  no big celebration. Part credit earns its points but isn't right.
+- **End screen** (after the kid's first try only): the kid first, then each
+  grown-up who played, oldest profile first (not ranked), each with points
+  and "8 of 10 right" (counts, not percentages, on screen; VoiceOver says
+  the percentage too). Beating a grown-up shows a short burst of stars and
+  "You beat Dad!" (a still trophy with Reduce Motion); behind says "Mom is
+  3 points ahead. Try the next one!", with no red. Read aloud with the rest
+  of the end screen.
+- **Board:** a "Me vs. grown-ups" tile with the latest quiz a grown-up
+  played too, and "You've beaten a grown-up on 3 quizzes!" (hidden at 0).
+- **Grown-ups** start the quiz from parent home → Quiz of the day. Their end
+  screen adds "Your first try is the score the kids try to beat. Grown-ups
+  don't earn shop points."
 
 ## 4. Data & content
 
