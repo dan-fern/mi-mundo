@@ -697,6 +697,17 @@ private struct OutlineGuide: View {
     }
 }
 
+/// Taps that land just after a button appears are ignored: "Pick it from
+/// four instead" comes up exactly where "Next question" was, so a quick
+/// second tap on Next would otherwise pick it (UX review).
+enum StrayTapGuard {
+    static let delay: TimeInterval = 0.6
+
+    static func accepts(shownAt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(shownAt) >= delay
+    }
+}
+
 /// The question card's part for a flag drawing: start drawing, or the help
 /// (pick from four, half points), and afterwards the drawing beside the
 /// real flag.
@@ -705,6 +716,16 @@ struct FreehandPanel: View {
     let result: FreehandResult?
     let onStart: () -> Void
     let onUseChoices: () -> Void
+
+    /// When "Pick it from four instead" came up, for `StrayTapGuard`.
+    @State private var shownAt = Date()
+
+    private func guarded(_ action: @escaping () -> Void) -> () -> Void {
+        {
+            guard StrayTapGuard.accepts(shownAt: shownAt, now: .now) else { return }
+            action()
+        }
+    }
 
     var body: some View {
         if let result {
@@ -737,7 +758,7 @@ struct FreehandPanel: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
-                Button(action: onUseChoices) {
+                Button(action: guarded(onUseChoices)) {
                     VStack(spacing: 2) {
                         Label("Pick it from four instead", systemImage: "square.grid.2x2")
                             .font(.title3.bold())
@@ -750,6 +771,7 @@ struct FreehandPanel: View {
                 .buttonBorderShape(.roundedRectangle(radius: 16))
                 .accessibilityLabel("Pick it from four instead, half points")
             }
+            .task(id: country.id) { shownAt = .now }
         }
     }
 }
