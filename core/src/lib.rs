@@ -19,6 +19,7 @@ pub mod random_quiz;
 pub mod results;
 pub mod rewards;
 pub mod scoring;
+pub mod versus;
 
 pub use attendance::{
     AttendanceSummary, attendance_level, attendance_level_for, attendance_summary, best_day_streak,
@@ -56,6 +57,10 @@ pub use rewards::{
     reward_balance_of, reward_form, reward_form_typed, reward_limits,
 };
 pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
+pub use versus::{
+    VersusAnswer, VersusBoard, VersusGrownUp, VersusMood, VersusOutcome, VersusPlayer, VersusQuiz,
+    VersusScore, VersusSitting, kid_vs_grownups, versus_board,
+};
 
 uniffi::setup_scaffolding!();
 

@@ -14,12 +14,15 @@ import SwiftData
 ///   (off otherwise, so other tests don't see the extra elements).
 /// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
 ///   sticker and a 500-point trip, and 20 points already earned by Kit.
+/// - `-uiTestVersus` (with `-uiTestRewards`): Pat played that earlier
+///   quiz too, and scored 0, so Kit's board has a kid vs. grown-ups tile.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
     static let rewardsFlag = "-uiTestRewards"
     static let voiceOverFlag = "-uiTestVoiceOver"
     static let twoCountriesFlag = "-uiTestTwoCountries"
+    static let versusFlag = "-uiTestVersus"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
@@ -32,7 +35,9 @@ enum UITestLaunch {
             fatalError("UI tests: couldn't open the in-memory store")
         }
         if args.contains(seedFlag) { seed(container.mainContext, two: args.contains(twoCountriesFlag)) }
-        if args.contains(seedFlag), args.contains(rewardsFlag) { seedRewards(container.mainContext) }
+        if args.contains(seedFlag), args.contains(rewardsFlag) {
+            seedRewards(container.mainContext, versus: args.contains(versusFlag))
+        }
         return container
     }
 
@@ -54,20 +59,33 @@ enum UITestLaunch {
     }
 
     @MainActor
-    private static func seedRewards(_ context: ModelContext) {
+    private static func seedRewards(_ context: ModelContext, versus: Bool) {
         context.insert(Reward(name: "Sticker", emoji: "🎁", cost: 15))
         context.insert(Reward(name: "Trip", emoji: "🛝", cost: 500))
-        guard let kid = try? context.fetch(FetchDescriptor<Profile>()).first(where: { !$0.isParent }),
+        let profiles = (try? context.fetch(FetchDescriptor<Profile>())) ?? []
+        guard let kid = profiles.first(where: { !$0.isParent }),
               let quiz = try? context.fetch(FetchDescriptor<QuizSet>()).first else { return }
         // An earlier sitting of some other run, so today's quiz is untouched.
         let attempt = QuizAttempt(profile: kid, quiz: quiz, run: -1, day: 0, number: 1,
                                   startedAt: .now.addingTimeInterval(-86_400 * 3), targets: [])
         attempt.finishedAt = attempt.startedAt
+        attempt.questionCount = 3
         context.insert(attempt)
         context.insert(QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
                                   chosenCountryID: "FRA", correctAnswer: "France", choices: [],
                                   basePoints: 20, multipleChoice: false, askedAt: nil,
                                   answeredAt: attempt.startedAt))
+        if versus, let parent = profiles.first(where: \.isParent) {
+            let theirs = QuizAttempt(profile: parent, quiz: quiz, run: -1, day: 0, number: 1,
+                                     startedAt: attempt.startedAt.addingTimeInterval(60), targets: [])
+            theirs.finishedAt = theirs.startedAt
+            theirs.questionCount = 3
+            context.insert(theirs)
+            context.insert(QuizAnswer(attempt: theirs, countryID: "FRA", kind: .name, chosen: "Spain",
+                                      chosenCountryID: "ESP", correctAnswer: "France", choices: [],
+                                      basePoints: 20, multipleChoice: false, askedAt: nil,
+                                      answeredAt: theirs.startedAt))
+        }
         context.saveOrRollback("seed rewards")
     }
 }

@@ -11,10 +11,12 @@ final class MiMundoUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false) -> XCUIApplication {
+    private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
+                        versus: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
             + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
+            + (versus ? ["-uiTestVersus"] : [])
         app.launch()
         return app
     }
@@ -247,7 +249,24 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(points.waitForExistence(timeout: patient), "Lifetime points, read as one tile")
         XCTAssertTrue(app.descendants(matching: .any)["My best countries. Play a quiz to fill your map!"]
             .exists, "One answer isn't enough to rank a country")
+        XCTAssertFalse(app.descendants(matching: .any)["versusTile"].exists,
+                       "No grown-up played, so no kid vs. grown-ups tile (§3.8)")
         tap(app.buttons["boardDone"])
         XCTAssertTrue(app.buttons["Rewards shop, 20 points to spend"].waitForExistence(timeout: patient))
+    }
+
+    /// Kid vs. grown-ups (§3.8): once a grown-up has played a quiz the kid
+    /// played, the board shows both first tries, read as one tile. Main and
+    /// nightly only (the PR set checks the tile stays hidden).
+    func testKidSeesBeatingAGrownUpOnTheirBoard() {
+        let app = launch(seeded: true, rewards: true, versus: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["boardButton"])
+        let tile = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'Me vs. grown-ups. France test. You beat Pat!'"))
+            .firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: patient), "The tile, with the headline first")
+        XCTAssertTrue(tile.label.contains("You: 20 points"), tile.label)
+        XCTAssertTrue(tile.label.contains("You've beaten a grown-up on 1 quiz!"), tile.label)
     }
 }

@@ -5,17 +5,22 @@ import SwiftUI
 /// A kid's own board (requirements §3.6), opened from their avatar in the
 /// top bar. Only this kid's answers are fetched: siblings never see each
 /// other's scores. Every number comes from one Rust call
-/// (`personal_board`, via `Board.board`); this lays it out.
+/// (`personal_board`, via `Board.board`); this lays it out. Kid vs.
+/// grown-ups (§3.8) adds a tile only once a grown-up has played a quiz
+/// the kid played (`versus_board`, via `Versus.boardTile`).
 struct PersonalBoardView: View {
     let kid: Profile
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
     @Environment(AtlasStore.self) private var atlasStore
     @Environment(GameDayClock.self) private var clock
     @Environment(\.dynamicTypeSize) private var typeSize
     @Query private var answers: [QuizAnswer]
     @Query private var visits: [Visit]
     @State private var speaker = CardSpeaker()
+    /// Loaded when the board opens: nobody can play while it's open.
+    @State private var versus: Versus.BoardTile?
 
     init(kid: Profile) {
         self.kid = kid
@@ -45,6 +50,7 @@ struct PersonalBoardView: View {
         // portrait instead of one in a narrow form sheet.
         .presentationSizing(.page)
         .onDisappear { speaker.stop() }
+        .task { versus = Versus.boardTile(kidID: kid.id, in: context) }
     }
 
     private func content(atlas: Atlas) -> some View {
@@ -64,8 +70,10 @@ struct PersonalBoardView: View {
                     if !board.mostImproved.isEmpty {
                         ImprovedTile(improvements: board.mostImproved, names: names, speaker: speaker)
                     }
-                    // Kid vs. grown-ups (§3.8) will add its "You 42 · Dad 38"
-                    // tile here, after the kid's own tiles.
+                    // After the kid's own tiles; hidden unless a grown-up played.
+                    if let versus {
+                        VersusTile(tile: versus, speaker: speaker)
+                    }
                 }
             }
             .padding(20)
@@ -126,6 +134,9 @@ private struct BoardTile<Content: View>: View {
     let symbol: String
     let tint: Color
     let spoken: String
+    /// What the read-aloud button says, when it differs from VoiceOver's
+    /// words (kid vs. grown-ups leaves the percentages out).
+    var readAloud: String?
     let speaker: CardSpeaker
     @ViewBuilder let content: Content
 
@@ -140,7 +151,7 @@ private struct BoardTile<Content: View>: View {
                 .font(.title3.bold())
                 Spacer(minLength: 8)
                 Button {
-                    speaker.say([spoken])
+                    speaker.say([readAloud ?? spoken])
                 } label: {
                     Image(systemName: "speaker.wave.2.circle.fill")
                         .font(.title)
@@ -157,7 +168,7 @@ private struct BoardTile<Content: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityAction(named: "Read aloud") { speaker.say([spoken]) }
+        .accessibilityAction(named: "Read aloud") { speaker.say([readAloud ?? spoken]) }
     }
 }
 
@@ -185,6 +196,39 @@ private struct BoardStars: View {
         }
         .font(size)
         .accessibilityHidden(true)
+    }
+}
+
+/// Kid vs. grown-ups (§3.8): the latest quiz a grown-up played too, and
+/// how many quizzes the kid beat a grown-up on (hidden at 0).
+private struct VersusTile: View {
+    let tile: Versus.BoardTile
+    let speaker: CardSpeaker
+
+    var body: some View {
+        BoardTile(title: VersusWords.title, symbol: VersusWords.symbol, tint: .purple,
+                  spoken: VersusWords.boardSpoken(tile),
+                  readAloud: VersusWords.boardSpoken(tile, percent: false), speaker: speaker) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(tile.quizTitle)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                VersusScores(quiz: tile.latest)
+                Text(VersusWords.headline(tile.latest))
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let won = VersusWords.quizzesWon(tile.board.quizzesWon) {
+                    Label {
+                        Text(won)
+                    } icon: {
+                        Image(systemName: "trophy.fill").foregroundStyle(.orange)
+                    }
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityIdentifier("versusTile")
     }
 }
 
