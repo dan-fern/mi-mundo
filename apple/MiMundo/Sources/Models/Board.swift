@@ -27,6 +27,12 @@ struct BoardPlaces: Equatable {
 /// is the Rust core's `personal_board` (core/src/board.rs); this turns the
 /// kid's stored answers into its records.
 enum Board {
+    // Only this kid's rows: siblings never see each other's scores. The
+    // board view fetches with these, and the tests check them.
+    static func answers(of kidID: UUID) -> Predicate<QuizAnswer> { #Predicate { $0.profileID == kidID } }
+    static func drawings(of kidID: UUID) -> Predicate<FlagDrawing> { #Predicate { $0.profileID == kidID } }
+    static func visits(of kidID: UUID) -> Predicate<Visit> { #Predicate { $0.childID == kidID } }
+
     /// A kid's answers as `BoardAnswer` records for `personal_board`. The
     /// credit is 100 for a right answer, else a drawn flag's part credit
     /// (`drawingCredits`, with any parent verdict), else 0, as on the quiz
@@ -72,17 +78,30 @@ enum BoardWords {
     static func points(_ points: Int64) -> String { points.formatted() }
     static func thisWeek(_ points: Int64) -> String { "+\(points.formatted()) this week" }
     static let pointsEmpty = "Play a quiz to win your first points!"
+    /// Answers but no points yet (everything to learn so far, or a 4th try).
+    static let pointsNoneYet = "Keep playing to win your first points!"
+    /// The big number, or nil when words show instead of a 0.
+    static func points(_ board: PersonalBoard) -> String? {
+        board.pointsEver > 0 ? points(board.pointsEver) : nil
+    }
+    static func pointsPlaceholder(_ board: PersonalBoard) -> String {
+        board.hasAnswers ? pointsNoneYet : pointsEmpty
+    }
     static func pointsSpoken(_ board: PersonalBoard) -> String {
-        guard board.hasAnswers else { return "\(pointsTitle). \(pointsEmpty)" }
-        return "\(pointsTitle): \(board.pointsEver.formatted()) points ever, "
-            + "\(board.pointsThisWeek.formatted()) this week."
+        guard board.pointsEver > 0 else { return "\(pointsTitle). \(pointsPlaceholder(board))" }
+        let week = board.pointsThisWeek > 0 ? ", \(board.pointsThisWeek.formatted()) this week" : ""
+        return "\(pointsTitle): \(board.pointsEver.formatted()) points ever\(week)."
     }
 
     // MARK: Days
 
     static let daysTitle = "My days"
     static func daysThisWeek(_ days: UInt32) -> String {
-        days == 1 ? "1 day this week" : "\(days) days this week"
+        switch days {
+        case 0: "Your first day this week starts now!"
+        case 1: "1 day this week"
+        default: "\(days) days this week"
+        }
     }
     /// "Now: 3 · Best: 12"; nil when there's no streak yet or now (a broken
     /// streak is never shown as a red 0: the "start one" words show instead).

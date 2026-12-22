@@ -20,27 +20,32 @@ struct RootView: View {
         profiles.first { $0.id == activeID }
     }
 
-    var body: some View {
-        Group {
-            if Persistence.savedDataIsNewer {
-                ContentUnavailableView {
-                    Label("Please update Mi Mundo", systemImage: "arrow.down.app")
-                } description: {
-                    Text("This copy of the app is older than the family's saved data. Install the newest version to carry on. Nothing has been deleted.")
-                }
-            } else if !profiles.contains(where: \.isParent) {
-                FirstRunView { parent in begin(parent) }
-            } else if let active, active.isParent {
-                ParentHomeView(parent: active, onSwitchPlayer: switchPlayer)
-            } else if let active {
-                ChildHomeView(child: active, onSwitchPlayer: switchPlayer)
-            } else {
-                WhoIsPlayingView(
-                    profiles: profiles.filter { !$0.isArchived },
-                    onChoose: begin
-                )
+    /// The screen for the current state. Kept out of `body` so the type
+    /// checker handles the branches and the modifiers separately.
+    @ViewBuilder
+    private var screen: some View {
+        if Persistence.savedDataIsNewer {
+            ContentUnavailableView {
+                Label("Please update Mi Mundo", systemImage: "arrow.down.app")
+            } description: {
+                Text("This copy of the app is older than the family's saved data. Install the newest version to carry on. Nothing has been deleted.")
             }
+        } else if !profiles.contains(where: \.isParent) {
+            FirstRunView { parent in begin(parent) }
+        } else if let active, active.isParent {
+            ParentHomeView(parent: active, onSwitchPlayer: switchPlayer)
+        } else if let active {
+            ChildHomeView(child: active, onSwitchPlayer: switchPlayer)
+        } else {
+            WhoIsPlayingView(
+                profiles: profiles.filter { !$0.isArchived },
+                onChoose: begin
+            )
         }
+    }
+
+    var body: some View {
+        screen
         .animation(.easeInOut, value: activeID)
         .onChange(of: scenePhase) { _, phase in
             switch phase {

@@ -246,6 +246,34 @@ Shows the child's own:
 - Strongest continents
 - Most improved area / continent / country over the last 30 days
 
+How it works (owner's decisions, Dec 2026; built, `personal_board` in
+core/src/board.rs):
+- **Where:** the kid taps their avatar or name in the top bar. Only that
+  kid's answers are read; kids never see each other's scores. Every tile
+  can be read aloud.
+- **Total score** is every point ever earned (a trophy), with "+N this
+  week" (the last 7 game days). It isn't the shop balance, which keeps
+  its bag and "to spend".
+- **Day streak:** "Now: 3 · Best: 12", by the forgiving rule in §3.7.
+  With no streak the board says "Play today to start a streak!", never a
+  red 0.
+- **Strongest** is first-try accuracy: only answers from the first sitting
+  each time a quiz comes up (a retake comes straight after the first try).
+  A nearly right drawn flag (part credit) isn't right, as for the stars. A
+  country ranks after 3 such answers, a continent after 6 from at least 2
+  countries; the board shows the top 5 countries and top 3 continents with
+  1–3 stars (§3.2's 90% / 60%), and only places with something right.
+  Kids see stars, never percentages.
+- **Most improved** compares first tries in the last 30 game days with the
+  30 before, needing at least 3 answers in each. For each of area (the
+  quiz-sized regions, e.g. "Balkans"), continent and country it names the
+  biggest gain that shows as more stars ("You got better at Africa!",
+  stars before → after). Nothing improved: the tile isn't shown.
+- **Empty board:** a new kid sees friendly words on each tile ("Play a quiz
+  to fill your map!"), not zeros.
+- Kid vs. grown-ups (§3.8) will add its row to the board after the kid's
+  own tiles.
+
 ### 3.7 Attendance gauge
 - Shown next to the child's name.
 - Counts days the child **picked their profile** in the last 7 days, capped
@@ -253,6 +281,10 @@ Shows the child's own:
 - A day starts at **11 pm US Eastern time** (America/New_York, so it follows
   daylight saving), wherever the iPad is. The day streak uses the same
   definition.
+- The **day streak** counts days played, and up to 2 missed game days in a
+  row don't break it (rest days are fine, as the 5-of-7 cap says); 3 do.
+  Today isn't missed until it ends. The kid's top bar and the board (§3.6)
+  show the same streak ("4-day streak!"). (Owner's decision, Dec 2026.)
 - The gauge fills up and gets "hotter" in colour as it approaches 5.
 
 ### 3.8 Kid vs. grown-ups

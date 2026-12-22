@@ -232,4 +232,22 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Given \(Date.now.formatted(date: .abbreviated, time: .omitted))"]
             .waitForExistence(timeout: patient), "It moves to History as given")
     }
+
+    /// The personal board (§3.6) opens from the kid's avatar and shows only
+    /// their own points, with friendly words where there's nothing yet.
+    /// In the PR smoke set: about 15 s.
+    func testKidOpensTheirPersonalBoard() {
+        let app = launch(seeded: true, rewards: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["boardButton"])
+        let board = app.descendants(matching: .any)["personalBoard"]
+        XCTAssertTrue(board.waitForExistence(timeout: patient))
+        let points = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH 'My points: 20 points ever'")).firstMatch
+        XCTAssertTrue(points.waitForExistence(timeout: patient), "Lifetime points, read as one tile")
+        XCTAssertTrue(app.descendants(matching: .any)["My best countries. Play a quiz to fill your map!"]
+            .exists, "One answer isn't enough to rank a country")
+        tap(app.buttons["boardDone"])
+        XCTAssertTrue(app.buttons["Rewards shop, 20 points to spend"].waitForExistence(timeout: patient))
+    }
 }

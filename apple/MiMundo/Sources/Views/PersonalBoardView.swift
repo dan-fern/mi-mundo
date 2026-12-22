@@ -21,9 +21,9 @@ struct PersonalBoardView: View {
     init(kid: Profile) {
         self.kid = kid
         let id = kid.id
-        _answers = Query(filter: #Predicate<QuizAnswer> { $0.profileID == id })
-        _drawings = Query(filter: #Predicate<FlagDrawing> { $0.profileID == id })
-        _visits = Query(filter: #Predicate<Visit> { $0.childID == id })
+        _answers = Query(filter: Board.answers(of: id))
+        _drawings = Query(filter: Board.drawings(of: id))
+        _visits = Query(filter: Board.visits(of: id))
     }
 
     var body: some View {
@@ -43,6 +43,9 @@ struct PersonalBoardView: View {
                 }
             }
         }
+        // Page-sized, so the tiles get two columns on an iPad mini in
+        // portrait instead of one in a narrow form sheet.
+        .presentationSizing(.page)
         .onDisappear { speaker.stop() }
     }
 
@@ -184,9 +187,9 @@ private struct PointsTile: View {
     var body: some View {
         BoardTile(title: BoardWords.pointsTitle, symbol: BoardWords.pointsSymbol, tint: .orange,
                   spoken: BoardWords.pointsSpoken(board), speaker: speaker) {
-            if board.hasAnswers {
+            if let points = BoardWords.points(board) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(BoardWords.points(board.pointsEver))
+                    Text(points)
                         .font(.system(.largeTitle, design: .rounded, weight: .heavy))
                         .monospacedDigit()
                     if board.pointsThisWeek > 0 {
@@ -196,7 +199,7 @@ private struct PointsTile: View {
                     }
                 }
             } else {
-                Placeholder(text: BoardWords.pointsEmpty)
+                Placeholder(text: BoardWords.pointsPlaceholder(board))
             }
         }
     }
@@ -216,8 +219,12 @@ private struct DaysTile: View {
                 Text(BoardWords.daysThisWeek(attendance.daysPlayedLast7))
                     .font(.headline)
                 if let words = BoardWords.streak(streak) {
-                    Label(words, systemImage: "star.circle.fill")
-                        .font(.headline)
+                    Label {
+                        Text(words)
+                    } icon: {
+                        Image(systemName: "star.fill").foregroundStyle(.yellow)
+                    }
+                    .font(.headline)
                         .monospacedDigit()
                 } else {
                     Placeholder(text: BoardWords.streakStart(streak))
