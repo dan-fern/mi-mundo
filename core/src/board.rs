@@ -1,0 +1,852 @@
+//! The personal board (requirements §3.6): a kid's own points, streak,
+//! strongest countries and continents, and what they got better at over
+//! the last 30 days. Not a competition: it only ever sees one kid's answers.
+//!
+//! Owner's decisions (Dec 2026):
+//! - **Strength** is first-sitting accuracy: only answers from the first
+//!   sitting each time a quiz comes up (attempt 1), since a retake comes
+//!   straight after the first try. Part credit ("so close", a ¾ mirror
+//!   flag) isn't right, as for the stars ([`crate::results`]).
+//! - A country ranks after [`COUNTRY_MIN_ANSWERS`] such answers, a
+//!   continent after [`CONTINENT_MIN_ANSWERS`] from at least
+//!   [`CONTINENT_MIN_COUNTRIES`] countries. The board shows the top
+//!   [`TOP_COUNTRIES`] and [`TOP_CONTINENTS`], each as 1–3 stars
+//!   ([`crate::quiz::quiz_stars`]), and only places with something right.
+//! - **Most improved** compares first tries in the last
+//!   [`IMPROVEMENT_WINDOW_DAYS`] game days with the same length before
+//!   that, needing [`IMPROVEMENT_MIN_ANSWERS`] answers in each. For each
+//!   level (area, continent, country) it names the biggest gain, and only
+//!   one the kid can see: more stars than before.
+//! - **Points** are everything ever earned (not the shop balance), plus
+//!   what the last 7 game days earned.
+//! - The **streak** forgives rest days ([`crate::attendance::day_streak`]).
+//!
+//! Swift fetches the kid's answers and visits from SwiftData, passes them
+//! here as plain records, and lays out what comes back.
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::attendance::{best_day_streak, day_streak};
+use crate::days::game_day;
+use crate::quiz::quiz_stars;
+use crate::results::{AnswerOutcome, answer_outcome};
+
+/// First-sitting answers a country needs before it can rank.
+pub const COUNTRY_MIN_ANSWERS: u32 = 3;
+/// First-sitting answers a continent needs before it can rank...
+pub const CONTINENT_MIN_ANSWERS: u32 = 6;
+/// ...and how many different countries they must come from.
+pub const CONTINENT_MIN_COUNTRIES: usize = 2;
+/// How many strongest countries the board shows.
+pub const TOP_COUNTRIES: usize = 5;
+/// How many strongest continents the board shows.
+pub const TOP_CONTINENTS: usize = 3;
+/// Length of each "most improved" window, in game days.
+pub const IMPROVEMENT_WINDOW_DAYS: i32 = 30;
+/// First tries needed in each window before a place can count as improved.
+pub const IMPROVEMENT_MIN_ANSWERS: u32 = 3;
+/// "+N this week": today and the 6 game days before it.
+pub const WEEK_DAYS: i32 = 7;
+
+/// One answer of the kid's, as Swift reads it from SwiftData.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BoardAnswer {
+    /// The country asked about (its id in the map data).
+    pub country_id: String,
+    /// The quiz-sized area it's in ("Balkans"), or empty if unknown.
+    pub area: String,
+    /// Its continent ("Europe"), or empty if unknown.
+    pub continent: String,
+    /// Share of the points it earned, in percent (100 = right; see
+    /// [`crate::results::answer_outcome`]).
+    pub credit_percent: u32,
+    /// Which sitting of the quiz this was, counted from 1 each time the
+    /// quiz comes up.
+    pub attempt_number: u32,
+    /// Points it was awarded (a negative value, only in damaged data,
+    /// counts as 0).
+    pub points: i64,
+    /// When it was answered, in Unix seconds.
+    pub answered_at: i64,
+}
+
+/// How strong the kid is at one place.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BoardStrength {
+    /// The country id or the continent name.
+    pub key: String,
+    /// 1–3 ([`crate::quiz::quiz_stars`]).
+    pub stars: u32,
+    /// First-sitting answers that were right, and how many there were.
+    pub right: u32,
+    pub answered: u32,
+}
+
+/// What a "most improved" names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum BoardLevel {
+    /// A quiz-sized area, like "Balkans".
+    Area,
+    Continent,
+    Country,
+}
+
+/// A place the kid got better at: stars before and after.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BoardImprovement {
+    pub level: BoardLevel,
+    /// The area or continent name, or the country id.
+    pub key: String,
+    /// Stars from first tries in the 30 game days before the last 30
+    /// (0–2, since it went up).
+    pub stars_before: u32,
+    /// Stars from first tries in the last 30 game days (1–3).
+    pub stars_after: u32,
+}
+
+/// The day streak, by the forgiving rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
+pub struct BoardStreak {
+    /// Days played in the current streak (0 when there's none).
+    pub now: u32,
+    /// The longest streak ever (at least `now`).
+    pub best: u32,
+}
+
+/// Everything on one kid's personal board, from one call.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PersonalBoard {
+    /// Every point the kid's answers ever earned (not the shop balance).
+    pub points_ever: i64,
+    /// What answers in the last 7 game days earned.
+    pub points_this_week: i64,
+    pub streak: BoardStreak,
+    /// Strongest first, at most [`TOP_COUNTRIES`]. Empty until a country
+    /// has enough answers (Swift shows a friendly placeholder then).
+    pub strongest_countries: Vec<BoardStrength>,
+    /// Strongest first, at most [`TOP_CONTINENTS`].
+    pub strongest_continents: Vec<BoardStrength>,
+    /// At most one per level, in the order area, continent, country.
+    /// Empty when nothing got better (the tile is hidden).
+    pub most_improved: Vec<BoardImprovement>,
+    /// Whether the kid has answered anything at all, for the empty board.
+    pub has_answers: bool,
+}
+
+/// A kid's personal board, from their answers and the game days they
+/// played (`visit_days`), as of game day `today`.
+#[uniffi::export]
+pub fn personal_board(
+    answers: Vec<BoardAnswer>,
+    visit_days: Vec<i32>,
+    today: i32,
+) -> PersonalBoard {
+    let week_start = i64::from(today) - i64::from(WEEK_DAYS) + 1;
+    let mut points_ever = 0i64;
+    let mut points_this_week = 0i64;
+    for answer in &answers {
+        let points = answer.points.max(0);
+        points_ever = points_ever.saturating_add(points);
+        let day = i64::from(game_day(answer.answered_at));
+        if (week_start..=i64::from(today)).contains(&day) {
+            points_this_week = points_this_week.saturating_add(points);
+        }
+    }
+
+    let first_tries: Vec<FirstTry> = answers
+        .iter()
+        .filter(|a| a.attempt_number == 1)
+        .map(FirstTry::from)
+        .collect();
+
+    PersonalBoard {
+        points_ever,
+        points_this_week,
+        streak: BoardStreak {
+            now: day_streak(visit_days.clone(), today),
+            best: best_day_streak(visit_days, today),
+        },
+        strongest_countries: strongest_countries(&first_tries),
+        strongest_continents: strongest_continents(&first_tries),
+        most_improved: most_improved(&first_tries, today),
+        has_answers: !answers.is_empty(),
+    }
+}
+
+/// A first-sitting answer, reduced to what the stats need.
+struct FirstTry<'a> {
+    country: &'a str,
+    area: &'a str,
+    continent: &'a str,
+    right: bool,
+    day: i32,
+}
+
+impl<'a> FirstTry<'a> {
+    /// Where this answer belongs at a level: its area, continent or country.
+    fn key(&self, level: BoardLevel) -> &'a str {
+        match level {
+            BoardLevel::Area => self.area,
+            BoardLevel::Continent => self.continent,
+            BoardLevel::Country => self.country,
+        }
+    }
+}
+
+impl<'a> From<&'a BoardAnswer> for FirstTry<'a> {
+    fn from(answer: &'a BoardAnswer) -> Self {
+        FirstTry {
+            country: &answer.country_id,
+            area: &answer.area,
+            continent: &answer.continent,
+            right: answer_outcome(answer.credit_percent) == AnswerOutcome::Right,
+            day: game_day(answer.answered_at),
+        }
+    }
+}
+
+/// Right answers out of all, for one place.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Tally {
+    right: u32,
+    answered: u32,
+}
+
+impl Tally {
+    fn add(&mut self, right: bool) {
+        self.answered = self.answered.saturating_add(1);
+        if right {
+            self.right = self.right.saturating_add(1);
+        }
+    }
+
+    fn stars(self) -> u32 {
+        quiz_stars(self.right, self.answered)
+    }
+
+    /// Compares accuracy exactly (no floating point): right/answered.
+    fn cmp_accuracy(self, other: Tally) -> Ordering {
+        (u64::from(self.right) * u64::from(other.answered))
+            .cmp(&(u64::from(other.right) * u64::from(self.answered)))
+    }
+}
+
+/// Tallies first tries by a key, skipping empty keys (unknown area or
+/// continent).
+fn tally_by<'a>(
+    first_tries: impl Iterator<Item = &'a FirstTry<'a>>,
+    key: impl Fn(&FirstTry<'a>) -> &'a str,
+) -> BTreeMap<&'a str, Tally> {
+    let mut tallies: BTreeMap<&str, Tally> = BTreeMap::new();
+    for first_try in first_tries {
+        let k = key(first_try);
+        if !k.is_empty() {
+            tallies.entry(k).or_default().add(first_try.right);
+        }
+    }
+    tallies
+}
+
+/// The strongest places: best accuracy first, then more answers (a 6 of 6
+/// beats a 3 of 3), then by key so the order is stable. Places with
+/// nothing right are left out: a kid's "best" should be something they know.
+fn ranked(tallies: BTreeMap<&str, Tally>, top: usize) -> Vec<BoardStrength> {
+    let mut places: Vec<(&str, Tally)> = tallies.into_iter().filter(|(_, t)| t.right > 0).collect();
+    places.sort_by(|(ka, a), (kb, b)| {
+        b.cmp_accuracy(*a)
+            .then(b.answered.cmp(&a.answered))
+            .then(ka.cmp(kb))
+    });
+    places
+        .into_iter()
+        .take(top)
+        .map(|(key, tally)| BoardStrength {
+            key: key.to_string(),
+            stars: tally.stars(),
+            right: tally.right,
+            answered: tally.answered,
+        })
+        .collect()
+}
+
+fn strongest_countries(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
+    let mut tallies = tally_by(first_tries.iter(), |f| f.key(BoardLevel::Country));
+    tallies.retain(|_, t| t.answered >= COUNTRY_MIN_ANSWERS);
+    ranked(tallies, TOP_COUNTRIES)
+}
+
+fn strongest_continents(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
+    let mut countries: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for f in first_tries.iter().filter(|f| !f.continent.is_empty()) {
+        countries.entry(f.continent).or_default().insert(f.country);
+    }
+    let mut tallies = tally_by(first_tries.iter(), |f| f.key(BoardLevel::Continent));
+    tallies.retain(|continent, t| {
+        t.answered >= CONTINENT_MIN_ANSWERS
+            && countries.get(continent).map_or(0, BTreeSet::len) >= CONTINENT_MIN_COUNTRIES
+    });
+    ranked(tallies, TOP_CONTINENTS)
+}
+
+/// For each level, the place whose stars went up most between the 30 game
+/// days before the last 30 and the last 30. Ties go to the bigger gain in
+/// accuracy, then more recent answers, then the key.
+fn most_improved<'a>(first_tries: &'a [FirstTry<'a>], today: i32) -> Vec<BoardImprovement> {
+    let today = i64::from(today);
+    let window = i64::from(IMPROVEMENT_WINDOW_DAYS);
+    let recent = (today - window + 1)..=today;
+    let before = (today - 2 * window + 1)..=(today - window);
+    let in_recent = || {
+        first_tries
+            .iter()
+            .filter(|f| recent.contains(&i64::from(f.day)))
+    };
+    let in_before = || {
+        first_tries
+            .iter()
+            .filter(|f| before.contains(&i64::from(f.day)))
+    };
+
+    [BoardLevel::Area, BoardLevel::Continent, BoardLevel::Country]
+        .into_iter()
+        .filter_map(|level| {
+            let after = tally_by(in_recent(), |f| f.key(level));
+            let earlier = tally_by(in_before(), |f| f.key(level));
+            after
+                .iter()
+                .filter_map(|(k, a)| {
+                    let b = earlier.get(k)?;
+                    let enough = a.answered >= IMPROVEMENT_MIN_ANSWERS
+                        && b.answered >= IMPROVEMENT_MIN_ANSWERS;
+                    (enough && a.stars() > b.stars()).then_some((*k, *b, *a))
+                })
+                .max_by(|(ka, ba, aa), (kb, bb, ab)| {
+                    (aa.stars() - ba.stars())
+                        .cmp(&(ab.stars() - bb.stars()))
+                        .then_with(|| accuracy_gain_cmp((*ba, *aa), (*bb, *ab)))
+                        .then(aa.answered.cmp(&ab.answered))
+                        // Reversed so the alphabetically first key wins.
+                        .then(kb.cmp(ka))
+                })
+                .map(|(k, b, a)| BoardImprovement {
+                    level,
+                    key: k.to_string(),
+                    stars_before: b.stars(),
+                    stars_after: a.stars(),
+                })
+        })
+        .collect()
+}
+
+/// Compares two accuracy gains (after − before) exactly, as fractions.
+fn accuracy_gain_cmp(x: (Tally, Tally), y: (Tally, Tally)) -> Ordering {
+    // gain = r_a/n_a − r_b/n_b = (r_a·n_b − r_b·n_a) / (n_a·n_b)
+    let gain = |(before, after): (Tally, Tally)| {
+        let num = i128::from(after.right) * i128::from(before.answered)
+            - i128::from(before.right) * i128::from(after.answered);
+        let den = i128::from(after.answered) * i128::from(before.answered);
+        (num, den.max(1))
+    };
+    let (nx, dx) = gain(x);
+    let (ny, dy) = gain(y);
+    (nx * dy).cmp(&(ny * dx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+    use chrono_tz::America::New_York;
+    use proptest::prelude::*;
+
+    /// Noon US Eastern on 2026-12-21, game day 20_808 (checked below).
+    const NOON_TODAY: i64 = 1_797_872_400;
+
+    fn today() -> i32 {
+        game_day(NOON_TODAY)
+    }
+
+    /// An answer `days_ago` game days before today, at noon Eastern.
+    fn answer(country: &str, right: bool, days_ago: i64) -> BoardAnswer {
+        BoardAnswer {
+            country_id: country.into(),
+            area: area_of(country).into(),
+            continent: continent_of(country).into(),
+            credit_percent: if right { 100 } else { 0 },
+            attempt_number: 1,
+            points: if right { 10 } else { 0 },
+            answered_at: NOON_TODAY - days_ago * 86_400,
+        }
+    }
+
+    fn area_of(country: &str) -> &'static str {
+        match country {
+            "FR" | "DE" | "BE" => "Western Europe",
+            "ES" | "PT" | "IT" => "Southern Europe",
+            "NG" | "GH" => "West Africa",
+            "KE" | "TZ" => "East Africa",
+            "JP" | "KR" => "East Asia",
+            _ => "",
+        }
+    }
+
+    fn continent_of(country: &str) -> &'static str {
+        match country {
+            "FR" | "DE" | "BE" | "ES" | "PT" | "IT" => "Europe",
+            "NG" | "GH" | "KE" | "TZ" => "Africa",
+            "JP" | "KR" => "Asia",
+            _ => "",
+        }
+    }
+
+    /// `right` right and `wrong` wrong first tries for a country, all
+    /// `days_ago`.
+    fn many(country: &str, right: u32, wrong: u32, days_ago: i64) -> Vec<BoardAnswer> {
+        (0..right)
+            .map(|_| answer(country, true, days_ago))
+            .chain((0..wrong).map(|_| answer(country, false, days_ago)))
+            .collect()
+    }
+
+    fn board(answers: Vec<BoardAnswer>) -> PersonalBoard {
+        personal_board(answers, vec![], today())
+    }
+
+    fn keys(strengths: &[BoardStrength]) -> Vec<&str> {
+        strengths.iter().map(|s| s.key.as_str()).collect()
+    }
+
+    #[test]
+    fn the_test_clock_is_noon_on_the_right_day() {
+        let noon = New_York
+            .with_ymd_and_hms(2026, 12, 21, 12, 0, 0)
+            .single()
+            .unwrap();
+        assert_eq!(noon.timestamp(), NOON_TODAY);
+        assert_eq!(crate::days::game_day_label(today()), "2026-12-21");
+    }
+
+    #[test]
+    fn a_new_kid_has_an_empty_board() {
+        let b = board(vec![]);
+        assert_eq!(
+            b,
+            PersonalBoard {
+                points_ever: 0,
+                points_this_week: 0,
+                streak: BoardStreak::default(),
+                strongest_countries: vec![],
+                strongest_continents: vec![],
+                most_improved: vec![],
+                has_answers: false,
+            }
+        );
+    }
+
+    #[test]
+    fn one_answer_counts_points_but_ranks_nothing() {
+        let b = board(vec![answer("FR", true, 0)]);
+        assert!(b.has_answers);
+        assert_eq!((b.points_ever, b.points_this_week), (10, 10));
+        assert!(b.strongest_countries.is_empty());
+        assert!(b.strongest_continents.is_empty());
+        assert!(b.most_improved.is_empty());
+    }
+
+    #[test]
+    fn points_ever_counts_retakes_and_this_week_only_the_last_seven_days() {
+        let mut answers = vec![
+            answer("FR", true, 0),
+            answer("FR", true, 6),
+            answer("FR", true, 7),
+        ];
+        answers.push(BoardAnswer {
+            attempt_number: 2,
+            ..answer("DE", true, 1)
+        });
+        answers.push(BoardAnswer {
+            points: -50,
+            ..answer("DE", false, 0)
+        });
+        let b = board(answers);
+        assert_eq!(b.points_ever, 40);
+        assert_eq!(b.points_this_week, 30);
+    }
+
+    #[test]
+    fn the_week_starts_at_11pm_eastern() {
+        // 11 pm ET on Dec 14 starts game day Dec 15 (today - 6), the
+        // oldest day of the week; a second earlier is still Dec 14.
+        let start_of_week = New_York
+            .with_ymd_and_hms(2026, 12, 14, 23, 0, 0)
+            .single()
+            .unwrap();
+        let just_before = start_of_week.timestamp() - 1;
+        let answers = vec![
+            BoardAnswer {
+                answered_at: start_of_week.timestamp(),
+                ..answer("FR", true, 0)
+            },
+            BoardAnswer {
+                answered_at: just_before,
+                ..answer("FR", true, 0)
+            },
+        ];
+        assert_eq!(game_day(start_of_week.timestamp()), today() - 6);
+        assert_eq!(board(answers).points_this_week, 10);
+    }
+
+    #[test]
+    fn a_country_needs_three_first_tries_to_rank() {
+        let b = board(many("FR", 2, 0, 1));
+        assert!(b.strongest_countries.is_empty());
+        let b = board(many("FR", 3, 0, 1));
+        assert_eq!(
+            b.strongest_countries,
+            vec![BoardStrength {
+                key: "FR".into(),
+                stars: 3,
+                right: 3,
+                answered: 3
+            }]
+        );
+    }
+
+    #[test]
+    fn retakes_do_not_count_towards_strength() {
+        let mut answers = many("FR", 1, 2, 1);
+        answers.extend((0..5).map(|_| BoardAnswer {
+            attempt_number: 2,
+            ..answer("FR", true, 1)
+        }));
+        let b = board(answers);
+        assert_eq!(b.strongest_countries[0].right, 1);
+        assert_eq!(b.strongest_countries[0].answered, 3);
+        assert_eq!(b.strongest_countries[0].stars, 1);
+    }
+
+    #[test]
+    fn part_credit_is_not_right() {
+        let mut answers = many("FR", 2, 0, 1);
+        answers.push(BoardAnswer {
+            credit_percent: 75,
+            points: 7,
+            ..answer("FR", false, 1)
+        });
+        let b = board(answers);
+        assert_eq!(b.strongest_countries[0].right, 2);
+        assert_eq!(b.strongest_countries[0].stars, 2);
+        // Its points still count.
+        assert_eq!(b.points_ever, 27);
+    }
+
+    #[test]
+    fn countries_rank_by_accuracy_then_answers_then_id() {
+        let mut answers = Vec::new();
+        answers.extend(many("FR", 3, 0, 1)); // 100%, 3
+        answers.extend(many("DE", 6, 0, 1)); // 100%, 6
+        answers.extend(many("BE", 3, 0, 1)); // 100%, 3 (BE before FR)
+        answers.extend(many("ES", 2, 1, 1)); // 67%
+        answers.extend(many("PT", 3, 1, 1)); // 75%
+        answers.extend(many("IT", 1, 3, 1)); // 25%: sixth, left out
+        answers.extend(many("NG", 0, 4, 1)); // nothing right: left out
+        let b = board(answers);
+        assert_eq!(
+            keys(&b.strongest_countries),
+            vec!["DE", "BE", "FR", "PT", "ES"]
+        );
+    }
+
+    #[test]
+    fn nothing_right_ranks_nowhere() {
+        let mut answers = many("FR", 0, 5, 1);
+        answers.extend(many("DE", 0, 5, 1));
+        let b = board(answers);
+        assert!(b.strongest_countries.is_empty());
+        assert!(b.strongest_continents.is_empty());
+    }
+
+    #[test]
+    fn a_continent_needs_six_answers_from_two_countries() {
+        // Six from one country isn't enough.
+        let b = board(many("FR", 6, 0, 1));
+        assert!(b.strongest_continents.is_empty());
+        // Five from two isn't either.
+        let mut answers = many("FR", 3, 0, 1);
+        answers.extend(many("DE", 2, 0, 1));
+        assert!(board(answers.clone()).strongest_continents.is_empty());
+        answers.extend(many("DE", 0, 1, 1));
+        assert_eq!(
+            board(answers).strongest_continents,
+            vec![BoardStrength {
+                key: "Europe".into(),
+                stars: 2,
+                right: 5,
+                answered: 6
+            }]
+        );
+    }
+
+    #[test]
+    fn at_most_three_continents_and_unknown_ones_are_skipped() {
+        let mut answers = Vec::new();
+        for (a, b) in [("FR", "DE"), ("NG", "KE"), ("JP", "KR")] {
+            answers.extend(many(a, 3, 0, 1));
+            answers.extend(many(b, 3, 0, 1));
+        }
+        answers.extend(many("XX", 3, 0, 1));
+        answers.extend(many("YY", 3, 0, 1));
+        let b = board(answers);
+        assert_eq!(
+            keys(&b.strongest_continents),
+            vec!["Africa", "Asia", "Europe"]
+        );
+    }
+
+    #[test]
+    fn improvement_compares_the_last_30_days_with_the_30_before() {
+        let mut answers = many("FR", 1, 2, 40); // 1 star before
+        answers.extend(many("FR", 3, 0, 5)); // 3 stars after
+        let b = board(answers);
+        assert_eq!(
+            b.most_improved,
+            vec![
+                BoardImprovement {
+                    level: BoardLevel::Area,
+                    key: "Western Europe".into(),
+                    stars_before: 1,
+                    stars_after: 3,
+                },
+                BoardImprovement {
+                    level: BoardLevel::Continent,
+                    key: "Europe".into(),
+                    stars_before: 1,
+                    stars_after: 3,
+                },
+                BoardImprovement {
+                    level: BoardLevel::Country,
+                    key: "FR".into(),
+                    stars_before: 1,
+                    stars_after: 3,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn improvement_windows_have_exact_edges() {
+        // Day 29 ago is the oldest "recent" day; 30 and 59 ago are "before";
+        // 60 ago is out of both.
+        let mut answers = many("FR", 0, 3, 30);
+        answers.extend(many("FR", 3, 0, 29));
+        assert_eq!(board(answers).most_improved.len(), 3);
+
+        let mut answers = many("FR", 0, 3, 59);
+        answers.extend(many("FR", 3, 0, 0));
+        assert_eq!(board(answers).most_improved.len(), 3);
+
+        let mut answers = many("FR", 0, 3, 60);
+        answers.extend(many("FR", 3, 0, 0));
+        assert!(board(answers).most_improved.is_empty());
+    }
+
+    #[test]
+    fn improvement_needs_three_answers_in_each_window() {
+        let mut answers = many("FR", 0, 2, 40);
+        answers.extend(many("FR", 3, 0, 5));
+        assert!(board(answers).most_improved.is_empty());
+        let mut answers = many("FR", 0, 3, 40);
+        answers.extend(many("FR", 2, 0, 5));
+        assert!(board(answers).most_improved.is_empty());
+    }
+
+    #[test]
+    fn improvement_must_show_in_the_stars() {
+        // 60% -> 80% is a gain, but both are 2 stars.
+        let mut answers = many("FR", 3, 2, 40);
+        answers.extend(many("FR", 4, 1, 5));
+        assert!(board(answers).most_improved.is_empty());
+        // Getting worse is never an improvement.
+        let mut answers = many("FR", 3, 0, 40);
+        answers.extend(many("FR", 0, 3, 5));
+        assert!(board(answers).most_improved.is_empty());
+    }
+
+    #[test]
+    fn improvement_ignores_retakes() {
+        let mut answers = many("FR", 0, 3, 40);
+        answers.extend((0..3).map(|_| BoardAnswer {
+            attempt_number: 2,
+            ..answer("FR", true, 5)
+        }));
+        assert!(board(answers).most_improved.is_empty());
+    }
+
+    #[test]
+    fn the_biggest_star_gain_wins_each_level() {
+        let mut answers = many("FR", 2, 1, 40); // 2 -> 3
+        answers.extend(many("FR", 3, 0, 5));
+        answers.extend(many("NG", 0, 3, 40)); // 0 -> 3
+        answers.extend(many("NG", 3, 0, 5));
+        let b = board(answers);
+        let country = b
+            .most_improved
+            .iter()
+            .find(|i| i.level == BoardLevel::Country)
+            .unwrap();
+        assert_eq!(
+            (
+                country.key.as_str(),
+                country.stars_before,
+                country.stars_after
+            ),
+            ("NG", 0, 3)
+        );
+        let continent = b
+            .most_improved
+            .iter()
+            .find(|i| i.level == BoardLevel::Continent)
+            .unwrap();
+        assert_eq!(continent.key, "Africa");
+    }
+
+    #[test]
+    fn equal_star_gains_go_to_the_bigger_accuracy_gain_then_the_first_key() {
+        // Both 1 -> 3 stars; DE went from 1/4 and FR from 1/3: DE gained more.
+        let mut answers = many("FR", 1, 2, 40);
+        answers.extend(many("FR", 3, 0, 5));
+        answers.extend(many("DE", 1, 3, 40));
+        answers.extend(many("DE", 3, 0, 5));
+        let b = board(answers.clone());
+        let country = b
+            .most_improved
+            .iter()
+            .find(|i| i.level == BoardLevel::Country)
+            .unwrap();
+        assert_eq!(country.key, "DE");
+        // Exactly equal: the alphabetically first wins.
+        let mut answers = many("FR", 1, 2, 40);
+        answers.extend(many("FR", 3, 0, 5));
+        answers.extend(many("BE", 1, 2, 40));
+        answers.extend(many("BE", 3, 0, 5));
+        let b = board(answers);
+        let country = b
+            .most_improved
+            .iter()
+            .find(|i| i.level == BoardLevel::Country)
+            .unwrap();
+        assert_eq!(country.key, "BE");
+    }
+
+    #[test]
+    fn the_streak_comes_from_visits_by_the_forgiving_rule() {
+        let t = today();
+        let b = personal_board(vec![], vec![t, t - 2, t - 3, t - 10], t);
+        assert_eq!(b.streak, BoardStreak { now: 3, best: 3 });
+        assert!(!b.has_answers);
+    }
+
+    #[test]
+    fn unknown_area_is_left_out_of_areas_only() {
+        let mut answers: Vec<BoardAnswer> = many("FR", 0, 3, 40)
+            .into_iter()
+            .chain(many("FR", 3, 0, 5))
+            .map(|a| BoardAnswer {
+                area: String::new(),
+                ..a
+            })
+            .collect();
+        answers.sort_by_key(|a| a.answered_at);
+        let levels: Vec<BoardLevel> = board(answers)
+            .most_improved
+            .iter()
+            .map(|i| i.level)
+            .collect();
+        assert_eq!(levels, vec![BoardLevel::Continent, BoardLevel::Country]);
+    }
+
+    fn arb_answer() -> impl Strategy<Value = BoardAnswer> {
+        (
+            prop::sample::select(vec!["FR", "DE", "BE", "NG", "KE", "JP", "XX"]),
+            prop::sample::select(vec![0u32, 50, 75, 100]),
+            1u32..4,
+            -5i64..200,
+            0i64..90,
+            0i64..86_400,
+        )
+            .prop_map(
+                |(country, credit, attempt, points, days_ago, secs)| BoardAnswer {
+                    credit_percent: credit,
+                    attempt_number: attempt,
+                    points,
+                    answered_at: NOON_TODAY - days_ago * 86_400 + secs - 43_200,
+                    ..answer(country, false, 0)
+                },
+            )
+    }
+
+    proptest! {
+        #[test]
+        fn the_board_keeps_its_limits(answers in prop::collection::vec(arb_answer(), 0..80)) {
+            let b = board(answers.clone());
+            prop_assert!(b.strongest_countries.len() <= TOP_COUNTRIES);
+            prop_assert!(b.strongest_continents.len() <= TOP_CONTINENTS);
+            prop_assert!(b.most_improved.len() <= 3);
+            prop_assert!(b.points_this_week <= b.points_ever);
+            prop_assert!(b.points_this_week >= 0);
+            prop_assert_eq!(b.has_answers, !answers.is_empty());
+            for s in b.strongest_countries.iter().chain(&b.strongest_continents) {
+                prop_assert!((1..=3).contains(&s.stars));
+                prop_assert!(s.right >= 1 && s.right <= s.answered);
+                prop_assert_eq!(s.stars, quiz_stars(s.right, s.answered));
+            }
+            for c in &b.strongest_countries {
+                prop_assert!(c.answered >= COUNTRY_MIN_ANSWERS);
+            }
+            for c in &b.strongest_continents {
+                prop_assert!(c.answered >= CONTINENT_MIN_ANSWERS);
+            }
+            for i in &b.most_improved {
+                prop_assert!(i.stars_after > i.stars_before);
+                prop_assert!(i.stars_after <= 3);
+            }
+        }
+
+        #[test]
+        fn strongest_are_sorted_by_accuracy(answers in prop::collection::vec(arb_answer(), 0..80)) {
+            let b = board(answers);
+            for list in [&b.strongest_countries, &b.strongest_continents] {
+                for pair in list.windows(2) {
+                    let (x, y) = (&pair[0], &pair[1]);
+                    prop_assert!(
+                        u64::from(x.right) * u64::from(y.answered)
+                            >= u64::from(y.right) * u64::from(x.answered)
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn order_does_not_change_the_board(answers in prop::collection::vec(arb_answer(), 0..60)) {
+            let mut reversed = answers.clone();
+            reversed.reverse();
+            prop_assert_eq!(board(answers), board(reversed));
+        }
+
+        #[test]
+        fn retakes_change_only_the_points(
+            answers in prop::collection::vec(arb_answer(), 0..60),
+            retakes in prop::collection::vec(arb_answer(), 0..20),
+        ) {
+            let base = board(answers.clone());
+            let mut more = answers;
+            more.extend(retakes.into_iter().map(|a| BoardAnswer { attempt_number: 2, ..a }));
+            let with = board(more);
+            prop_assert_eq!(base.strongest_countries, with.strongest_countries);
+            prop_assert_eq!(base.strongest_continents, with.strongest_continents);
+            prop_assert_eq!(base.most_improved, with.most_improved);
+            prop_assert!(with.points_ever >= base.points_ever);
+        }
+    }
+}

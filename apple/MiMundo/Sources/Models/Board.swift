@@ -1,0 +1,136 @@
+import Foundation
+import MiMundoCore
+import SwiftData
+import SwiftUI
+
+/// The area ("Balkans") and continent of each country, by its id in the
+/// map data, for the personal board's strongest and most-improved places.
+struct BoardPlaces: Equatable {
+    var area: [String: String] = [:]
+    var continent: [String: String] = [:]
+
+    init(area: [String: String] = [:], continent: [String: String] = [:]) {
+        self.area = area
+        self.continent = continent
+    }
+
+    init(atlas: Atlas) {
+        for country in atlas.countries {
+            let id = country.meta.id
+            continent[id] = country.meta.continent
+            if let region = country.facts?.region { area[id] = region }
+        }
+    }
+}
+
+/// The personal board (requirements §3.6). Every number and choice on it
+/// is the Rust core's `personal_board` (core/src/board.rs); this turns the
+/// kid's stored answers into its records.
+enum Board {
+    /// A kid's answers as `BoardAnswer` records for `personal_board`. The
+    /// credit is 100 for a right answer, else a drawn flag's part credit
+    /// (`drawingCredits`, with any parent verdict), else 0, as on the quiz
+    /// end screen.
+    static func records(answers: [QuizAnswer], drawingCredits: [UUID: Int],
+                        places: BoardPlaces) -> [BoardAnswer] {
+        answers.map { answer in
+            let credit = answer.correct ? 100 : (drawingCredits[answer.id] ?? 0)
+            return BoardAnswer(
+                countryId: answer.countryID,
+                area: places.area[answer.countryID] ?? "",
+                continent: places.continent[answer.countryID] ?? "",
+                creditPercent: UInt32(clamping: max(credit, 0)),
+                attemptNumber: UInt32(clamping: max(answer.attemptNumber, 0)),
+                points: Int64(answer.pointsAwarded),
+                answeredAt: Int64(answer.answeredAt.timeIntervalSince1970.rounded(.down)))
+        }
+    }
+
+    /// The credit of each drawn flag, by answer, from the kid's drawings.
+    static func drawingCredits(_ drawings: [FlagDrawing]) -> [UUID: Int] {
+        Dictionary(drawings.map { ($0.answerID, $0.creditPercent) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// A kid's board: calls `personal_board` (core/src/board.rs).
+    static func board(answers: [QuizAnswer], drawings: [FlagDrawing], visitDays: [Int32],
+                      today: Int32, places: BoardPlaces) -> PersonalBoard {
+        personalBoard(
+            answers: records(answers: answers, drawingCredits: drawingCredits(drawings), places: places),
+            visitDays: visitDays, today: today)
+    }
+}
+
+/// What the board says, kept apart from the layout so it can be tested.
+/// Kids see stars and counts, never percentages (UX review §3.6).
+enum BoardWords {
+    static let title = "My board"
+
+    // MARK: Points (a trophy: lifetime points, not the shop's bag)
+
+    static let pointsTitle = "My points"
+    static let pointsSymbol = "trophy.fill"
+    static func points(_ points: Int64) -> String { points.formatted() }
+    static func thisWeek(_ points: Int64) -> String { "+\(points.formatted()) this week" }
+    static let pointsEmpty = "Play a quiz to win your first points!"
+    static func pointsSpoken(_ board: PersonalBoard) -> String {
+        guard board.hasAnswers else { return "\(pointsTitle). \(pointsEmpty)" }
+        return "\(pointsTitle): \(board.pointsEver.formatted()) points ever, "
+            + "\(board.pointsThisWeek.formatted()) this week."
+    }
+
+    // MARK: Days
+
+    static let daysTitle = "My days"
+    static func daysThisWeek(_ days: UInt32) -> String {
+        days == 1 ? "1 day this week" : "\(days) days this week"
+    }
+    /// "Now: 3 · Best: 12"; nil when there's no streak yet or now (a broken
+    /// streak is never shown as a red 0: the "start one" words show instead).
+    static func streak(_ streak: BoardStreak) -> String? {
+        guard streak.now > 0 else { return nil }
+        return "Now: \(streak.now) · Best: \(streak.best)"
+    }
+    static func streakStart(_ streak: BoardStreak) -> String {
+        streak.best > 0 ? "Best: \(streak.best). Play today to start a new streak!"
+            : "Play today to start a streak!"
+    }
+    static func daysSpoken(daysThisWeek days: UInt32, streak: BoardStreak) -> String {
+        let streakWords = Self.streak(streak).map {
+            _ in "Your streak is \(streak.now), and your best is \(streak.best)."
+        } ?? streakStart(streak)
+        return "\(daysTitle): \(daysThisWeek(days)). \(streakWords)"
+    }
+
+    // MARK: Places
+
+    static let countriesTitle = "My best countries"
+    static let countriesEmpty = "Play a quiz to fill your map!"
+    static let continentsTitle = "My continents"
+    static let continentsEmpty = "Keep playing to see your best continents."
+    static let improvedTitle = "Getting better at"
+
+    static func starsSpoken(_ stars: UInt32) -> String { stars == 1 ? "1 star" : "\(stars) stars" }
+
+    static func placesSpoken(title: String, _ places: [(name: String, stars: UInt32)], empty: String) -> String {
+        guard !places.isEmpty else { return "\(title). \(empty)" }
+        return "\(title): " + places.map { "\($0.name), \(starsSpoken($0.stars))" }.joined(separator: "; ") + "."
+    }
+
+    static func improved(_ name: String) -> String { "You got better at \(name)!" }
+    static func improvedSpoken(_ name: String, before: UInt32, after: UInt32) -> String {
+        "\(improved(name)) From \(starsSpoken(before)) to \(starsSpoken(after))."
+    }
+
+    // MARK: Empty board
+
+    static let welcome = "Play a quiz to fill your board!"
+}
+
+/// The streak in the kid's top bar. It's the same forgiving streak as the
+/// board (`day_streak` in core/src/attendance.rs: rest days don't break
+/// it), so it says "streak", not "in a row".
+enum StreakWords {
+    static func short(_ days: UInt32) -> String { "\(days)" }
+    static func long(_ days: UInt32) -> String { "\(days)-day streak!" }
+    static func spoken(_ days: UInt32) -> String { "\(days) day streak" }
+}
