@@ -1331,4 +1331,21 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_sitting_with_no_questions_is_not_complete_unless_finished() {
+        let mut kid = sitting(KID, 1, 1, 10);
+        kid.finished = false;
+        kid.question_count = 0;
+        // Dad's asked none either, so only the kid's being unfinished can
+        // hide the comparison.
+        let mut dad = sitting(DAD, 1, 1, 20);
+        dad.question_count = 0;
+        assert_eq!(
+            compare(&[(kid.clone(), 0, 0), (dad.clone(), 0, 0)], 1),
+            None
+        );
+        kid.finished = true;
+        assert!(compare(&[(kid, 0, 0), (dad, 0, 0)], 1).is_some());
+    }
 }

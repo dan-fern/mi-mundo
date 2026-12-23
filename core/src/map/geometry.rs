@@ -298,4 +298,46 @@ mod tests {
         assert!(simplify_ring(&[], 1.0).is_empty());
         assert_eq!(simplify_ring(&[3.0, 4.0], 1.0), [3.0, 4.0]);
     }
+
+    #[test]
+    fn bounds_area_is_width_times_height_away_from_the_origin() {
+        let b = Bounds {
+            min_x: 1.0,
+            min_y: 2.0,
+            max_x: 4.0,
+            max_y: 7.0,
+        };
+        assert_eq!(b.area(), 15.0);
+    }
+
+    #[test]
+    fn slanted_edges_off_the_origin_are_followed() {
+        // A tilted square with sides of 5. For each edge, a point a fifth of
+        // the way along it, then half a unit to either side.
+        let tilted = vec![vec![10.0, 20.0, 14.0, 23.0, 11.0, 27.0, 7.0, 24.0]];
+        for (x, y, nx, ny) in [
+            (10.8, 20.6, 0.6, -0.8),
+            (13.4, 23.8, 0.8, 0.6),
+            (10.2, 26.4, -0.6, 0.8),
+            (7.6, 23.2, -0.8, -0.6),
+        ] {
+            let (ox, oy): (f32, f32) = (0.5 * nx, 0.5 * ny);
+            assert!(point_in_rings(&tilted, x - ox, y - oy), "inside {x},{y}");
+            assert!(!point_in_rings(&tilted, x + ox, y + oy), "outside {x},{y}");
+        }
+    }
+
+    #[test]
+    fn a_ring_of_three_points_need_not_repeat_the_first() {
+        let triangle = vec![vec![0.0, 0.0, 4.0, 0.0, 0.0, 4.0]];
+        assert!(point_in_rings(&triangle, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_point_on_a_shared_border_is_in_the_eastern_country_only() {
+        let west = vec![square(0.0, 0.0, 10.0)];
+        let east = vec![square(10.0, 0.0, 10.0)];
+        assert!(!point_in_rings(&west, 10.0, 5.0));
+        assert!(point_in_rings(&east, 10.0, 5.0));
+    }
 }

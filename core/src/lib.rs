@@ -69,3 +69,16 @@ uniffi::setup_scaffolding!();
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_core_version_is_three_numbers() {
+        let version = crate::core_version();
+        let parts: Vec<&str> = version.split('.').collect();
+        assert!(
+            parts.len() == 3 && parts.iter().all(|p| p.parse::<u32>().is_ok()),
+            "{version:?}"
+        );
+    }
+}
