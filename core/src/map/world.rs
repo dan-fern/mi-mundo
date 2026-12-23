@@ -88,7 +88,7 @@ impl std::error::Error for MapError {}
 
 #[derive(uniffi::Object)]
 pub struct World {
-    countries: Vec<CountryData>,
+    pub(super) countries: Vec<CountryData>,
     bounds: Vec<Bounds>,
 }
 

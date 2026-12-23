@@ -35,6 +35,26 @@ pub fn equal_earth(lon_deg: f64, lat_deg: f64) -> (f64, f64) {
     (x, -y) // screen orientation: north up means y decreases northward
 }
 
+/// How wide the whole world is (360° of longitude) at map height `y`: the
+/// projection run backwards for the latitude, then forwards for the width.
+/// `y` past a pole counts as the pole.
+pub fn world_width_at(y: f64) -> f64 {
+    // y(θ) is smooth and always rising, so Newton's method lands in a few
+    // steps from θ ≈ y / A1.
+    let y = y.abs().min(-equal_earth(0.0, 90.0).1);
+    let mut theta = y / A1;
+    for _ in 0..6 {
+        let t2 = theta * theta;
+        let t6 = t2 * t2 * t2;
+        let off = theta * (A1 + A2 * t2 + t6 * (A3 + A4 * t2)) - y;
+        theta -= off / (A1 + 3.0 * A2 * t2 + t6 * (7.0 * A3 + 9.0 * A4 * t2));
+    }
+    let t2 = theta * theta;
+    let t6 = t2 * t2 * t2;
+    4.0 * 3f64.sqrt() * std::f64::consts::PI * libm::cos(theta)
+        / (3.0 * (9.0 * A4 * t6 * t2 + 7.0 * A3 * t6 + 3.0 * A2 * t2 + A1))
+}
+
 /// Projects longitude/latitude (degrees) for Swift, e.g. to place a marker.
 #[uniffi::export]
 pub fn project(lon_deg: f64, lat_deg: f64) -> MapPoint {

@@ -41,6 +41,8 @@ struct QuizPlayView: View {
     @State private var wrongPick: UInt32?
     @State private var camera = MapCamera()
     @State private var fit: MapFit?
+    /// The middle of the map for this quiz: 0 unless its edge would split it.
+    @State private var quizMeridian: Double = 0
     @State private var cardOnLeadingSide = false
     /// Card frames by question, so an outgoing card can't leave its frame
     /// behind as the "keep labels away from here" rect.
@@ -371,9 +373,7 @@ struct QuizPlayView: View {
             answered[id, default: [:]][kind] = answer.correct ? 100 : (drawingCredit[answer.id] ?? 0)
             points += answer.pointsAwarded
         }
-        if let bounds = Self.bounds(of: targets.map(\.country)) {
-            fit = MapFit(rect: bounds)
-        }
+        fit = wholeQuiz() ?? fit
         if remaining == 0 { finish() }
     }
 
@@ -381,6 +381,17 @@ struct QuizPlayView: View {
     /// Guiana and Réunion, Russia without the far side of the ±180° line).
     private static func bounds(of countries: [AtlasCountry]) -> CGRect? {
         countries.map(\.mainBounds).reduce(nil) { $0?.union($1) ?? $1 }
+    }
+
+    /// Where to look to see the whole quiz. Usually on the usual map; the
+    /// core's `quiz_spin` turns it when its edge would split the countries.
+    private func wholeQuiz(token: Int = 0) -> MapFit? {
+        let countries = targets.map(\.country)
+        if let spin = atlasStore.atlas?.world.quizSpin(countries: countries.map(\.id)) {
+            quizMeridian = spin.meridian
+            return MapFit(rect: CGRect(spin.rect), meridian: spin.meridian, token: token)
+        }
+        return Self.bounds(of: countries).map { MapFit(rect: $0, token: token) }
     }
 
     private func tapped(_ country: AtlasCountry) {
@@ -546,9 +557,7 @@ struct QuizPlayView: View {
             QuizPlay.finish(attempt, in: context)
             versus = Versus.endScreen(for: attempt, in: context)
         }
-        if let bounds = Self.bounds(of: targets.map(\.country)) {
-            fit = MapFit(rect: bounds, token: (fit?.token ?? 0) + 1)
-        }
+        fit = wholeQuiz(token: (fit?.token ?? 0) + 1) ?? fit
         withAnimation(reduceMotion ? nil : .spring(duration: 0.4)) { showingSummary = true }
     }
 
@@ -556,14 +565,16 @@ struct QuizPlayView: View {
     /// view. Tiny islands and city states are hard to find and to tap. The
     /// card then opens on the side away from where the country lands.
     private func findOne() {
+        guard let atlas = atlasStore.atlas else { return }
         let pending = targets.filter { !isDone($0) }
         let center = camera.center
+        let shown = atlas.spun(to: camera.meridian)
         let distance = { (t: QuizTarget) -> CGFloat in
-            hypot(t.country.mainBounds.midX - center.x, t.country.mainBounds.midY - center.y)
+            let box = shown.countries[Int(t.id)].mainBounds
+            return hypot(box.midX - center.x, box.midY - center.y)
         }
-        guard let nearest = pending.min(by: { distance($0) < distance($1) }),
-              let atlas = atlasStore.atlas else { return }
-        let bounds = nearest.country.mainBounds
+        guard let nearest = pending.min(by: { distance($0) < distance($1) }) else { return }
+        let bounds = atlas.spun(to: quizMeridian).countries[Int(nearest.id)].mainBounds
         // Room around it to see its neighbours: a big country fills most
         // of the view, a tiny one sits in a small region around it.
         let side = max(max(bounds.width, bounds.height) * 1.6, 0.35)
@@ -574,7 +585,7 @@ struct QuizPlayView: View {
                 .applying(layout.mapToScreen(layout.camera(fitting: rect)))
             cardOnLeadingSide = landed.x > viewSize.width / 2
         }
-        fit = MapFit(rect: rect, token: (fit?.token ?? 0) + 1)
+        fit = MapFit(rect: rect, meridian: quizMeridian, token: (fit?.token ?? 0) + 1)
         ask(nearest)
     }
 }

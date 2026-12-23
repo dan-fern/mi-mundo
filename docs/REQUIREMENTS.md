@@ -55,6 +55,18 @@ Age-agnostic — fun for a young child, still useful for an adult.
   **no built-in country labels**, so the map never gives quiz answers away.
 - Tap any country to see a card with: name, capital, flag, approximate
   population, top 1–3 languages, 1–3 major landmarks.
+- **Spinning the world (prototype, to be judged on the iPad):** the map
+  starts centred on 0°, as always. Dragging sideways with the whole world
+  showing turns it, so the Pacific can be in the middle; zoomed in, a drag
+  pans, and turns the world only once it reaches the edge. The house button
+  goes back to the usual view, and the globe button turns to the Americas,
+  Europe and Africa, Asia or the Pacific. A quiz turns the map only when its
+  countries would be split by the edge and fit in 140° of longitude (owner
+  decision, Dec 2026: Oceania does, Japan and the USA don't); a sliver
+  of one country (Russia's tip) doesn't count. Turning
+  draws simpler outlines, then the detailed ones once it stops; with Reduce
+  Motion the buttons jump instead of turning. VoiceOver says which side of
+  the world a turned map is centred on.
 - When zoomed in far enough, show major rivers, lakes, mountain ranges,
   peaks and deserts, with their names. Bigger features appear first
   (Natural Earth's own zoom hints).

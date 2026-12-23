@@ -1,3 +1,4 @@
+import MiMundoCore
 import SwiftUI
 import XCTest
 @testable import MiMundo
@@ -203,6 +204,14 @@ final class MapAccessibilityTests: XCTestCase {
         XCTAssertEqual(MapAccessibility.value(camera: MapCamera(center: .zero, zoom: 4.2), listedCount: 1),
                        "Zoomed in 4.2 times, 1 country in view")
         XCTAssertEqual(MapAccessibility.value(camera: MapCamera(), listedCount: nil), "Whole world")
+        var turned = MapCamera()
+        turned.meridian = meridianOfSide(side: .asia)
+        XCTAssertEqual(MapAccessibility.value(camera: turned, listedCount: 40),
+                       "Whole world, centred on Asia, 40 countries in view")
+        turned.meridian = meridianOfSide(side: .pacific)
+        turned.zoom = 4
+        XCTAssertEqual(MapAccessibility.value(camera: turned, listedCount: nil),
+                       "Zoomed in 4 times on a map centred on the Pacific")
     }
 
     /// Zoom actions use the same camera functions as the buttons.

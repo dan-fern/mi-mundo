@@ -142,13 +142,19 @@ enum MapAccessibility {
             : "World map"
     }
 
-    /// How far in the map is and how many countries are listed, spoken
-    /// again each time a zoom action changes it.
+    /// How far in the map is, which side of the world a turned map faces and
+    /// how many countries are listed, spoken again each time one changes.
     static func value(camera: MapCamera, listedCount: Int?) -> String {
         // The whole world is the core's minimum zoom (`camera_zoom_limits`).
-        let zoom = camera.zoom < MapCamera.minZoom * 1.05
+        var zoom = camera.zoom < MapCamera.minZoom * 1.05
             ? "Whole world"
             : "Zoomed in \(zoomText(camera.zoom)) times"
+        if let side = sideFacing(meridian: camera.meridian) {
+            // Zoomed in, the middle of the screen can be somewhere else.
+            zoom += camera.zoom < MapCamera.minZoom * 1.05
+                ? ", centred on \(side.titleInSentence)"
+                : " on a map centred on \(side.titleInSentence)"
+        }
         return listedCount.map { "\(zoom), \(countries($0)) in view" } ?? zoom
     }
 

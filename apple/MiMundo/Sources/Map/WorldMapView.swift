@@ -6,6 +6,9 @@ import SwiftUI
 struct MapCamera: Equatable, Sendable {
     var center: CGPoint = .zero
     var zoom: CGFloat = 1
+    /// The longitude in the middle of the map, in degrees: 0 is the usual
+    /// map. Spinning changes it (the core's `map::spin`); it may pass ±180.
+    var meridian: Double = 0
 
     // The Rust core's limits (`camera_zoom_limits`, kept by
     // `camera_clamped`), for the zoom buttons' enabled state.
@@ -57,7 +60,9 @@ enum QuizMark: Equatable, Sendable {
 /// Asks the map to move so a map rectangle fills the view. Change `token`
 /// to ask again (the map also fits once when it first appears).
 struct MapFit: Equatable {
+    /// On the map centred on `meridian`.
     var rect: CGRect
+    var meridian: Double = 0
     var token = 0
 }
 
@@ -111,6 +116,11 @@ struct WorldMapView: View {
     /// clears the baseline so the next gesture can never jump.
     @GestureState private var gestureActive = false
 
+    /// Dragging has turned the world, and the finger is still down.
+    private var isSpinning: Bool {
+        gesture.map { $0.camera.meridian != camera.meridian } ?? false
+    }
+
     private struct GestureBaseline {
         var camera: MapCamera
         /// Drag translation already folded into `camera` (rebased when a
@@ -133,7 +143,8 @@ struct WorldMapView: View {
                                    covered: insets.avoid + [Self.controlsRect(in: size)],
                                    chosen: chosen, showsCountryNames: showsCountryNames,
                                    namedCountries: namedCountries, marks: marks,
-                                   quizHighlight: quizHighlight)
+                                   quizHighlight: quizHighlight,
+                                   isSpinning: isSpinning, restingMeridian: camera.meridian)
             // Map labels are already big; past this they mostly collide
             // and vanish, so they stop growing (the card keeps growing).
             let touchable = interactive(canvas.dynamicTypeSize(...DynamicTypeSize.xxxLarge), size: size)
@@ -158,19 +169,20 @@ struct WorldMapView: View {
             .onChange(of: size) { oldSize, newSize in
                 // Turning the iPad at the home view moves to the new
                 // size's home view (portrait and landscape differ).
-                let atHome = camera == MapCamera() || camera == layout(oldSize).home()
-                if let fit, camera == layout(oldSize).camera(fitting: fit.rect) {
+                // Whichever side of the world it shows, it stays there.
+                let atHome = camera == MapCamera() || camera == layout(oldSize).home(meridian: camera.meridian)
+                if let fit, camera == layout(oldSize).camera(for: fit, from: camera) {
                     // Not moved since it was fitted: fit the new size too.
-                    camera = layout(newSize).camera(fitting: fit.rect)
+                    camera = layout(newSize).camera(for: fit, from: camera)
                 } else {
-                    camera = atHome ? layout(newSize).home() : layout(newSize).clamped(camera)
+                    camera = atHome ? layout(newSize).home(meridian: camera.meridian) : layout(newSize).clamped(camera)
                 }
             }
             .onAppear {
                 if let fit {
                     guard fit != fitted else { return }
                     fitted = fit
-                    camera = layout(size).camera(fitting: fit.rect)
+                    camera = layout(size).camera(for: fit, from: camera)
                 } else if camera == MapCamera() {
                     // Never moved yet: start at the home view.
                     camera = layout(size).home()
@@ -179,7 +191,7 @@ struct WorldMapView: View {
             .onChange(of: fit) { _, fit in
                 guard let fit else { return }
                 fitted = fit
-                let target = layout(size).camera(fitting: fit.rect)
+                let target = layout(size).camera(for: fit, from: camera)
                 if reduceMotion {
                     camera = target
                 } else {
@@ -215,7 +227,7 @@ struct WorldMapView: View {
         // 56 pt buttons, 12 pt apart, 20 pt padding (+12 pt more below).
         let button: CGFloat = 56
         let width: CGFloat = button + 40
-        let height: CGFloat = button * 3 + 24 + 52
+        let height: CGFloat = button * 4 + 36 + 52
         return CGRect(x: 0, y: size.height - height, width: width, height: height)
     }
 
@@ -227,10 +239,25 @@ struct WorldMapView: View {
         VStack(spacing: 12) {
             mapButton("plus.magnifyingglass", label: "Zoom in") { zoom(by: 2, size: size) }
             mapButton("minus.magnifyingglass", label: "Zoom out") { zoom(by: 0.5, size: size) }
-            mapButton("globe.americas.fill", label: Self.homeLabel) { goHome(size: size) }
+            sidesMenu(size: size)
+            mapButton("house.fill", label: Self.homeLabel) { goHome(size: size) }
         }
         .padding(20)
         .padding(.bottom, 12)
+    }
+
+    /// Turns the world to one side of it: "The Americas", "Asia"…
+    private func sidesMenu(size: CGSize) -> some View {
+        Menu {
+            ForEach(WorldSide.all, id: \.self) { side in
+                Button(side.title, systemImage: side.symbol) { show(side, size: size) }
+            }
+        } label: {
+            mapButtonFace("globe")
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel(Self.sidesLabel)
     }
 
     // MARK: Without gestures (VoiceOver, Switch Control)
@@ -260,7 +287,7 @@ struct WorldMapView: View {
 
     private func accessibilityElements(_ size: CGSize) -> [MapElement] {
         guard listsCountries else { return [] }
-        return MapAccessibility.elements(atlas: atlas, layout: layout(size), camera: camera,
+        return MapAccessibility.elements(atlas: shownAtlas, layout: layout(size), camera: camera,
                                          rules: accessibilityRules)
     }
 
@@ -282,6 +309,11 @@ struct WorldMapView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .allowsHitTesting(false)
+    }
+
+    /// The map as it's drawn now, turned to the camera's meridian.
+    private var shownAtlas: Atlas {
+        atlas.spun(to: camera.meridian, moving: isSpinning, zoom: camera.zoom)
     }
 
     private func activate(_ element: MapElement, size: CGSize) {
@@ -307,14 +339,22 @@ struct WorldMapView: View {
         move(to: layout(size).zoomed(camera, by: factor, around: viewCenter(size)))
     }
 
-    /// The globe button and its VoiceOver action: back to the home view
+    /// The house button and its VoiceOver action: back to the home view
     /// (Rust's `camera_home`). In landscape that's the whole world; in
     /// portrait the world fills the height, so the name doesn't promise all
     /// of it.
     static let homeLabel = "Back to the start"
 
     private func goHome(size: CGSize) {
-        move(to: layout(size).home())
+        move(to: layout(size).home(meridian: meridianTowards(from: camera.meridian, to: 0)))
+    }
+
+    static let sidesLabel = "Turn the world"
+
+    /// The home view, turned the short way round to `side`.
+    private func show(_ side: WorldSide, size: CGSize) {
+        let meridian = meridianTowards(from: camera.meridian, to: meridianOfSide(side: side))
+        move(to: layout(size).home(meridian: meridian))
     }
 
     /// Moves the map as a finger dragged by `translation` would.
@@ -323,14 +363,16 @@ struct WorldMapView: View {
     }
 
     private func mapButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.title2.weight(.semibold))
-                .frame(width: 56, height: 56)
-                .background(.regularMaterial, in: .circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        Button(action: action) { mapButtonFace(symbol) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+
+    private func mapButtonFace(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.title2.weight(.semibold))
+            .frame(width: 56, height: 56)
+            .background(.regularMaterial, in: .circle)
     }
 
     private func layout(_ size: CGSize) -> MapLayout {
@@ -351,6 +393,12 @@ struct WorldMapView: View {
                     // where the pinch left the map, without snapping back.
                     base = GestureBaseline(camera: camera,
                                            translation: value.first?.translation ?? .zero)
+                } else if !base.pinching && pinching, let moved = value.first?.translation,
+                          hypot(moved.width, moved.height) > Self.pinchSlack {
+                    // A second finger joined a drag: a pinch never spins, so
+                    // carry on from where the drag has turned the world to.
+                    // (Less than this was the pinch's own start: undo it.)
+                    base = GestureBaseline(camera: camera, translation: moved)
                 }
                 base.pinching = pinching
                 gesture = base
@@ -358,6 +406,10 @@ struct WorldMapView: View {
             }
             .onEnded { _ in gesture = nil }
     }
+
+    /// How far a finger may slide, in points, before the other lands and
+    /// still count as part of the pinch.
+    private static let pinchSlack: CGFloat = 22
 
     private func nextCamera(
         from base: GestureBaseline,
@@ -371,7 +423,8 @@ struct WorldMapView: View {
         }
         if let drag = value.first {
             next = layout.panned(next, by: CGSize(width: drag.translation.width - base.translation.width,
-                                                 height: drag.translation.height - base.translation.height))
+                                                 height: drag.translation.height - base.translation.height),
+                                 spinning: value.second == nil)
         }
         // zoomed and panned already clamp; this covers a frame with neither.
         return value.first == nil && value.second == nil ? layout.clamped(next) : next
@@ -383,7 +436,7 @@ struct WorldMapView: View {
     private func nearbyTarget(at location: CGPoint, layout: MapLayout) -> AtlasCountry? {
         guard !quizTargets.isEmpty else { return nil }
         let toScreen = layout.mapToScreen(camera)
-        let targets = atlas.countries.filter { quizTargets.contains($0.id) }.map {
+        let targets = shownAtlas.countries.filter { quizTargets.contains($0.id) }.map {
             ScreenTarget(index: $0.id, bounds: MapRect($0.mainBounds.applying(toScreen)))
         }
         return nearbySmallTarget(targets: targets, x: Double(location.x), y: Double(location.y))
@@ -395,8 +448,17 @@ struct WorldMapView: View {
         let point = layout.mapPoint(at: location, camera: camera)
         // ~22 pt of fingertip slack, in map units.
         let hit = nearbyTarget(at: location, layout: layout)
-            ?? atlas.country(at: point, tolerance: 22 / layout.pointsPerUnit(camera))
-        choose(hit, at: hit.map { $0.bounds.applying(layout.mapToScreen(camera)) }, size: size)
+            ?? atlas.country(at: point, meridian: camera.meridian, tolerance: 22 / layout.pointsPerUnit(camera))
+        choose(hit, at: hit.map { cardBox(for: $0, tappedAt: location, layout: layout) }, size: size)
+    }
+
+    /// What the card should stay clear of. On a turned map a country can be
+    /// cut in two by any edge, so it's the place tapped, not a box around
+    /// both halves.
+    private func cardBox(for country: AtlasCountry, tappedAt location: CGPoint, layout: MapLayout) -> CGRect {
+        shownAtlas.meridian == 0
+            ? country.bounds.applying(layout.mapToScreen(camera))
+            : CGRect(origin: location, size: .zero)
     }
 
     /// What a tap on `hit` (nil: the sea) does. `box` is where it is on
@@ -451,13 +513,22 @@ struct MapLayout {
     /// Zooms by `factor`, keeping the map point under `anchor` fixed.
     func zoomed(_ camera: MapCamera, by factor: CGFloat, around anchor: CGPoint) -> MapCamera {
         MapCamera(cameraZoomed(view: viewport, camera: camera.state, factor: Double(factor),
-                               anchorX: Double(anchor.x), anchorY: Double(anchor.y)))
+                               anchorX: Double(anchor.x), anchorY: Double(anchor.y)),
+                  meridian: camera.meridian)
     }
 
-    /// Moves the map with a finger dragged by `translation` points.
-    func panned(_ camera: MapCamera, by translation: CGSize) -> MapCamera {
-        MapCamera(cameraPanned(view: viewport, camera: camera.state,
-                               dx: Double(translation.width), dy: Double(translation.height)))
+    /// Moves the map with a finger dragged by `translation` points: it pans,
+    /// and where it can't pan further sideways it spins (`spin_panned`).
+    /// Not `spinning` (the drift of a pinch): it only pans.
+    func panned(_ camera: MapCamera, by translation: CGSize, spinning: Bool = true) -> MapCamera {
+        guard spinning else {
+            return MapCamera(cameraPanned(view: viewport, camera: camera.state,
+                                          dx: Double(translation.width), dy: Double(translation.height)),
+                             meridian: camera.meridian)
+        }
+        let next = spinPanned(view: viewport, camera: camera.state, meridian: camera.meridian,
+                              dx: Double(translation.width), dy: Double(translation.height))
+        return MapCamera(next.camera, meridian: next.meridian)
     }
 
     /// A camera that shows the whole of a map rectangle, with some margin.
@@ -465,16 +536,23 @@ struct MapLayout {
         MapCamera(cameraFitting(view: viewport, rect: MapRect(rect)))
     }
 
-    /// Where the map starts and the globe button goes (the core's
+    /// Where `fit` asks to look, turning the short way round from `current`.
+    func camera(for fit: MapFit, from current: MapCamera) -> MapCamera {
+        var next = camera(fitting: fit.rect)
+        next.meridian = meridianTowards(from: current.meridian, to: fit.meridian)
+        return next
+    }
+
+    /// Where the map starts and the home button goes (the core's
     /// `camera_home`): the whole world in landscape; in portrait, zoomed in
     /// until the world fills the height.
-    func home() -> MapCamera {
-        MapCamera(cameraHome(view: viewport))
+    func home(meridian: Double = 0) -> MapCamera {
+        MapCamera(cameraHome(view: viewport), meridian: meridian)
     }
 
     /// Keeps the zoom in range and the world covering the view.
     func clamped(_ camera: MapCamera) -> MapCamera {
-        MapCamera(cameraClamped(view: viewport, camera: camera.state))
+        MapCamera(cameraClamped(view: viewport, camera: camera.state), meridian: camera.meridian)
     }
 
     /// Map rectangle currently on screen (for culling).
@@ -484,8 +562,8 @@ struct MapLayout {
 }
 
 extension MapCamera {
-    init(_ state: MapCameraState) {
-        self.init(center: CGPoint(x: state.centerX, y: state.centerY), zoom: CGFloat(state.zoom))
+    init(_ state: MapCameraState, meridian: Double = 0) {
+        self.init(center: CGPoint(x: state.centerX, y: state.centerY), zoom: CGFloat(state.zoom), meridian: meridian)
     }
 
     var state: MapCameraState {
@@ -499,12 +577,18 @@ extension MapRect {
     }
 }
 
-/// Draws the map. Its camera is animatable (center and log-zoom), so
+extension CGRect {
+    init(_ rect: MapRect) {
+        self.init(x: rect.minX, y: rect.minY, width: rect.maxX - rect.minX, height: rect.maxY - rect.minY)
+    }
+}
+
+/// Draws the map. Its camera is animatable (center, log-zoom, meridian), so
 /// `withAnimation` changes glide instead of jumping.
 struct MapCanvas: View, Animatable {
-    let atlas: Atlas
+    var atlas: Atlas
     var camera: MapCamera
-    let selection: AtlasCountry?
+    var selection: AtlasCountry?
     let layout: MapLayout
     var labelMode: MapLabelMode = .explore
     /// Screen rects with controls or the card on top: nothing is placed there.
@@ -514,12 +598,22 @@ struct MapCanvas: View, Animatable {
     var namedCountries: Set<UInt32>? = nil
     var marks: [UInt32: QuizMark] = [:]
     var quizHighlight = false
+    /// A finger is turning the world.
+    var isSpinning = false
+    /// Where an animated turn ends (not animated itself): until the camera
+    /// gets there, the world is turning.
+    var restingMeridian: Double = 0
 
-    nonisolated var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
-        get { AnimatablePair(AnimatablePair(camera.center.x, camera.center.y), log(camera.zoom)) }
+    typealias Middle = AnimatablePair<CGFloat, CGFloat>
+    nonisolated var animatableData: AnimatablePair<Middle, AnimatablePair<CGFloat, Double>> {
+        get {
+            AnimatablePair(Middle(camera.center.x, camera.center.y),
+                           AnimatablePair(log(camera.zoom), camera.meridian))
+        }
         set {
             camera.center = CGPoint(x: newValue.first.first, y: newValue.first.second)
-            camera.zoom = exp(newValue.second)
+            camera.zoom = exp(newValue.second.first)
+            camera.meridian = newValue.second.second
         }
     }
 
@@ -551,7 +645,17 @@ struct MapCanvas: View, Animatable {
     private static let chosenEdge = Color(red: 0.03, green: 0.30, blue: 0.32)
 
     var body: some View {
-        Canvas { context, _ in draw(in: &context) }
+        Canvas { context, _ in turned().draw(in: &context) }
+    }
+
+    /// This canvas with its countries, features and labels slid round to
+    /// the camera's meridian; as it is on the usual map.
+    private func turned() -> MapCanvas {
+        var canvas = self
+        canvas.atlas = atlas.spun(to: camera.meridian, moving: isSpinning || camera.meridian != restingMeridian,
+                                  zoom: camera.zoom)
+        canvas.selection = selection.map { canvas.atlas.countries[Int($0.id)] }
+        return canvas
     }
 
     private func draw(in context: inout GraphicsContext) {
@@ -564,6 +668,9 @@ struct MapCanvas: View, Animatable {
         map.concatenate(toScreen)
 
         map.fill(atlas.outline, with: .color(Self.ocean))
+        // Turned, a country at the edge is drawn at both sides and cut off here.
+        let unclipped = map
+        if atlas.meridian != 0 { map.clip(to: atlas.outline) }
         map.stroke(atlas.graticule, with: .color(.white.opacity(0.28)), lineWidth: 0.7 * hairline)
 
         let fine = camera.zoom >= MapCamera.fineDetailZoom
@@ -591,7 +698,7 @@ struct MapCanvas: View, Animatable {
             case .mastery(let mastery):
                 map.fill(path, with: .color(mastery.fill), style: FillStyle(eoFill: true))
                 // Thinner on a country so small its outline would hide the fill.
-                let tiny = max(country.bounds.width, country.bounds.height) < 24 * hairline
+                let tiny = max(country.ringBounds.width, country.ringBounds.height) < 24 * hairline
                 map.stroke(path, with: .color(.white), lineWidth: (tiny ? 0.4 : 1.2) * hairline)
             case .picked:
                 map.stroke(path, with: .color(Self.pickedEdge),
@@ -606,7 +713,7 @@ struct MapCanvas: View, Animatable {
             map.stroke(path, with: .color(Self.todoEdge),
                        style: StrokeStyle(lineWidth: 3 * hairline, lineJoin: .round))
             // Tiny targets (islands, city states) get a ring to aim at.
-            let box = country.bounds.applying(toScreen)
+            let box = country.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 18 {
                 let ring = CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34)
                 context.stroke(Path(ellipseIn: ring), with: .color(.white), lineWidth: 5)
@@ -619,7 +726,7 @@ struct MapCanvas: View, Animatable {
             let path = fine ? country.fine : country.coarse
             map.fill(path, with: .color(Self.chosenFill), style: FillStyle(eoFill: true))
             map.stroke(path, with: .color(Self.chosenEdge), lineWidth: 2 * hairline)
-            let box = country.bounds.applying(toScreen)
+            let box = country.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 16, y: box.midY - 16, width: 32, height: 32)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.chosenEdge), lineWidth: 3)
@@ -633,14 +740,14 @@ struct MapCanvas: View, Animatable {
                        lineWidth: 3 * hairline)
             // Tiny countries (a few points across): add a ring so the
             // selection is visible at all.
-            let box = selection.bounds.applying(toScreen)
+            let box = selection.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 18, y: box.midY - 18, width: 36, height: 36)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.highlightEdge), lineWidth: 3)
                 context.stroke(Path(ellipseIn: ring.insetBy(dx: 3, dy: 3)), with: .color(.white), lineWidth: 2)
             }
         }
-        map.stroke(atlas.outline, with: .color(.white.opacity(0.5)), lineWidth: 1.5 * hairline)
+        unclipped.stroke(atlas.outline, with: .color(.white.opacity(0.5)), lineWidth: 1.5 * hairline)
         drawMarkersAndLabels(features, in: &context, visible: visible)
     }
 
@@ -735,7 +842,7 @@ struct MapCanvas: View, Animatable {
         // Country names (parents' map only), before every other label: the
         // country is what they're choosing. Biggest countries win space.
         if showsCountryNames || namedCountries != nil {
-            let toScreenRect = { (c: AtlasCountry) in c.bounds.applying(toScreen) }
+            let toScreenRect = { (c: AtlasCountry) in c.ringBounds.applying(toScreen) }
             let named = atlas.countriesByArea
                 .filter { $0.bounds.intersects(visible) && countryNameShown($0.id, showsAll: showsCountryNames, named: namedCountries) }
             for country in named {
