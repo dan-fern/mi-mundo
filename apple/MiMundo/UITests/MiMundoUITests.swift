@@ -9,12 +9,12 @@ final class MiMundoUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        // A test that failed mid-turn leaves the iPad in landscape.
-        XCUIDevice.shared.orientation = .portrait
     }
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
                         versus: Bool = false, stats: Bool = false, voiceOver: Bool = false) -> XCUIApplication {
+        // A test that failed mid-turn leaves the iPad in landscape.
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
             + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
@@ -331,6 +331,8 @@ final class MiMundoUITests: XCTestCase {
         let question = list.buttons.matching(NSPredicate(format: "label CONTAINS 'Montenegro'")).firstMatch
         for _ in 0..<6 where !question.isHittable { list.swipeUp() }
         turnBothWays(app, showing: list)
+        // The row may have moved either way: back to the top, then down again.
+        for _ in 0..<6 where !question.isHittable { list.swipeDown() }
         for _ in 0..<6 where !question.isHittable { list.swipeUp() }
         tap(question)
         XCTAssertTrue(app.navigationBars["Montenegro"].waitForExistence(timeout: patient))
