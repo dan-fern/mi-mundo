@@ -654,4 +654,15 @@ mod tests {
         assert!(zooms.windows(2).all(|w| w[0] <= w[1]));
         assert_eq!(camera_zoom_from_web(8.0), 64.0);
     }
+
+    #[test]
+    fn label_angles_up_to_a_quarter_turn_are_readable() {
+        use std::f32::consts::FRAC_PI_2;
+        // Straight up or down the map, and the rounding allowance beyond it.
+        for angle in [FRAC_PI_2, -FRAC_PI_2, FRAC_PI_2 + 1e-4] {
+            let mut features = sample();
+            features[0].label_angle = angle;
+            assert!(decode(&encode(&features)).is_ok(), "{angle}");
+        }
+    }
 }
