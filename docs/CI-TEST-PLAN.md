@@ -94,7 +94,7 @@ drawing-pad flows and the shop; main and nightly run all five.
   their own Linux job, alongside the macOS app job.
 - Two tiers since Dec 2026. PRs and pushes: Rust fmt, clippy, tests (64
   cases) and the map data check (~2 min); the Swift build, unit tests and
-  four UI smoke flows (~10 min). Nightly (06:17 UTC, aiming at 1–2 h):
+  four UI smoke flows (~10 min). Nightly (02:12 UTC, aiming at 1–2 h):
   all UI flows, 1024-case property tests, coverage, and `cargo
   mutants` over the whole core in 4 parallel shards, with a fixed proptest
   seed; a mutant no test catches fails that shard. Run it by hand from the

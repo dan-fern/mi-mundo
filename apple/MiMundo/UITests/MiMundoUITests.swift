@@ -320,6 +320,10 @@ final class MiMundoUITests: XCTestCase {
         for _ in 0..<15 where !archive.isHittable { list.swipeUp() }
         tap(archive)
         tap(app.buttons["Archive"])
-        XCTAssertTrue(app.staticTexts["Archived"].waitForExistence(timeout: patient))
+        // Any case: a build with an older Xcode (CI's) shows section headings
+        // in capitals. Restore is the button only an archived kid has.
+        let archived = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Archived'")).firstMatch
+        XCTAssertTrue(archived.waitForExistence(timeout: patient), "No Archived section")
+        XCTAssertTrue(app.buttons["Restore"].waitForExistence(timeout: patient), "Kit isn't listed as archived")
     }
 }

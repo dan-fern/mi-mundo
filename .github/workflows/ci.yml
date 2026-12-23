@@ -9,7 +9,7 @@ on:
   # tests and coverage, which pushes to main run too). PRs keep to the quick
   # ones (~10 min).
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "12 2 * * *"
   # By hand from the Actions tab (or gh workflow run), e.g. to try a branch.
   workflow_dispatch:
 
@@ -311,6 +311,12 @@ jobs:
             -test-iterations 2 \
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
+
+      # `-quiet` leaves the assertion out of the log, so read it from the
+      # result bundles: no 150 MB download to see why a test failed.
+      - name: Show why tests failed
+        if: failure()
+        run: python3 -I tools/show-test-failures.py build/*Tests.xcresult
 
       - name: Upload build results on failure
         if: failure()
