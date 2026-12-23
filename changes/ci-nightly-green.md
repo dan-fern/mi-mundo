@@ -9,4 +9,4 @@
 ### Fixed
 
 - A CI job that GitHub never gave a runner (and cancelled after 15 minutes) is
-  now asked for again, up to two times.
+  now asked for again.

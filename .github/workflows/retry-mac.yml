@@ -1,8 +1,12 @@
-name: Retry Mac job
+name: Retry jobs without a runner
 
 # Now and then GitHub never gives a job a runner (mostly the macOS one): after
 # 15 minutes it cancels the job and the CI run fails, with nothing tested. Ask
-# for that job again, up to two times. A job that ran and failed is left alone.
+# for that job again. A job that ran and failed is left alone.
+#
+# Expect one retry. The cap allows a second, but it happens only if GitHub
+# starts this workflow again for a rerun made with GITHUB_TOKEN, whose events
+# mostly start nothing. Not yet seen either way.
 #
 # workflow_run always uses this file from the default branch, so a change here
 # only takes effect once it is merged.
@@ -53,10 +57,17 @@ jobs:
           fi
 
           # A rerun starts a new attempt, so with two such jobs GitHub may
-          # refuse the second; it is picked up when that attempt completes.
-          failed=0
+          # refuse the second. That is only a warning if another was accepted.
+          rerun=0
           for job in $jobs; do
             echo "Rerunning job $job, which never got a runner."
-            gh api -X POST "repos/$REPO/actions/jobs/$job/rerun" || failed=1
+            if gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"; then
+              rerun=$((rerun + 1))
+            else
+              echo "::warning::GitHub refused to rerun job $job: rerun it by hand."
+            fi
           done
-          exit "$failed"
+          if [[ $rerun == 0 ]]; then
+            echo "::error::No job could be rerun."
+            exit 1
+          fi
