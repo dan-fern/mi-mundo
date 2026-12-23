@@ -28,6 +28,10 @@ const JOIN_SLACK: f64 = 0.005;
 /// whether a quiz is split. Fiji's second island counts; the far Aleutians
 /// don't make every quiz with the USA one that crosses the Pacific.
 const COUNTED_LAND: f64 = 0.05;
+/// A country with less than this share of its land past the ±180° line isn't
+/// split by it: Russia's tip (0.7%) doesn't turn a quiz about Eastern
+/// Europe, Fiji's far islands (3.6%) do turn one about Melanesia.
+const SPLIT_LAND: f64 = 0.02;
 /// A quiz is only moved when its countries fit in this many degrees: a
 /// quiz of (nearly) the whole world is cut somewhere whatever we do.
 const MAX_QUIZ_SPAN: f64 = 180.0;
@@ -412,7 +416,8 @@ pub fn quiz_meridian(spans: &[LonSpan]) -> Option<f64> {
     }
     let west = meridian_wrapped(held.west);
     let east = west + (held.east - held.west);
-    (east > 180.0 && east - west <= MAX_QUIZ_SPAN).then(|| meridian_wrapped((west + east) / 2.0))
+    (east > 180.0 + SEAM_SLACK && east - west <= MAX_QUIZ_SPAN)
+        .then(|| meridian_wrapped((west + east) / 2.0))
 }
 
 #[uniffi::export]
@@ -420,12 +425,23 @@ impl World {
     /// Where to look for a quiz about these countries ([`quiz_meridian`]).
     /// None: the usual view shows them unsplit, so leave the map alone.
     pub fn quiz_spin(&self, countries: Vec<u32>) -> Option<QuizSpin> {
-        let land: Vec<SpinRing> = countries
+        let mut land = Vec::new();
+        let mut spans = Vec::new();
+        for country in countries
             .iter()
             .filter_map(|&i| self.countries.get(i as usize))
-            .flat_map(|c| main_land(spin_rings(c.fine.clone())))
-            .collect();
-        let spans: Vec<LonSpan> = land.iter().map(|r| r.span).collect();
+        {
+            let rings = spin_rings(country.fine.clone());
+            let whole = share_past_the_line(&rings) >= SPLIT_LAND;
+            for ring in main_land(rings) {
+                let mut span = ring.span;
+                if !whole {
+                    span.east = span.east.min(180.0);
+                }
+                spans.push(span);
+                land.push(ring);
+            }
+        }
         let meridian = quiz_meridian(&spans)?;
         let mut rect = MapRect {
             min_x: f64::INFINITY,
@@ -433,7 +449,7 @@ impl World {
             max_x: f64::NEG_INFINITY,
             max_y: f64::NEG_INFINITY,
         };
-        for copy in spin_copies(spans, meridian) {
+        for copy in spin_copies(land.iter().map(|r| r.span).collect(), meridian) {
             let ring = &land[copy.index as usize];
             for (p, w) in ring.points.chunks_exact(2).zip(&ring.widths) {
                 let (x, y) = ((p[0] + copy.turns * w) as f64, p[1] as f64);
@@ -469,6 +485,29 @@ fn main_land(rings: Vec<SpinRing>) -> Vec<SpinRing> {
         .filter(|(_, a)| *a >= largest * COUNTED_LAND)
         .map(|(ring, _)| ring)
         .collect()
+}
+
+/// How much of a country at the ±180° line is on its far (American) side.
+fn share_past_the_line(rings: &[SpinRing]) -> f64 {
+    let (mut past, mut all) = (0.0, 0.0);
+    for ring in rings {
+        let land = area(&ring.points);
+        all += land;
+        past += if ring.span.east < 0.0 {
+            land
+        } else {
+            // Slide everything short of the line onto it: only what's past
+            // it still has any area.
+            let beyond: Vec<f32> = ring
+                .points
+                .chunks_exact(2)
+                .zip(&ring.widths)
+                .flat_map(|(p, w)| [(p[0] - w / 2.0).max(0.0), p[1]])
+                .collect();
+            area(&beyond)
+        };
+    }
+    past / all
 }
 
 fn area(flat: &[f32]) -> f64 {
@@ -829,6 +868,43 @@ mod tests {
         assert!((spin.rect.min_x - w).abs() < 1e-4 && (spin.rect.max_x + w).abs() < 1e-4);
         assert!((spin.rect.min_y - n).abs() < 1e-6 && spin.rect.max_y.abs() < 1e-6);
         assert_eq!(world.quiz_spin(vec![1, 99]), None);
+    }
+
+    #[test]
+    fn a_sliver_past_the_line_does_not_split_a_country() {
+        // A 10° tall country 50° wide, ending this far past the line.
+        let reaching = |past: f64| {
+            let world = World::new(crate::map::world::encode(&[plain(
+                "TIP",
+                vec![
+                    ring(&[
+                        (130.0 + past, 10.0),
+                        (180.0, 10.0),
+                        (180.0, 0.0),
+                        (130.0 + past, 0.0),
+                    ]),
+                    ring(&[
+                        (-180.0, 0.0),
+                        (-180.0, 10.0),
+                        (past - 180.0, 10.0),
+                        (past - 180.0, 0.0),
+                    ]),
+                ],
+            )]))
+            .unwrap();
+            world.quiz_spin(vec![0])
+        };
+        assert_eq!(reaching(0.9), None, "1.8% of its land");
+        assert!(reaching(1.1).is_some(), "2.2% of its land");
+    }
+
+    #[test]
+    fn land_wholly_across_the_line_counts_as_past_it() {
+        let rings = spin_rings(vec![
+            ring(&[(170.0, 10.0), (179.0, 10.0), (179.0, 0.0), (170.0, 0.0)]),
+            ring(&[(-179.0, 0.0), (-179.0, 10.0), (-178.0, 10.0), (-178.0, 0.0)]),
+        ]);
+        assert!((share_past_the_line(&rings) - 0.1).abs() < 1e-3);
     }
 
     #[test]

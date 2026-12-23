@@ -53,6 +53,9 @@ final class SpinTests: XCTestCase {
         let japan = turned.countries[Int(try country("JPN").id)]
         XCTAssertTrue(japan.bounds.insetBy(dx: -0.01, dy: -0.01).contains(try XCTUnwrap(japan.capitals.first)))
         XCTAssertTrue(japan.bounds.insetBy(dx: -0.01, dy: -0.01).contains(try XCTUnwrap(japan.landmarks.first).point))
+        // Badges and names are placed from this list (parent stats too).
+        XCTAssertEqual(turned.countriesByArea.map(\.id), atlas.countriesByArea.map(\.id))
+        XCTAssertEqual(turned.countriesByArea.first { $0.id == japan.id }?.meta.labelX, japan.meta.labelX)
         for (before, after) in zip(atlas.features, turned.features) {
             XCTAssertEqual(before.index, after.index)
             XCTAssertEqual(before.pieces.isEmpty, after.pieces.isEmpty)
@@ -123,6 +126,12 @@ final class SpinTests: XCTestCase {
             renderer.scale = 2
             // Reading the pixels makes sure they were really drawn.
             XCTAssertNotNil(renderer.cgImage?.dataProvider?.data)
+        }
+        let coarse = atlas.world.shapes(detail: .coarse), fine = atlas.world.shapes(detail: .fine)
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "Features", withExtension: "bin"))
+        let physical = try loadFeatures(bytes: Data(contentsOf: url))
+        time("extra work when the map loads", 10) { _ in
+            _ = SpinSource(coarse: coarse, fine: fine, features: physical)
         }
         time("slide coarse, zoom 1") { _ = atlas.spun(to: $0, moving: true, zoom: 1) }
         time("slide coarse, zoom 3") { _ = atlas.spun(to: $0, moving: true, zoom: 3) }

@@ -116,11 +116,13 @@ fn antarctica_is_drawn_once_at_any_meridian() {
 #[test]
 fn only_quizzes_across_the_line_move_the_map() {
     let w = world();
-    let stay: [&[&str]; 6] = [
+    let stay: [&[&str]; 7] = [
         &["FRA", "DEU", "ESP"],
         &["USA", "CAN", "MEX"],
         &["JPN", "CHN", "KOR"],
         &["AUS", "NZL", "PNG"],
+        // Only Russia's tip is past the line.
+        &["RUS", "UKR", "POL", "CZE"],
         // Europe with Russia is over half the world wide.
         &["RUS", "ISL", "PRT"],
         &["BRA", "AUS", "FRA", "USA", "CHN", "RUS", "FJI"],
