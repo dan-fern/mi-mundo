@@ -19,6 +19,7 @@ pub mod random_quiz;
 pub mod results;
 pub mod rewards;
 pub mod scoring;
+pub mod stats;
 pub mod versus;
 
 pub use attendance::{
@@ -57,6 +58,12 @@ pub use rewards::{
     reward_balance_of, reward_form, reward_form_typed, reward_limits,
 };
 pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
+pub use stats::{
+    CountryStats, EarnedPoints, FlagHelp, HelpUse, KidStats, KindStats, Learning, LearningCounts,
+    LearningQuestion, Mastery, MixUp, QuestionRound, RoundLabel, SpentPoints, StatsAnswer,
+    StatsCountry, StatsScore, StatsTally, StatsWindow, Stick, Trend, TrendDirection, TryMark,
+    kid_stats, stats_latest_region, stats_points,
+};
 pub use versus::{
     VersusAnswer, VersusBoard, VersusGrownUp, VersusMood, VersusOutcome, VersusPlayer, VersusQuiz,
     VersusScore, VersusSitting, kid_vs_grownups, versus_board,

@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 /// Parent home: manage kids, their attendance and points, and the rewards
-/// shop. Grows into the full parent mode (stats) later.
+/// shop. A kid's row opens their page (stats, Edit, Archive).
 struct ParentHomeView: View {
     let parent: Profile
     let onSwitchPlayer: () -> Void
@@ -11,7 +11,6 @@ struct ParentHomeView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Profile.createdAt) private var profiles: [Profile]
     @State private var addingKid = false
-    @State private var editingKid: Profile?
     @State private var kidToDelete: Profile?
     @State private var showDiagnostics = false
     @Query(filter: Redemption.waiting)
@@ -70,17 +69,11 @@ struct ParentHomeView: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(kids) { kid in
-                        Button {
-                            editingKid = kid
+                        // Progress, then Edit and Archive (UX review A5).
+                        NavigationLink {
+                            KidPageView(kid: kid)
                         } label: {
                             KidRow(kid: kid)
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions {
-                            Button("Archive", systemImage: "archivebox") { archive(kid) }
-                                .tint(.orange)
-                            Button("Edit", systemImage: "pencil") { editingKid = kid }
-                                .tint(.blue)
                         }
                     }
                     Button {
@@ -137,13 +130,6 @@ struct ParentHomeView: View {
                     context.saveOrRollback("add kid")
                 }
             }
-            .sheet(item: $editingKid) { kid in
-                KidEditor(title: "Edit \(kid.name)", saveTitle: "Save", name: kid.name, emoji: kid.emoji) { name, emoji in
-                    kid.name = name
-                    kid.emoji = emoji
-                    context.saveOrRollback("edit kid")
-                }
-            }
             .confirmationDialog(
                 "Delete \(kidToDelete?.name ?? "") forever?",
                 isPresented: Binding(
@@ -159,11 +145,6 @@ struct ParentHomeView: View {
                 Text("This permanently deletes their profile, attendance, quiz results, rewards and history on this iPad. It can't be undone.")
             }
         }
-    }
-
-    private func archive(_ kid: Profile) {
-        kid.archivedAt = .now
-        context.saveOrRollback("archive kid")
     }
 
     private func restore(_ kid: Profile) {
@@ -197,9 +178,6 @@ private struct KidRow: View {
                 Spacer()
                 AttendanceGauge(summary: summary)
             }
-            Image(systemName: "chevron.right")
-                .font(.footnote.bold())
-                .foregroundStyle(.tertiary)
         }
         .padding(.vertical, 4)
         .contentShape(.rect)

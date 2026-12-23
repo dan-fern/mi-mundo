@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// Writes the migration fixtures (`Fixtures/v1.store` … `v4.store`): one real
+/// Writes the migration fixtures (`Fixtures/v1.store` … `v7.store`): one real
 /// store per shipped schema version. They are committed as binaries and
 /// never regenerated for an old version, so that editing a model in place
 /// (instead of adding a new schema version) makes the migration tests fail
@@ -17,7 +17,7 @@ import XCTest
 /// and commit the new file. (v1–v4 were written from the app's models at
 /// the time version 5 was added, which only added a model; v5 when version
 /// 6 added part credit to drawings; v6 when version 7 added the rewards
-/// shop.)
+/// shop; v7 when version 8 added the flag help to answers.)
 enum FixtureWriter {
     static let parentID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
     static let kidID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
@@ -31,7 +31,7 @@ enum FixtureWriter {
     @MainActor
     static func write(version: Int, to url: URL) throws {
         let schemas: [any VersionedSchema.Type] = [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self,
-                                                   SchemaV5.self, SchemaV6.self]
+                                                   SchemaV5.self, SchemaV6.self, SchemaV7.self]
         let schema = Schema(versionedSchema: schemas[version - 1])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         let context = container.mainContext
@@ -83,13 +83,15 @@ enum FixtureWriter {
             attempt.questionCount = 3
             attempt.perfectPoints = 40
             context.insert(attempt)
-            context.insert(SchemaV4.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
-                                               chosenCountryID: "FRA", correctAnswer: "France",
-                                               choices: ["France", "Spain", "Italy", "Peru"], basePoints: 10,
-                                               multipleChoice: false, askedAt: when, answeredAt: when.addingTimeInterval(7)))
-            let flag = SchemaV4.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .flag, chosen: "ESP",
-                                           chosenCountryID: "ESP", correctAnswer: "FRA",
-                                           choices: ["FRA", "ESP"], basePoints: 20, multipleChoice: true,
+            context.insert(SchemaV4.QuizAnswer(attemptID: attemptID, profileID: kidID, countryID: "FRA", kindRaw: "name",
+                                               chosen: "France", chosenCountryID: "FRA", correctAnswer: "France",
+                                               correct: true, choices: ["France", "Spain", "Italy", "Peru"],
+                                               basePoints: 10, attemptNumber: 2, usedMultipleChoice: false,
+                                               pointsAwarded: 7, askedAt: when, answeredAt: when.addingTimeInterval(7)))
+            let flag = SchemaV4.QuizAnswer(attemptID: attemptID, profileID: kidID, countryID: "FRA", kindRaw: "flag",
+                                           chosen: "ESP", chosenCountryID: "ESP", correctAnswer: "FRA",
+                                           correct: false, choices: ["FRA", "ESP"], basePoints: 20,
+                                           attemptNumber: 2, usedMultipleChoice: true, pointsAwarded: 0,
                                            askedAt: when, answeredAt: when.addingTimeInterval(30))
             context.insert(flag)
             if version == 5 {
@@ -106,7 +108,7 @@ enum FixtureWriter {
                                                     countryID: "FRA", methodRaw: "freehand", content: content,
                                                     scorePercent: 20, autoCorrect: false, drawnAt: when))
             }
-            if version == 6 {
+            if version >= 6 {
                 // Version 6 added part credit: a mirror image the app gave
                 // three quarters, and a right one a parent marked wrong.
                 let content = FlagDrawingContent.freehand(FlagSketch())
@@ -122,6 +124,12 @@ enum FixtureWriter {
                 overturned.parentVerdict = false
                 overturned.reviewedAt = when.addingTimeInterval(3600)
                 context.insert(overturned)
+            }
+            if version == 7 {
+                let reward = SchemaV7.Reward(name: "Sticker", emoji: "🎁", cost: 5, createdAt: when)
+                context.insert(reward)
+                context.insert(SchemaV7.Redemption(profileID: kidID, reward: reward,
+                                                   redeemedAt: when.addingTimeInterval(7200)))
             }
         }
         try context.save()

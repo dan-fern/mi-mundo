@@ -52,6 +52,9 @@ enum QuizMark: Equatable, Sendable {
     /// Not a target: the country a wrong answer picked, outlined while its
     /// mistake is on screen so the kid sees where it really is.
     case picked
+    /// Parent stats (§5.2): how well the kid knows it. A country never asked
+    /// has no mark, so it keeps its plain land colour.
+    case mastery(Mastery)
 }
 
 /// Asks the map to move so a map rectangle fills the view. Change `token`
@@ -94,6 +97,8 @@ struct WorldMapView: View {
     /// Quiz: all its countries in the quiz's order (numbers the secret ones).
     var quizOrder: [UInt32] = []
     var quizHighlight = false
+    /// Parent stats: what VoiceOver says about each country (its mastery).
+    var countryStates: [UInt32: String]? = nil
     /// What VoiceOver says the map is for.
     var accessibilityHintText = "Drag to move, pinch to zoom, tap a country to learn about it."
 
@@ -249,7 +254,10 @@ struct WorldMapView: View {
     private var accessibilityRules: MapAccessibilityRules {
         var rules = MapAccessibilityRules(marks: marks, quizTargets: quizTargets, quizOrder: quizOrder,
                                           namedCountries: namedCountries, chosen: chosen, selected: selection?.id)
-        if case .quiz = labelMode {
+        if let countryStates {
+            rules.mode = .stats
+            rules.states = countryStates
+        } else if case .quiz = labelMode {
             rules.mode = .quiz
         } else if onPick != nil {
             rules.mode = .picking
@@ -651,6 +659,11 @@ struct MapCanvas: View, Animatable {
             case .done(let result):
                 map.fill(path, with: .color(result.fill), style: FillStyle(eoFill: true))
                 map.stroke(path, with: .color(Self.border), lineWidth: 1.2 * hairline)
+            case .mastery(let mastery):
+                map.fill(path, with: .color(mastery.fill), style: FillStyle(eoFill: true))
+                // Thinner on a country so small its outline would hide the fill.
+                let tiny = max(country.bounds.width, country.bounds.height) < 24 * hairline
+                map.stroke(path, with: .color(.white), lineWidth: (tiny ? 0.4 : 1.2) * hairline)
             case .picked:
                 map.stroke(path, with: .color(Self.pickedEdge),
                            style: StrokeStyle(lineWidth: 2.5 * hairline, dash: [6 * hairline, 4 * hairline]))
@@ -810,17 +823,21 @@ struct MapCanvas: View, Animatable {
         }
 
         // Quiz: a badge on each finished target, so results don't rely on
-        // colour alone.
-        for (id, mark) in marks {
-            guard let result = mark.result else { continue }
-            let country = atlas.countries[Int(id)]
+        // colour alone. Parent stats can mark the whole world at once: there
+        // the biggest countries go first, and a badge that would cover
+        // another waits until the map is zoomed in (the list has them all).
+        var badges: [CGRect] = []
+        for country in atlas.countriesByArea {
+            guard let mark = marks[country.id], let badge = mark.badge else { continue }
             let p = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
             let box = CGRect(x: p.x - 11, y: p.y - 30, width: 22, height: 22)
             guard screen.contains(box) else { continue }
-            var glyph = context.resolve(Image(systemName: result.symbol))
-            glyph.shading = .color(result.badge)
+            if case .mastery = mark, badges.contains(where: { $0.intersects(box) }) { continue }
+            badges.append(box)
+            var glyph = context.resolve(Image(systemName: badge.symbol))
+            glyph.shading = .color(badge.color)
             var layer = context
-            layer.addFilter(.shadow(color: .white, radius: 2))
+            layer.addFilter(.shadow(color: badge.halo, radius: 2))
             layer.draw(glyph, in: box)
             placed.append(box)
         }
