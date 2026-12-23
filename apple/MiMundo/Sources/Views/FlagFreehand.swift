@@ -306,6 +306,9 @@ struct FreehandPad: View {
     /// The colour hint was shown for this question. Kept by the question,
     /// not the pad, so leaving the pad and coming back doesn't undo it.
     @Binding var colourHint: Bool
+    /// The tracing outline was shown at some point for this question (for
+    /// the parent stats; it costs nothing). Kept by the question too.
+    @Binding var outlineShown: Bool
     /// Saves the drawing as the answer; false if it couldn't be saved (the
     /// pad stays open with the drawing, to try again).
     let onCheck: (FreehandResult) -> Bool
@@ -604,7 +607,10 @@ struct FreehandPad: View {
     @ViewBuilder private var outlineButton: some View {
         if spec != nil {
             ToolButton(title: showOutline ? "Hide outline" : "Add outline", symbol: "square.dashed",
-                       on: showOutline) { showOutline.toggle() }
+                       on: showOutline) {
+                showOutline.toggle()
+                if showOutline { outlineShown = true }
+            }
                 .accessibilityHint("Shows the flag's shapes as lines to trace and fill")
         }
     }

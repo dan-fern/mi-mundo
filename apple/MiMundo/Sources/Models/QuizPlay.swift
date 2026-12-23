@@ -80,7 +80,9 @@ extension SchemaV4 {
 
         var isKid: Bool { roleRaw == Role.child.rawValue }
     }
+}
 
+extension SchemaV8 {
     /// One answered question. It stores its own scoring inputs (base
     /// points, attempt number, multiple choice), so a parent can later
     /// overturn a verdict and award what it was worth (requirements §5.3),
@@ -114,11 +116,17 @@ extension SchemaV4 {
         /// When the question appeared (answer speed, §5.2; never shown to
         /// the child).
         var askedAt: Date?
+        /// Flag questions: whether the kid had the flag's colours shown, and
+        /// the tracing outline, however they then answered (§5.2). Nil for
+        /// other questions, and for answers from before version 8, which
+        /// didn't record it.
+        var colourHintShown: Bool?
+        var outlineShown: Bool?
 
         init(attempt: QuizAttempt, countryID: String, kind: QuestionKind, chosen: String,
              chosenCountryID: String?, correctAnswer: String, choices: [String],
              basePoints: Int, multipleChoice: Bool, isCorrect: Bool? = nil, creditPercent: Int? = nil,
-             colourHint: Bool = false, askedAt: Date?, answeredAt: Date) {
+             colourHint: Bool = false, outlineShown: Bool = false, askedAt: Date?, answeredAt: Date) {
             // A drawn flag can be right without matching exactly (close
             // shades count), so the grader's verdict wins when there is one,
             // and it can be partly right (`creditPercent`, e.g. 75 for a
@@ -146,6 +154,10 @@ extension SchemaV4 {
                                                     colourHint: colourHint))
             self.askedAt = askedAt
             self.answeredAt = answeredAt
+            if kind == .flag {
+                self.colourHintShown = colourHint
+                self.outlineShown = outlineShown
+            }
         }
 
         var kind: QuestionKind? { QuestionKind(rawValue: kindRaw) }
@@ -241,7 +253,7 @@ enum QuizPlay {
     static func record(_ chosen: String, correctAnswer: String, kind: QuestionKind,
                        country: AtlasCountry, chosenCountry: AtlasCountry?, choices: [String],
                        multipleChoice: Bool = false, isCorrect: Bool? = nil, creditPercent: Int? = nil,
-                       colourHint: Bool = false,
+                       colourHint: Bool = false, outlineShown: Bool = false,
                        drawing: (content: FlagDrawingContent, scorePercent: Int)? = nil,
                        quiz: QuizSet, attempt: QuizAttempt, askedAt: Date?,
                        in context: ModelContext, now: Date = .now) -> QuizAnswer? {
@@ -261,7 +273,7 @@ enum QuizPlay {
                                 correctAnswer: correctAnswer, choices: choices,
                                 basePoints: quiz.basePoints(for: kind), multipleChoice: multipleChoice,
                                 isCorrect: isCorrect, creditPercent: creditPercent, colourHint: colourHint,
-                                askedAt: askedAt, answeredAt: now)
+                                outlineShown: outlineShown, askedAt: askedAt, answeredAt: now)
         context.insert(answer)
         // Every drawing is kept for parent review (§5.3).
         if let drawing {

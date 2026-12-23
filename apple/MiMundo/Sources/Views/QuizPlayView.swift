@@ -87,6 +87,8 @@ struct QuizPlayView: View {
         /// The kid asked to see the flag's colours on the drawing pad: a
         /// quarter of the points, however the question is then answered.
         var colourHint = false
+        /// The kid had the tracing outline shown (parent stats, §5.2).
+        var outlineShown = false
         let askedAt: Date
         /// The side its card opens on, kept with it so the card leaves the
         /// way it came even if the next card opens on the other side.
@@ -187,6 +189,10 @@ struct QuizPlayView: View {
                                                 set: { shown in
                                                     if shown, question?.picked == nil { question?.colourHint = true }
                                                 }),
+                            outlineShown: Binding(get: { question?.outlineShown ?? false },
+                                                  set: { shown in
+                                                      if shown, question?.picked == nil { question?.outlineShown = true }
+                                                  }),
                             onCheck: drew,
                             onCancel: { drawingPad = false })
             }
@@ -440,7 +446,7 @@ struct QuizPlayView: View {
                                           multipleChoice: multipleChoice,
                                           isCorrect: freehand?.grade.correct,
                                           creditPercent: freehand.map { Int(drawCreditPercent(credit: $0.grade.credit)) },
-                                          colourHint: asked.colourHint,
+                                          colourHint: asked.colourHint, outlineShown: asked.outlineShown,
                                           drawing: freehand.map { (FlagDrawingContent.freehand($0.sketch), Int($0.grade.scorePercent)) },
                                           quiz: quiz, attempt: attempt,
                                           askedAt: asked.askedAt, in: context) else {
