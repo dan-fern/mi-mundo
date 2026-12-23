@@ -59,12 +59,14 @@ pub fn result_tally(credit_percents: Vec<u32>) -> ResultTally {
 pub enum CountryResult {
     /// Every answer right.
     AllRight,
-    /// Nothing to learn, but at least one answer only nearly right.
+    /// Nothing missed, but at least one answer only nearly right.
     SoClose,
-    /// Some answers right or nearly, and some to learn.
+    /// At least one missed, and half or more right or nearly right.
     SomeRight,
-    /// Nothing right or nearly right (or nothing answered).
+    /// Under half right or nearly right, but at least one.
     ToLearn,
+    /// Nothing right or nearly right (or nothing answered).
+    AllWrong,
 }
 
 /// The map mark for a country whose answers earned these credits.
@@ -73,6 +75,8 @@ pub fn country_result(credit_percents: Vec<u32>) -> CountryResult {
     let tally = result_tally(credit_percents);
     let earned = tally.right + tally.so_close;
     if earned == 0 {
+        CountryResult::AllWrong
+    } else if tally.to_learn > earned {
         CountryResult::ToLearn
     } else if tally.to_learn > 0 {
         CountryResult::SomeRight
@@ -119,11 +123,23 @@ mod tests {
         assert_eq!(country_result(vec![100]), CountryResult::AllRight);
         assert_eq!(country_result(vec![100, 100, 75]), CountryResult::SoClose);
         assert_eq!(country_result(vec![50]), CountryResult::SoClose);
+        // Something missed: half or more right or nearly is "some right".
         assert_eq!(country_result(vec![100, 0, 75]), CountryResult::SomeRight);
+        assert_eq!(country_result(vec![100, 100, 0]), CountryResult::SomeRight);
         assert_eq!(country_result(vec![0, 50]), CountryResult::SomeRight);
         assert_eq!(country_result(vec![100, 0]), CountryResult::SomeRight);
-        assert_eq!(country_result(vec![0, 0, 0]), CountryResult::ToLearn);
-        assert_eq!(country_result(vec![]), CountryResult::ToLearn);
+        assert_eq!(
+            country_result(vec![100, 75, 0, 0]),
+            CountryResult::SomeRight
+        );
+        // Under half, but something.
+        assert_eq!(country_result(vec![100, 0, 0]), CountryResult::ToLearn);
+        assert_eq!(country_result(vec![0, 0, 50]), CountryResult::ToLearn);
+        assert_eq!(country_result(vec![100, 0, 0, 0]), CountryResult::ToLearn);
+        // Nothing at all.
+        assert_eq!(country_result(vec![0, 0, 0]), CountryResult::AllWrong);
+        assert_eq!(country_result(vec![0]), CountryResult::AllWrong);
+        assert_eq!(country_result(vec![]), CountryResult::AllWrong);
     }
 
     proptest! {
@@ -139,7 +155,10 @@ mod tests {
             let all = credits.iter().all(|c| *c >= 100);
             prop_assert_eq!(country_result(credits.clone()) == CountryResult::AllRight, all);
             let none = credits.iter().all(|c| *c == 0);
-            prop_assert_eq!(country_result(credits) == CountryResult::ToLearn, none);
+            prop_assert_eq!(country_result(credits.clone()) == CountryResult::AllWrong, none);
+            let earned = credits.iter().filter(|c| **c > 0).count();
+            let under_half = earned > 0 && earned * 2 < credits.len();
+            prop_assert_eq!(country_result(credits) == CountryResult::ToLearn, under_half);
         }
     }
 }

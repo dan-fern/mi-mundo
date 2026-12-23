@@ -105,8 +105,18 @@ Age-agnostic — fun for a young child, still useful for an adult.
   is then shown either way, and a miss earns nothing; to do better, retake
   the quiz (§3.4). Retakes are the practice: there is no separate "try your
   misses again" round (Dan's decision).
-- On the map, a country still to do has a bold blue border; a finished one
-  is tinted green (all right) or amber (a miss) and shows its name.
+- On the map, a country still to do has a bold blue border, and the one
+  being asked is white with a heavy dark edge. A finished one shows its name
+  and is filled by its result, with a badge of its own shape, and a key lists
+  the results on the map:
+
+  | result | when | fill |
+  |---|---|---|
+  | All right | every answer right | green |
+  | So close | nothing missed, at least one only nearly right | light yellow-green |
+  | Some right | something missed; half or more right or nearly | yellow |
+  | To learn | under half right or nearly, but something | orange |
+  | All wrong | nothing right or nearly | red |
 - **"Find one for me"** jumps to a country still to do, for tiny islands
   and city states that are hard to find or tap.
 - A quiz left part-way **carries on** where it stopped when reopened the
