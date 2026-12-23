@@ -88,6 +88,8 @@ struct QuizPlayView: View {
         let countryIDs: [String: String]
         /// Each answer's country name: flag answers are country codes.
         let names: [String: String]
+        /// The same inside a sentence: "the Netherlands".
+        let namesInSentence: [String: String]
         /// Each answer's flag picture, for flag questions.
         let flags: [String: String]
         /// The flag's outline (§3.3), if it has one: the drawing pad can
@@ -420,6 +422,7 @@ struct QuizPlayView: View {
                                    choices: made.all,
                                    countryIDs: made.countries.mapValues(\.meta.id),
                                    names: made.countries.mapValues(\.name),
+                                   namesInSentence: made.countries.mapValues(\.nameInSentence),
                                    flags: made.countries.compactMapValues(\.flagAsset), askedAt: .now,
                                    leading: cardOnLeadingSide)
         if kind == .language { asked.languages = target.country.facts?.languages ?? [] }
@@ -600,7 +603,7 @@ struct QuizPlayView: View {
 
 /// One question: what's asked, four big answers (each can be read aloud),
 /// then the verdict and a Next button.
-private struct QuestionCard: View {
+struct QuestionCard: View {
     let country: AtlasCountry
     let question: QuizPlayView.ActiveQuestion
     let isLastForCountry: Bool
@@ -645,9 +648,9 @@ private struct QuestionCard: View {
         let earned = question.earned > 0 ? " +\(question.earned)." : ""
         switch question.partialCredit {
         case .mirrored:
-            return "So close: it's a mirror image!\(earned) Here's the flag of \(country.name)."
+            return "So close: it's a mirror image!\(earned) Here's the flag of \(country.nameInSentence)."
         case .colours:
-            return "All the right colours!\(earned) Here's how they go on the flag of \(country.name)."
+            return "All the right colours!\(earned) Here's how they go on the flag of \(country.nameInSentence)."
         default:
             return missed(question, country: country)
         }
@@ -669,12 +672,13 @@ private struct QuestionCard: View {
         if let freehand = question.freehand {
             let missing = freehand.grade.missingColours.map(FlagPaint.spoken)
             return missing.isEmpty
-                ? "Good try! Some parts are different. Here's the flag of \(country.name)."
-                : "Good try! It needs \(ListFormatter.localizedString(byJoining: missing)) too. Here's the flag of \(country.name)."
+                ? "Good try! Some parts are different. Here's the flag of \(country.nameInSentence)."
+                : "Good try! It needs \(ListFormatter.localizedString(byJoining: missing)) too. Here's the flag of \(country.nameInSentence)."
         }
         if question.kind == .language { return "Good try! \(spokenThere(question))" }
+        if question.kind == .name { return "Good try! It's \(country.nameInSentence)." }
         guard question.kind == .flag else { return "Good try! It's \(question.correct)." }
-        let picked = question.picked.flatMap { question.names[$0] }
+        let picked = question.picked.flatMap { question.namesInSentence[$0] }
         return picked.map { "Good try! That's the flag of \($0)." } ?? "Good try!"
     }
 

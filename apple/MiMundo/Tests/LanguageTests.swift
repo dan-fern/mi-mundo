@@ -154,10 +154,24 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(named["ISL"], "Iceland")
     }
 
+    func testVerdictsSayTheNetherlands() throws {
+        let netherlands = try XCTUnwrap(atlas.countries.first { $0.meta.id == "NLD" })
+        func verdict(_ kind: QuestionKind, picked: String) -> String {
+            var asked = QuizPlayView.ActiveQuestion(
+                target: netherlands.id, kind: kind, correct: "right", right: ["right"],
+                choices: ["right", "PHL"], countryIDs: [:], names: ["PHL": "Philippines"],
+                namesInSentence: ["PHL": "the Philippines"], flags: [:], askedAt: .now, leading: false)
+            asked.picked = picked
+            return QuestionCard.missed(asked, country: netherlands)
+        }
+        XCTAssertEqual(verdict(.name, picked: "PHL"), "Good try! It's the Netherlands.")
+        XCTAssertEqual(verdict(.flag, picked: "PHL"), "Good try! That's the flag of the Philippines.")
+    }
+
     func testEitherRightButtonCountsOnTheQuestionCard() {
         var asked = QuizPlayView.ActiveQuestion(
             target: chad.id, kind: .language, correct: "Arabic", right: ["Arabic", "French"],
-            choices: ["Arabic", "French", "Hausa", "Greek"], countryIDs: [:], names: [:], flags: [:],
+            choices: ["Arabic", "French", "Hausa", "Greek"], countryIDs: [:], names: [:], namesInSentence: [:], flags: [:],
             askedAt: TestSupport.morning, leading: false)
         XCTAssertFalse(asked.isRight, "nothing picked yet")
         for (choice, right) in [("Arabic", true), ("French", true), ("Greek", false)] {

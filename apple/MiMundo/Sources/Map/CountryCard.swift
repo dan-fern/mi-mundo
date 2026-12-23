@@ -43,7 +43,7 @@ struct CountryCard: View {
                         .frame(width: 160)
                         .clipShape(.rect(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.black.opacity(0.15)))
-                        .accessibilityLabel("Flag of \(country.name)")
+                        .accessibilityLabel("Flag of \(country.nameInSentence)")
                 }
                 Spacer()
                 Button(action: onClose) {
