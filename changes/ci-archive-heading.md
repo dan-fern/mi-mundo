@@ -3,3 +3,4 @@
 
 ### Changed
 - A failed CI run now prints each failed test's message and source line in the log.
+- The nightly run is scheduled for 02:12 UTC instead of 06:17, so its results are in earlier (GitHub often starts it hours late).
