@@ -228,4 +228,22 @@ mod tests {
         assert!(!point_in_rings(&outline, 2.75, 0.0));
         assert!(!point_in_rings(&outline, 0.0, 1.35));
     }
+
+    #[test]
+    fn outline_runs_down_the_east_edge_and_back_up_the_west() {
+        let outline = world_outline();
+        let points: Vec<&[f32]> = outline.chunks_exact(2).collect();
+        let (east, west) = points.split_at(points.len() / 2);
+        // Two degrees of latitude at a time, from the north pole.
+        for (i, p) in east.iter().enumerate() {
+            let (x, y) = equal_earth(180.0, 90.0 - 2.0 * i as f64);
+            assert_eq!(**p, [x as f32, y as f32], "east point {i}");
+        }
+        for (i, (e, w)) in east.iter().rev().zip(west).enumerate() {
+            assert!(
+                (w[0] + e[0]).abs() < 1e-6 && (w[1] - e[1]).abs() < 1e-6,
+                "west point {i}: {w:?} does not mirror {e:?}"
+            );
+        }
+    }
 }

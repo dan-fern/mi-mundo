@@ -1021,4 +1021,16 @@ mod tests {
             prop_assert!(rect.min_y >= c.center_y - half_h - 1e-9 && rect.max_y <= c.center_y + half_h + 1e-9);
         }
     }
+
+    #[test]
+    fn home_stays_the_whole_world_when_it_fills_exactly_half_the_height() {
+        // Width decides the fit, and the view is twice as tall as the world.
+        let view = MapViewport {
+            width: 400.0,
+            height: 100.0 * WORLD_MARGIN * WORLD.height() * 2.0,
+            top_inset: 0.0,
+            world: WORLD,
+        };
+        assert_eq!(camera_home(view), cam(0.0, 0.0, MIN_ZOOM));
+    }
 }

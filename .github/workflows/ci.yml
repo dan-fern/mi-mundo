@@ -4,9 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Nightly: the slow, thorough checks that would bloat every PR (all six
-  # UI tests, mutation tests of the whole core, 1024-case property tests,
-  # coverage). PRs and pushes keep to the quick ones (~10 min).
+  # Nightly: the slow, thorough checks that would bloat every PR (mutation
+  # tests of the whole core, 1024-case property tests; also all eight UI
+  # tests and coverage, which pushes to main run too). PRs keep to the quick
+  # ones (~10 min).
   schedule:
     - cron: "17 6 * * *"
   # By hand from the Actions tab (or gh workflow run), e.g. to try a branch.
@@ -95,8 +96,9 @@ jobs:
   # mutants) and check a test notices each one. Rules belong in Rust
   # (docs/ARCHITECTURE.md), so their tests should catch real mistakes.
   # Mutants that can't change behaviour are listed in
-  # core/.cargo/mutants.toml. ~1,600 mutants in 4 shards of ~30 min each,
-  # side by side; too slow for every PR (it was 30 of a PR run's 31 min).
+  # core/.cargo/mutants.toml. ~1,400 mutants in 4 shards side by side (with
+  # ~1,850, before the build tools were left out, they took 44–66 min); too
+  # slow for every PR (it was 30 of a PR run's 31 min).
   mutants:
     name: Rust mutation tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -269,13 +271,13 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
-      # Six UI flows (first run, play a country, freehand flag pad, colour
-      # hint, rewards shop, VoiceOver quiz map). About 3 min locally, so
-      # likely 5+ on a runner: all six on main and nightly. PRs run the two drawing-pad
-      # flows and the shop (about 100 s locally): they also answer the name
-      # and capital questions on the way, so a PR that breaks answering,
-      # the pad's layout, the colour hint (it costs points) or spending
-      # points doesn't go green.
+      # Eight UI flows (first run, play a country, VoiceOver quiz map,
+      # freehand flag pad, colour hint, rewards shop, personal board, beating
+      # a grown-up): all eight on main and nightly, 6–9 min on a runner. PRs
+      # run the two drawing-pad flows, the shop and the board (4–5 min): they
+      # also answer the name and capital questions on the way, so a PR that
+      # breaks answering, the pad's layout, the colour hint (it costs
+      # points), spending points or the board doesn't go green.
       # A failed UI test gets one retry: the simulator sometimes loses the app
       # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
       # that fails twice still fails the job.
