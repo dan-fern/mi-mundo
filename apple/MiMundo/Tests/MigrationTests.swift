@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import SwiftData
 import XCTest
 @testable import MiMundo
@@ -304,7 +305,25 @@ final class MigrationTests: XCTestCase {
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         container.mainContext.insert(Profile(name: "From the future", emoji: "🚀", role: .parent))
         try container.mainContext.save()
+        try withExtendedLifetime(container) { try finishWriting(url) }
         return url
+    }
+
+    /// Moves everything saved so far into the store file itself. SQLite keeps
+    /// new rows in a side file (`-wal`) and otherwise moves them over when the
+    /// container closes, which can be after a test has read the file.
+    private func finishWriting(_ store: URL) throws {
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(sqlite3_open(store.path, &database), SQLITE_OK)
+        sqlite3_busy_timeout(database, 5_000)
+        // Until it has read something, a connection doesn't know there's a side
+        // file, and the call below does nothing (and leaves `left` at -1).
+        XCTAssertEqual(sqlite3_exec(database, "SELECT count(*) FROM sqlite_master", nil, nil, nil), SQLITE_OK)
+        var left: Int32 = -1
+        let result = sqlite3_wal_checkpoint_v2(database, nil, SQLITE_CHECKPOINT_TRUNCATE, &left, nil)
+        XCTAssertEqual(result, SQLITE_OK, "couldn't finish writing the store")
+        XCTAssertEqual(left, 0, "the side file still has rows")
     }
 
     // MARK: - A store that can't be opened
