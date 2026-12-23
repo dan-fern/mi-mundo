@@ -312,6 +312,12 @@ jobs:
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
+      # `-quiet` leaves the assertion out of the log, so read it from the
+      # result bundles: no 150 MB download to see why a test failed.
+      - name: Show why tests failed
+        if: failure()
+        run: python3 -I tools/show-test-failures.py build/*Tests.xcresult
+
       - name: Upload build results on failure
         if: failure()
         uses: actions/upload-artifact@v7
