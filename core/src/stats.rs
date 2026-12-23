@@ -1252,6 +1252,23 @@ mod tests {
     }
 
     #[test]
+    fn coming_up_again_the_same_day_is_not_a_comeback() {
+        for later in ["✓", "✗"] {
+            let mut answers = tries("FR", "learned", "✗✓", 0);
+            answers.extend(
+                tries("FR", "later", later, 0)
+                    .into_iter()
+                    .map(|a| StatsAnswer {
+                        answered_at: a.answered_at + 3_600,
+                        ..a
+                    }),
+            );
+            let got = stats(answers).learning;
+            assert!(got.stuck.is_empty() && got.slipped.is_empty(), "{later}");
+        }
+    }
+
+    #[test]
     fn a_row_shows_the_rounds_that_put_the_question_on_its_list() {
         let got = history(&["✗✓", "✓", "✓", "✓", "✓"]);
         assert_eq!(got.quick[0].shown, vec![0, 3, 4]);
