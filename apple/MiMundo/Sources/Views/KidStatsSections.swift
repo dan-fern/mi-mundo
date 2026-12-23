@@ -74,9 +74,9 @@ struct LearningSections: View {
                          questions: learning.slow, names: names, open: open)
         QuestionsSection(title: "Picks up quickly", note: "Missed once, then right on the second try.",
                          questions: learning.quick, names: names, open: open)
-        QuestionsSection(title: "It stuck", note: "Picked up, and still right on a later day.",
+        QuestionsSection(title: "It stuck", note: "Picked up, and right first time when it last came back on a later day.",
                          questions: learning.stuck, names: names, open: open)
-        QuestionsSection(title: "It slipped", note: "Picked up, but missed on a later day.",
+        QuestionsSection(title: "It slipped", note: "Picked up, but missed at first when it last came back on a later day.",
                          questions: learning.slipped, names: names, open: open)
     }
 
@@ -128,15 +128,16 @@ private struct QuestionsSection: View {
     private func row(_ question: LearningQuestion) -> some View {
         StatsRow(flag: names.flag(question.countryId),
                  title: KidStatsWords.question(question.kind, country: names.name(question.countryId))) {
-            RecentRounds(rounds: question.rounds.suffix(3))
+            ShownRounds(question: question)
         }
     }
 }
 
-/// The latest few times a question came up, oldest first: in a row, or one
-/// under another when that's too wide.
-private struct RecentRounds: View {
-    let rounds: ArraySlice<QuestionRound>
+/// The few times a question came up that the core picked for its row, oldest
+/// first, with "…" where some are left out: in a row, or one under another
+/// when that's too wide.
+private struct ShownRounds: View {
+    let question: LearningQuestion
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -146,8 +147,13 @@ private struct RecentRounds: View {
     }
 
     private var marks: some View {
-        ForEach(Array(rounds.enumerated()), id: \.offset) { _, round in
-            TryMarks(tries: round.tries)
+        ForEach(question.shown, id: \.self) { index in
+            if index > 0, question.shown.contains(where: { $0 < index }), !question.shown.contains(index - 1) {
+                Text("…").foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            if question.rounds.indices.contains(Int(index)) {
+                TryMarks(tries: question.rounds[Int(index)].tries)
+            }
         }
     }
 }

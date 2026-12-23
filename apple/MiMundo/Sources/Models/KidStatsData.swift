@@ -80,8 +80,6 @@ struct KidStatsData: Equatable {
         var creditPercent: Int
         /// The colour hint, for answers that didn't record it themselves.
         var coloursShown: Bool
-        /// Drawn on an outline, back when that was a separate step.
-        var onOutline: Bool
     }
 
     @MainActor
@@ -105,18 +103,29 @@ struct KidStatsData: Equatable {
 
     /// The kid's drawings, by answer. The drawing itself (its strokes) is
     /// only read for an answer from before version 8, where it's the one
-    /// record of the colour hint.
+    /// record of the colour hint. A drawing never changes once it's saved, so
+    /// that's read once and kept while the app is open.
     @MainActor
     private static func drawings(kidID: UUID, answers: [QuizAnswer], in context: ModelContext) throws -> [UUID: Drawn] {
         var descriptor = FetchDescriptor<FlagDrawing>(predicate: #Predicate { $0.profileID == kidID })
-        descriptor.propertiesToFetch = [\.answerID, \.methodRaw, \.autoCorrect, \.autoCreditPercent, \.parentVerdict]
+        descriptor.propertiesToFetch = [\.id, \.answerID, \.autoCorrect, \.autoCreditPercent, \.parentVerdict]
         let recorded = Set(answers.filter { $0.colourHintShown != nil }.map(\.id))
         return try context.fetch(descriptor).reduce(into: [:]) { drawn, drawing in
             let known = recorded.contains(drawing.answerID)
             drawn[drawing.answerID] = Drawn(creditPercent: drawing.creditPercent,
-                                            coloursShown: known ? false : drawing.usedColourHint,
-                                            onOutline: drawing.methodRaw == "outline")
+                                            coloursShown: known ? false : colourHint(of: drawing))
         }
+    }
+
+    /// Colour hints already read, by drawing.
+    @MainActor private static var colourHints: [UUID: Bool] = [:]
+
+    @MainActor
+    private static func colourHint(of drawing: FlagDrawing) -> Bool {
+        if let read = colourHints[drawing.id] { return read }
+        let shown = drawing.usedColourHint
+        colourHints[drawing.id] = shown
+        return shown
     }
 
     /// The answers as `StatsAnswer` records. An answer whose sitting is gone
@@ -136,7 +145,11 @@ struct KidStatsData: Equatable {
                 pickedCountryId: answer.chosenCountryID,
                 pickedFromFour: kind == .flag && answer.usedMultipleChoice,
                 coloursShown: kind == .flag ? answer.colourHintShown ?? drawing?.coloursShown : nil,
-                outlineShown: kind == .flag ? answer.outlineShown ?? (drawing?.onOutline == true ? true : nil) : nil,
+                // Before version 8 the pad's tracing outline wasn't saved,
+                // so a "no" can't be told from "not recorded". Drawings
+                // known to be on one are left out too: counted alone they'd
+                // read as "always".
+                outlineShown: kind == .flag ? answer.outlineShown : nil,
                 answeredAt: seconds(answer.answeredAt))
         }
     }
