@@ -2,11 +2,22 @@
 
 # The data tests read ../apple/..., which cargo-mutants' copy of core/ doesn't
 # have. The gameplay modules' own tests are all unit tests. This also leaves
-# out tests/ and the mapgen-only datagen code.
+# out tests/.
 additional_cargo_test_args = ["--lib"]
 
-# Mutants that can't change behaviour (checked by hand, Nov 2026):
+# The build tools. Without the mapgen feature datagen isn't even compiled, so
+# every mutant in it would be "missed". CI checks what the tools produce
+# instead ("Committed map data matches the tools").
+exclude_globs = ["src/datagen/**", "src/bin/**"]
+
 exclude_re = [
+    # Functions only the build tools call, for the same reason as above: CI
+    # compares the files they write byte for byte with the committed ones.
+    "src/map/features\\.rs:.*( in |: replace )(polyline_label|ring_label|signed_area|inside|edge_distance|deepest_point)($| -> )",
+    "src/map/geometry\\.rs:.*( in |: replace )(simplify_ring|perpendicular_distance)($| -> )",
+
+    # Everything below can't change behaviour (checked by hand, Nov and Dec
+    # 2026):
     # 24 - 23 == 24 / 23 == 1.
     "src/days.rs:.*replace - with / in game_day",
     # Cells are cleaned to 0..9 or BLANK first, so a colour index is never 9.
@@ -20,4 +31,15 @@ exclude_re = [
     # A zero-width or zero-height ellipse contains nothing either way (the
     # division gives an infinity or NaN, which fails the test).
     "src/flag_shapes.rs:.*replace \\|\\| with && in shape_contains",
+    # A decoded part has an even number of floats, so with n = 2 or 3 points
+    # "len < 2 * n" and "len < 2 + n" reject the same parts.
+    "src/map/features\\.rs:.*replace \\* with \\+ in validate",
+    # The grown bounding box only skips countries that are too far: whatever
+    # is within `tolerance` of an outline is inside it, and the distance test
+    # drops the rest, so widening it changes nothing. (Column 21 is the lines
+    # of that filter, not the inside-a-country test above it.)
+    "src/map/world\\.rs:\\d+:21: replace && with \\|\\| in World::country_at",
+    # filled == 0 makes visible_height / at_one infinite, which
+    # camera_clamped turns into MIN_ZOOM, the other branch's answer.
+    "src/map/camera\\.rs:.*replace > with >= in camera_home",
 ]

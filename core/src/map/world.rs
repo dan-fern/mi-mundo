@@ -608,4 +608,30 @@ mod tests {
         let err = decode(b"XXXX").unwrap_err();
         assert_eq!(err.to_string(), "World.bin is not valid: wrong magic");
     }
+
+    #[test]
+    fn a_tap_well_inside_a_country_finds_it_despite_a_tolerance() {
+        let mut countries = sample();
+        countries[0].fine = vec![square(0.0, 0.0, 10.0)]; // no hole cut for Smallia
+        let w = World::new(encode(&countries)).unwrap();
+        // 1 from every edge: too far to be a near miss of either outline.
+        assert_eq!(w.country_at(5.0, 5.0, 0.5), Some(1));
+    }
+
+    #[test]
+    fn distance_to_slanted_edges_off_the_origin() {
+        // A tilted square with sides of 5: points 1 unit straight out from
+        // each edge, a fifth of the way along it, and 2 below a corner.
+        let tilted = vec![vec![10.0, 20.0, 14.0, 23.0, 11.0, 27.0, 7.0, 24.0]];
+        for (x, y, d) in [
+            (11.4, 19.8, 1.0),
+            (14.2, 24.4, 1.0),
+            (9.6, 27.2, 1.0),
+            (6.8, 22.6, 1.0),
+            (10.0, 18.0, 2.0),
+        ] {
+            let got = distance_to_rings(&tilted, x, y);
+            assert!((got - d).abs() < 1e-5, "({x}, {y}): {got}, not {d}");
+        }
+    }
 }

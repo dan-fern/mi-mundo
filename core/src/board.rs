@@ -1029,4 +1029,45 @@ mod tests {
             prop_assert!(with.points_ever >= base.points_ever);
         }
     }
+
+    fn tally(right: u32, answered: u32) -> Tally {
+        Tally { right, answered }
+    }
+
+    #[test]
+    fn accuracy_gains_compare_exactly_across_different_totals() {
+        let gain = |r0, n0, r1, n1| (tally(r0, n0), tally(r1, n1));
+        for (x, y, expected) in [
+            // +1/2 and +1/2, out of different totals.
+            (gain(1, 4, 3, 4), gain(2, 6, 5, 6), Ordering::Equal),
+            // +2/3 − 1/4 = 5/12, against +1/2.
+            (gain(1, 4, 2, 3), gain(1, 6, 4, 6), Ordering::Less),
+            // +4/5 − 3/7 = 13/35, against 1/3.
+            (gain(3, 7, 4, 5), gain(3, 9, 6, 9), Ordering::Greater),
+        ] {
+            assert_eq!(accuracy_gain_cmp(x, y), expected, "{x:?} {y:?}");
+            assert_eq!(accuracy_gain_cmp(y, x), expected.reverse(), "{y:?} {x:?}");
+        }
+    }
+
+    proptest! {
+        /// The same order as the gains worked out in floating point. With
+        /// totals under 13, different gains are far more than 1e-9 apart.
+        #[test]
+        fn accuracy_gains_order_like_their_fractions(
+            counts in prop::array::uniform4((1u32..13, 0u32..13)),
+        ) {
+            let [a, b, c, d] = counts.map(|(n, r)| tally(r % (n + 1), n));
+            let share = |t: Tally| f64::from(t.right) / f64::from(t.answered);
+            let difference = (share(b) - share(a)) - (share(d) - share(c));
+            let expected = if difference.abs() < 1e-9 {
+                Ordering::Equal
+            } else if difference > 0.0 {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+            prop_assert_eq!(accuracy_gain_cmp((a, b), (c, d)), expected);
+        }
+    }
 }
