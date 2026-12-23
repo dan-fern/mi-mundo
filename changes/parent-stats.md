@@ -15,3 +15,7 @@
 ### Changed
 - Edit and Archive moved from the kid's row to the bottom of their page,
   and Archive asks first.
+
+### Fixed
+- The colour hint is remembered when a kid leaves a flag question on the map
+  and comes back, so it still costs its quarter of the points.

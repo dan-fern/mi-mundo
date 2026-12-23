@@ -189,7 +189,7 @@ final class MapAccessibilityTests: XCTestCase {
         let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
                                                  rules: rules)
         XCTAssertEqual(elements.first { $0.label == "France" }?.value, "Strong")
-        XCTAssertEqual(elements.first { $0.label == "Germany" }?.value, "")
+        XCTAssertEqual(elements.map(\.label), ["France"], "a neighbour outside the place does nothing when tapped")
         XCTAssertEqual(MapAccessibility.label(rules: rules), "World map")
     }
 

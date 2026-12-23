@@ -50,6 +50,17 @@ struct MapAccessibilityRules {
         mode != .quiz || countryNameShown(id, showsAll: false, named: namedCountries)
     }
 
+    /// Whether a country is one to reach: in a quiz only its own, and in
+    /// the stats only those of the place shown (a tap on others does
+    /// nothing).
+    func lists(_ id: UInt32) -> Bool {
+        switch mode {
+        case .quiz: marks[id] != nil
+        case .stats: states[id] != nil
+        case .explore, .picking: true
+        }
+    }
+
     /// The number of a secret country among all the quiz's, and how many
     /// there are; fixed for the whole quiz.
     func number(of id: UInt32) -> (n: Int, of: Int)? {
@@ -95,7 +106,7 @@ enum MapAccessibility {
         let toScreen = layout.mapToScreen(camera)
         let onScreen = layout.visibleMapRect(camera)
         let candidates = atlas.countries.filter {
-            (rules.mode != .quiz || rules.marks[$0.id] != nil) && $0.bounds.intersects(onScreen)
+            rules.lists($0.id) && $0.bounds.intersects(onScreen)
         }
         let listed = listedCountries(
             view: layout.viewport,

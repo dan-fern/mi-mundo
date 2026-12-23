@@ -3,8 +3,7 @@ import SwiftUI
 
 /// How the parent stats show each mastery (requirements §5.2): a fill for
 /// the map, and a badge with its own shape so nothing relies on colour
-/// alone. Which mastery a place has is
-/// the Rust core's (`kid_stats`).
+/// alone. Which mastery a place has is the Rust core's (`kid_stats`).
 extension Mastery {
     /// In the order the key and the list show them: what needs work first.
     static let inOrder: [Mastery] = [.needsPractice, .gettingThere, .strong, .notEnough, .notAsked]

@@ -12,12 +12,13 @@ final class MiMundoUITests: XCTestCase {
     }
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
-                        versus: Bool = false, stats: Bool = false) -> XCUIApplication {
+                        versus: Bool = false, stats: Bool = false, voiceOver: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
             + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
             + (versus ? ["-uiTestVersus"] : [])
             + (stats ? ["-uiTestStats"] : [])
+            + (voiceOver ? ["-uiTestVoiceOver"] : [])
         app.launch()
         return app
     }
@@ -56,7 +57,8 @@ final class MiMundoUITests: XCTestCase {
 
     /// Answers the name and capital questions of the seeded quiz correctly.
     private func answerNameAndCapital(_ app: XCUIApplication) {
-        answer(app.buttons["France"], in: app)
+        // In the card: with `voiceOver`, the map under the quiz lists it too.
+        answer(app.scrollViews.buttons["France"], in: app)
         tap(app.buttons["Next question"])
         answer(app.buttons["Paris"], in: app)
         tap(app.buttons["Next question"])
@@ -197,6 +199,30 @@ final class MiMundoUITests: XCTestCase {
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
         tap(app.buttons["Check my flag"])
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient))
+    }
+
+    // Nightly only: leaving the flag question on the map and coming back
+    // doesn't forget the hint (its cost, and the parent stats' record).
+    func testColourHintSurvivesPickingTheCountryAgain() {
+        let app = launch(seeded: true, voiceOver: true)
+        startQuiz(app)
+        answerNameAndCapital(app)
+        tap(app.buttons["Start drawing"])
+        tap(app.buttons["Show colours"])
+        let confirm = app.sheets.buttons["Show colours"].exists
+            ? app.sheets.buttons["Show colours"] : app.buttons.matching(identifier: "Show colours").element(boundBy: 1)
+        tap(confirm)
+        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
+        tap(app.buttons["Back"].firstMatch)
+
+        // On the quiz's map (the last match; the home map is under it): asks
+        // its flag question afresh.
+        let onMap = app.buttons.matching(identifier: "France")
+        XCTAssertTrue(onMap.firstMatch.waitForExistence(timeout: patient))
+        onMap.element(boundBy: onMap.count - 1).tap()
+        tap(app.buttons["Start drawing"])
+        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
+        XCTAssertFalse(app.buttons["Show colours"].exists)
     }
 
     // 5. The rewards shop: spend points on what you can afford, not on

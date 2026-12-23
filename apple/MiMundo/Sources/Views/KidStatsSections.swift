@@ -40,7 +40,7 @@ private struct ScoreRow: View {
             }
         } label: {
             Text(title)
-            Text(KidStatsWords.count(score.tally))
+            if score.tally.answered > 0 { Text(KidStatsWords.count(score.tally)) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -128,12 +128,26 @@ private struct QuestionsSection: View {
     private func row(_ question: LearningQuestion) -> some View {
         StatsRow(flag: names.flag(question.countryId),
                  title: KidStatsWords.question(question.kind, country: names.name(question.countryId))) {
-            // The latest few times it came up, oldest first.
-            HStack(spacing: 10) {
-                ForEach(Array(question.rounds.suffix(3).enumerated()), id: \.offset) { _, round in
-                    TryMarks(tries: round.tries)
-                }
-            }
+            RecentRounds(rounds: question.rounds.suffix(3))
+        }
+    }
+}
+
+/// The latest few times a question came up, oldest first: in a row, or one
+/// under another when that's too wide.
+private struct RecentRounds: View {
+    let rounds: ArraySlice<QuestionRound>
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { marks }
+            VStack(alignment: .leading, spacing: 4) { marks }
+        }
+    }
+
+    private var marks: some View {
+        ForEach(Array(rounds.enumerated()), id: \.offset) { _, round in
+            TryMarks(tries: round.tries)
         }
     }
 }

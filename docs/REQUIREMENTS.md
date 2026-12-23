@@ -401,7 +401,8 @@ core/src/stats.rs):
 - **Did it stick?** When a question that was picked up comes back on a later
   game day, that first try says whether it **stuck** or **slipped**. A
   retake comes straight after seeing the answer, so this is the best sign of
-  learning.
+  learning. The last 30 days list what came back in them, even if it was
+  picked up earlier.
 - **Learning** lists questions, not whole countries: **picks up quickly**
   (one miss, then right on try 2), **takes longest** (missed on at least two
   tries, most misses first), and what stuck or slipped.
