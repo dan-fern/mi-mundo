@@ -32,9 +32,11 @@ const COUNTED_LAND: f64 = 0.05;
 /// split by it: Russia's tip (0.7%) doesn't turn a quiz about Eastern
 /// Europe, Fiji's far islands (3.6%) do turn one about Melanesia.
 const SPLIT_LAND: f64 = 0.02;
-/// A quiz is only moved when its countries fit in this many degrees: a
-/// quiz of (nearly) the whole world is cut somewhere whatever we do.
-const MAX_QUIZ_SPAN: f64 = 180.0;
+/// A quiz is only moved when its countries fit in this many degrees (owner
+/// decision, Dec 2026). Oceania needs 92, with East Asia 131. Countries only
+/// on opposite sides of the Pacific, with none in Oceania, need at least 142
+/// (Guatemala and Japan): they're whole on the usual map, so it stays.
+const MAX_QUIZ_SPAN: f64 = 140.0;
 
 /// A meridian as −180 ≤ m < 180, give or take rounding; one already in that
 /// range comes back exactly. Nonsense (NaN, infinity) is 0.
@@ -915,13 +917,13 @@ mod tests {
         assert_eq!(quiz_meridian(&[span(-90.0, -90.0), span(90.0, 90.0)]), None);
         // All the way round.
         assert_eq!(quiz_meridian(&[span(-180.0, 180.0)]), None);
-        // Up to half the world, and no more.
+        // Up to 140° together, and no more.
         assert_eq!(
-            quiz_meridian(&[span(100.0, 110.0), span(270.0, 280.0)]),
-            Some(-170.0)
+            quiz_meridian(&[span(100.0, 110.0), span(230.0, 240.0)]),
+            Some(170.0)
         );
         assert_eq!(
-            quiz_meridian(&[span(100.0, 110.0), span(185.0, 190.0), span(276.0, 281.0)]),
+            quiz_meridian(&[span(100.0, 110.0), span(185.0, 190.0), span(236.0, 241.0)]),
             None
         );
     }

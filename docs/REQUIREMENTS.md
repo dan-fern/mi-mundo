@@ -61,7 +61,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
   pans, and turns the world only once it reaches the edge. The house button
   goes back to the usual view, and the globe button turns to the Americas,
   Europe and Africa, Asia or the Pacific. A quiz turns the map only when its
-  countries would be split by the edge and fit in half the world; a sliver
+  countries would be split by the edge and fit in 140° of longitude (owner
+  decision, Dec 2026: Oceania does, Japan and the USA don't); a sliver
   of one country (Russia's tip) doesn't count. Turning
   draws simpler outlines, then the detailed ones once it stops; with Reduce
   Motion the buttons jump instead of turning. VoiceOver says which side of

@@ -116,13 +116,16 @@ fn antarctica_is_drawn_once_at_any_meridian() {
 #[test]
 fn only_quizzes_across_the_line_move_the_map() {
     let w = world();
-    let stay: [&[&str]; 7] = [
+    let stay: [&[&str]; 9] = [
         &["FRA", "DEU", "ESP"],
         &["USA", "CAN", "MEX"],
         &["JPN", "CHN", "KOR"],
         &["AUS", "NZL", "PNG"],
         // Only Russia's tip is past the line.
         &["RUS", "UKR", "POL", "CZE"],
+        // On opposite sides of the Pacific, but each whole as it is.
+        &["JPN", "USA"],
+        &["AUS", "CHL"],
         // Europe with Russia is over half the world wide.
         &["RUS", "ISL", "PRT"],
         &["BRA", "AUS", "FRA", "USA", "CHN", "RUS", "FJI"],
@@ -146,10 +149,5 @@ fn only_quizzes_across_the_line_move_the_map() {
             "{quiz:?}: {:?}",
             spin.rect
         );
-    }
-    // Only on opposite sides of the Pacific: today these turn it too. Whether
-    // they should is an open question for the owner (MAX_QUIZ_SPAN).
-    for quiz in [["JPN", "USA"], ["AUS", "CHL"]] {
-        assert!(w.quiz_spin(ids(&w, &quiz)).is_some(), "{quiz:?}");
     }
 }
