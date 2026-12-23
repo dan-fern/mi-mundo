@@ -1,0 +1,55 @@
+name: Full UI on request
+
+# Adding the full-ui label to a PR makes its CI run do every UI test. CI reads
+# the label just before the UI tests, so most of the time there is nothing to
+# do here. Only when the iPad job has already got past the smoke tests is the
+# same run restarted: one run per commit, never a second one.
+#
+# Its own workflow, so that adding any other label touches CI not at all.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  actions: write
+
+jobs:
+  restart:
+    name: Restart CI for the full-ui label
+    if: github.event.label.name == 'full-ui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Restart the CI run if it chose too early
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          run=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+            -f event=pull_request -f head_sha="$SHA" -f per_page=1 --jq '.workflow_runs[0].id // empty')
+          if [[ -z "$run" ]]; then
+            echo "CI hasn't started yet: it will see the label."
+            exit 0
+          fi
+          # "restart" once the smoke step is under way or done; a job that is
+          # still waiting, or hasn't reached it, will read the label itself.
+          state=$(gh api "repos/$REPO/actions/runs/$run/jobs" --jq '
+            [.jobs[] | select(.name == "iPad app + Swift tests") | .steps[]
+             | select(.name | startswith("UI smoke tests"))
+             | select(.conclusion != "skipped" and (.status == "in_progress" or .status == "completed"))]
+            | if length > 0 then "restart" else "wait" end')
+          if [[ "$state" != restart ]]; then
+            echo "The iPad job hasn't run the smoke tests: nothing to restart."
+            exit 0
+          fi
+
+          status() { gh api "repos/$REPO/actions/runs/$run" --jq .status; }
+          if [[ "$(status)" != completed ]]; then
+            gh run cancel "$run" -R "$REPO"
+            for _ in {1..60}; do
+              [[ "$(status)" == completed ]] && break
+              sleep 5
+            done
+          fi
+          gh run rerun "$run" -R "$REPO"
