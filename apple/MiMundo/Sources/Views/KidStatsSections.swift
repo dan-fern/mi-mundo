@@ -67,7 +67,7 @@ struct LearningSections: View {
             Text("Learning")
         } footer: {
             if !isEmpty {
-                Text("Each name, capital or flag, by how its tries went the last time it came up. Wobbly means right at first, then missed: the first may have been a guess.")
+                Text("Each name, capital, language or flag, by how its tries went the last time it came up. Wobbly means right at first, then missed: the first may have been a guess.")
             }
         }
         QuestionsSection(title: "Takes longest", note: "Missed on two tries or more.",

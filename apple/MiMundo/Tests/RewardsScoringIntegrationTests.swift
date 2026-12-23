@@ -97,7 +97,7 @@ final class RewardsScoringIntegrationTests: XCTestCase {
         for target in targets {
             for kind in target.kinds {
                 switch kind {
-                case .name, .capital:
+                case .name, .capital, .language:
                     awarded.append(try answer(attempt, kind: kind))
                 case .flag:
                     awarded.append(try answer(attempt, kind: .flag, chosen: "drawn", isCorrect: true,

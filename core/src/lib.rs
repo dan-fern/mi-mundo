@@ -31,8 +31,8 @@ pub use board::{
     personal_board,
 };
 pub use choices::{
-    AskedAbout, ChoiceCountry, ChoiceOwner, QuestionChoices, flag_look_alikes, question_choices,
-    question_seed,
+    AskedAbout, ChoiceCountry, ChoiceOwner, QuestionChoices, askable_kinds, flag_look_alikes,
+    question_choices, question_seed,
 };
 pub use days::{game_day, game_day_label};
 pub use flag_shapes::{FlagRegion, FlagShape, flag_layout_shapes, flag_region_at};

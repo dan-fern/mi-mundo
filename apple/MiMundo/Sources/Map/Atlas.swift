@@ -11,6 +11,9 @@ struct CountryFacts: Decodable, Sendable {
     let capitals: [String]
     let population: Int?
     let languages: [String]
+    /// Also spoken there but not on the card: a language question never
+    /// offers these.
+    let languagesHeard: [String]
     let landmarks: [Landmark]
     /// Where each capital is, in the same order as `capitals`.
     let capitalPoints: [Landmark]

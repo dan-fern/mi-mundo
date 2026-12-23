@@ -9,7 +9,7 @@ enum TestSupport {
     @MainActor
     static func memoryContainer() throws -> ModelContainer {
         try ModelContainer(
-            for: Schema(versionedSchema: SchemaV8.self),
+            for: Schema(versionedSchema: SchemaV9.self),
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
     }

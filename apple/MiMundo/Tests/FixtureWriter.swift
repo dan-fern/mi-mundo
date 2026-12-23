@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// Writes the migration fixtures (`Fixtures/v1.store` … `v7.store`): one real
+/// Writes the migration fixtures (`Fixtures/v1.store` … `v8.store`): one real
 /// store per shipped schema version. They are committed as binaries and
 /// never regenerated for an old version, so that editing a model in place
 /// (instead of adding a new schema version) makes the migration tests fail
@@ -17,7 +17,8 @@ import XCTest
 /// and commit the new file. (v1–v4 were written from the app's models at
 /// the time version 5 was added, which only added a model; v5 when version
 /// 6 added part credit to drawings; v6 when version 7 added the rewards
-/// shop; v7 when version 8 added the flag help to answers.)
+/// shop; v7 when version 8 added the flag help to answers; v8 when version 9
+/// added the language question to quizzes.)
 enum FixtureWriter {
     static let parentID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
     static let kidID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
@@ -31,7 +32,7 @@ enum FixtureWriter {
     @MainActor
     static func write(version: Int, to url: URL) throws {
         let schemas: [any VersionedSchema.Type] = [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self,
-                                                   SchemaV5.self, SchemaV6.self, SchemaV7.self]
+                                                   SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self]
         let schema = Schema(versionedSchema: schemas[version - 1])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         let context = container.mainContext
@@ -50,7 +51,8 @@ enum FixtureWriter {
             draft.title = "Europe"
             draft.countryIDs = ["FRA", "ESP"]
             draft.asksFlag = true
-            let quiz = QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
+            // The quiz model as versions 2 to 8 stored it.
+            let quiz = SchemaV2.QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
             quiz.id = quizID
             context.insert(quiz)
             context.insert(QueueRecord(.init(current: quizID.uuidString, position: 0, run: 3, day: day,
@@ -74,8 +76,11 @@ enum FixtureWriter {
                                                correct: true, basePoints: 10, attemptNumber: 2,
                                                usedMultipleChoice: false, pointsAwarded: 5, answeredAt: when))
         }
-        if version >= 4 {
-            let quiz = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizSet>()).first)
+        if version == 8 {
+            try writeUnfinishedSitting(by: kid, in: context)
+        }
+        if (4...7).contains(version) {
+            let quiz = try storedQuiz(in: context)
             let attempt = SchemaV4.QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2,
                                                startedAt: when, targets: [])
             attempt.id = attemptID
@@ -134,6 +139,62 @@ enum FixtureWriter {
         }
         try context.save()
         try checkpoint(url)
+    }
+
+    /// The stored quiz as a sitting takes it today (its id and countries);
+    /// never saved, so the store keeps only the old model.
+    @MainActor
+    private static func storedQuiz(in context: ModelContext) throws -> QuizSet {
+        let stored = try XCTUnwrap(try context.fetch(FetchDescriptor<SchemaV2.QuizSet>()).first)
+        var draft = QuizDraft()
+        draft.countryIDs = stored.countryIDs
+        let quiz = QuizSet(draft: draft, position: 0, createdBy: nil)
+        quiz.id = stored.id
+        return quiz
+    }
+
+    /// Version 8: a kid half-way through a sitting (France answered, Spain
+    /// still to do), a nearly right drawing with both kinds of flag help,
+    /// and something bought in the shop.
+    @MainActor
+    private static func writeUnfinishedSitting(by kid: Profile, in context: ModelContext) throws {
+        let quiz = try storedQuiz(in: context)
+        let attempt = SchemaV4.QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2,
+                                           startedAt: when, targets: [])
+        attempt.id = attemptID
+        attempt.questionCount = 6
+        attempt.perfectPoints = 70
+        context.insert(attempt)
+        context.insert(SchemaV8.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
+                                           chosenCountryID: "FRA", correctAnswer: "France",
+                                           choices: ["France", "Spain", "Italy", "Peru"], basePoints: 10,
+                                           multipleChoice: false, askedAt: when,
+                                           answeredAt: when.addingTimeInterval(7)))
+        context.insert(SchemaV8.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .capital, chosen: "Madrid",
+                                           chosenCountryID: "ESP", correctAnswer: "Paris",
+                                           choices: ["Paris", "Madrid", "Rome", "Lima"], basePoints: 10,
+                                           multipleChoice: false, askedAt: when,
+                                           answeredAt: when.addingTimeInterval(20)))
+        let flag = SchemaV8.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .flag, chosen: "freehand:30%",
+                                       chosenCountryID: nil, correctAnswer: "freehand", choices: [],
+                                       basePoints: 15, multipleChoice: false, isCorrect: false, creditPercent: 75,
+                                       colourHint: true, outlineShown: true, askedAt: when,
+                                       answeredAt: when.addingTimeInterval(60))
+        context.insert(flag)
+        let drawing = SchemaV6.FlagDrawing(answerID: flag.id, profileID: kidID, countryID: "FRA",
+                                           content: .freehand(FlagSketch()), scorePercent: 30, autoCorrect: false,
+                                           autoCreditPercent: 75, drawnAt: when)
+        drawing.id = drawingIDs[0]
+        context.insert(drawing)
+        let other = SchemaV6.FlagDrawing(answerID: UUID(), profileID: kidID, countryID: "FRA",
+                                         content: .freehand(FlagSketch()), scorePercent: 20, autoCorrect: false,
+                                         autoCreditPercent: 0, drawnAt: when)
+        other.id = drawingIDs[1]
+        context.insert(other)
+        let reward = SchemaV7.Reward(name: "Sticker", emoji: "🎁", cost: 5, createdAt: when)
+        context.insert(reward)
+        context.insert(SchemaV7.Redemption(profileID: kidID, reward: reward,
+                                           redeemedAt: when.addingTimeInterval(7200)))
     }
 
     /// Folds the write-ahead log into the main file and removes the side

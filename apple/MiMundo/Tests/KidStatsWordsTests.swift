@@ -43,9 +43,11 @@ final class KidStatsWordsTests: XCTestCase {
     }
 
     func testQuestions() {
-        XCTAssertEqual([AskedAbout.name, .capital, .flag].map(KidStatsWords.kind), ["Name", "Capital", "Flag"])
+        XCTAssertEqual([AskedAbout.name, .capital, .language, .flag].map(KidStatsWords.kind),
+                       ["Name", "Capital", "Language", "Flag"])
         XCTAssertEqual(KidStatsWords.question(.name, country: "Chad"), "Finding Chad")
         XCTAssertEqual(KidStatsWords.question(.capital, country: "Chad"), "Capital of Chad")
+        XCTAssertEqual(KidStatsWords.question(.language, country: "Chad"), "Language of Chad")
         XCTAssertEqual(KidStatsWords.question(.flag, country: "Chad"), "Flag of Chad")
     }
 

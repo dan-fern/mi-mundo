@@ -118,6 +118,36 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(earned, 20, "Name + capital are 10 points each")
     }
 
+    // Nightly only: a parent turns the language question on, and the kid is
+    // asked it after the capital.
+    func testAParentTurnsLanguageOnAndTheKidAnswersIt() {
+        let app = launch(seeded: true)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pat'")).firstMatch)
+        enterPIN("1234", in: app)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quiz queue'")).firstMatch)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'France test'")).firstMatch)
+        let language = app.switches["Language"]
+        XCTAssertTrue(app.switches["Capital"].waitForExistence(timeout: patient))
+        for _ in 0..<4 where !language.isHittable { app.swipeUp() }
+        XCTAssertEqual(language.value as? String, "0", "Off until a parent turns it on")
+        // The switch itself: tapping the middle of the row doesn't flip it.
+        tap(language.switches.firstMatch)
+        XCTAssertEqual(language.value as? String, "1")
+        tap(app.buttons["Save"])
+        tap(app.navigationBars.buttons.firstMatch) // back to parent home
+        tap(app.buttons["Switch player"])
+
+        startQuiz(app)
+        answerNameAndCapital(app)
+        XCTAssertTrue(app.staticTexts["Which language do lots of people speak in France?"]
+            .waitForExistence(timeout: patient))
+        XCTAssertTrue(app.buttons["Read the question"].exists)
+        XCTAssertTrue(app.buttons["Read French"].exists, "Every answer can be read aloud")
+        answer(app.buttons["French"], in: app)
+        XCTAssertTrue(app.buttons["French, the right answer"].waitForExistence(timeout: patient))
+        XCTAssertTrue(app.buttons["Next question"].exists, "The flag comes after it")
+    }
+
     // Nightly only (not in the PR smoke list): VoiceOver reaches the quiz's
     // countries on the map, and a country still to find is "Country n of m",
     // never its name.

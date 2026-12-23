@@ -344,10 +344,12 @@ final class AnswerTests: XCTestCase {
             let made = atlas.choices(for: kind, about: france, seed: 5)
             XCTAssertGreaterThan(made.all.count, 1, "\(kind)")
             XCTAssertTrue(made.all.contains(made.correct), "\(kind)")
-            XCTAssertFalse(made.countries.isEmpty, "\(kind)")
+            // Many countries share a language, so its buttons name none.
+            XCTAssertEqual(made.countries.isEmpty, kind == .language, "\(kind)")
             for (answer, country) in made.countries {
                 XCTAssertTrue(made.all.contains(answer), "\(kind)")
                 switch kind {
+                case .language: XCTFail("a language names no country")
                 case .name: XCTAssertEqual(country.name, answer)
                 case .flag: XCTAssertEqual(country.meta.id, answer)
                 case .capital: XCTAssertTrue(country.facts?.capitals.contains(answer) == true, answer)

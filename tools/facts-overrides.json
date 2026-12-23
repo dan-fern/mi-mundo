@@ -1,5 +1,11 @@
 {
-  "_comment": "Hand fixes on top of the Wikidata snapshot (tools/wikidata-facts.json), keyed by ISO 3166-1 alpha-2. Each field replaces Wikidata's; say why in _why. Applied offline by build-countries.py.",
+  "_comment": "Hand fixes on top of the Wikidata snapshot (tools/wikidata-facts.json), keyed by ISO 3166-1 alpha-2. Each field replaces Wikidata's (languagesHeardAdd appends to languagesHeard); say why in _why. Applied offline by build-countries.py.",
+  "AD": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
   "AE": {
     "landmarks": [
       {
@@ -18,14 +24,20 @@
         "lat": 25.1124
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "languagesHeardAdd": [
+      "Hindi"
+    ]
   },
   "AF": {
     "languages": [
-      "Pashto",
-      "Dari"
+      "Dari",
+      "Pashto"
     ],
-    "_why": "speaker ranking puts Arabic first"
+    "_why": "Wikidata's speaker ranking puts Arabic first; Dari is the most widely spoken, as a first or second language",
+    "languagesHeardAdd": [
+      "Urdu"
+    ]
   },
   "AG": {
     "capitals": [
@@ -45,11 +57,25 @@
   },
   "AL": {
     "population": 2400000,
-    "_why": "2023 census 2,402,113"
+    "_why": "2023 census 2,402,113; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "AM": {
     "population": 3000000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; English, Russian also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Russian"
+    ]
+  },
+  "AO": {
+    "languages": [
+      "Portuguese",
+      "Umbundu"
+    ],
+    "_why": "Umbundu is the most spoken Bantu language"
   },
   "AQ": {
     "population": null,
@@ -73,7 +99,10 @@
         "lat": -32.6532
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "AS": {
     "languages": [
@@ -100,7 +129,12 @@
         "lat": 47.799
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, French, Italian also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "French",
+      "Italian"
+    ]
   },
   "AU": {
     "landmarks": [
@@ -120,7 +154,15 @@
         "lat": -25.3444
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Wikidata's used-languages list counts every immigrant language; heard list is the main ones",
+    "languagesHeard": [
+      "Chinese",
+      "Arabic",
+      "Vietnamese",
+      "Italian",
+      "Greek",
+      "Hindi"
+    ]
   },
   "AW": {
     "languages": [
@@ -129,13 +171,22 @@
     ],
     "_why": "everyday language first"
   },
+  "AX": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
   "BA": {
     "languages": [
       "Bosnian",
       "Serbian",
       "Croatian"
     ],
-    "_why": "rank by speakers in country"
+    "_why": "rank by speakers in country; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "BD": {
     "languages": [
@@ -149,7 +200,26 @@
       "French",
       "German"
     ],
-    "_why": "rank by speakers in country"
+    "_why": "rank by speakers in country; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
+  },
+  "BF": {
+    "languages": [
+      "Mooré",
+      "Dioula",
+      "French"
+    ],
+    "_why": "French is the colonial language still in use; it replaces Bissa"
+  },
+  "BG": {
+    "languagesHeardAdd": [
+      "English",
+      "Russian",
+      "German"
+    ],
+    "_why": "English, Russian, German also heard there, so never a wrong answer"
   },
   "BI": {
     "languages": [
@@ -157,7 +227,18 @@
       "French",
       "English"
     ],
-    "_why": "Kirundi is spoken by nearly everyone"
+    "_why": "Kirundi is spoken by nearly everyone",
+    "languagesHeardAdd": [
+      "Swahili"
+    ]
+  },
+  "BJ": {
+    "languages": [
+      "French",
+      "Fon",
+      "Yoruba"
+    ],
+    "_why": "Fon is the most spoken local language; Yoruba is also widespread"
   },
   "BN": {
     "languages": [
@@ -184,7 +265,12 @@
         "lat": -16.555
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Aymara has far more speakers than Guarani",
+    "languages": [
+      "Spanish",
+      "Quechua",
+      "Aymara"
+    ]
   },
   "BR": {
     "landmarks": [
@@ -204,7 +290,37 @@
         "lat": -3.4653
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
+  },
+  "BT": {
+    "languagesHeardAdd": [
+      "Nepali"
+    ],
+    "_why": "Nepali also heard there, so never a wrong answer"
+  },
+  "BW": {
+    "languages": [
+      "Setswana",
+      "English"
+    ],
+    "_why": "Setswana is spoken by about three in four; English is official"
+  },
+  "BY": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
+  "BZ": {
+    "languages": [
+      "English",
+      "Spanish",
+      "Belizean Creole"
+    ],
+    "_why": "each is spoken by over 40%"
   },
   "CA": {
     "landmarks": [
@@ -226,6 +342,14 @@
     ],
     "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
   },
+  "CD": {
+    "languages": [
+      "French",
+      "Lingala",
+      "Swahili"
+    ],
+    "_why": "Lingala and Swahili are the big lingua francas"
+  },
   "CF": {
     "languages": [
       "Sango",
@@ -233,13 +357,20 @@
     ],
     "_why": "Sango is spoken by nearly everyone"
   },
+  "CG": {
+    "languages": [
+      "French",
+      "Lingala"
+    ],
+    "_why": "Lingala is a lingua franca"
+  },
   "CH": {
     "languages": [
       "German",
       "French",
       "Italian"
     ],
-    "_why": "rank by speakers in country; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "rank by speakers in country; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Matterhorn",
@@ -256,7 +387,17 @@
         "lon": 6.9273,
         "lat": 46.4142
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
+  },
+  "CI": {
+    "languages": [
+      "French",
+      "Dioula"
+    ],
+    "_why": "Dioula is a lingua franca"
   },
   "CL": {
     "landmarks": [
@@ -276,7 +417,10 @@
         "lat": -24.5
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "CM": {
     "languages": [
@@ -288,7 +432,7 @@
   "CN": {
     "population": 1408000000,
     "languages": [
-      "Mandarin Chinese"
+      "Chinese"
     ],
     "_why": "'Putonghua' -> name kids know; NBS end-2024; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
     "landmarks": [
@@ -329,6 +473,12 @@
     ],
     "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
   },
+  "CR": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
   "CU": {
     "landmarks": [
       {
@@ -349,6 +499,13 @@
     ],
     "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
   },
+  "CV": {
+    "languages": [
+      "Cape Verdean Creole",
+      "Portuguese"
+    ],
+    "_why": "Creole is the everyday language"
+  },
   "CW": {
     "languages": [
       "Papiamento",
@@ -362,13 +519,17 @@
       "Greek",
       "Turkish"
     ],
-    "_why": "duplicate 'Modern Greek'/'Greek'; Greek is majority; Wikidata's Nicosia point falls north of the Green Line",
+    "_why": "duplicate 'Modern Greek'/'Greek'; Greek is majority; Wikidata's Nicosia point falls north of the Green Line; English also heard there, so never a wrong answer",
     "capitalPoints": [
       {
         "name": "Nicosia",
         "lon": 33.36,
         "lat": 35.15
       }
+    ],
+    "languagesHeardAdd": [
+      "English",
+      "French"
     ]
   },
   "CZ": {
@@ -389,7 +550,11 @@
         "lat": 48.8127
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (auto pick was just \"Old Town\")"
+    "_why": "hand-picked kid-recognizable landmarks (auto pick was just \"Old Town\"); English, Slovak also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Slovak"
+    ]
   },
   "DE": {
     "landmarks": [
@@ -409,7 +574,15 @@
         "lat": 50.9413
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Dutch, French, Italian, Russian, Spanish also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Dutch",
+      "French",
+      "Italian",
+      "Russian",
+      "Spanish"
+    ]
   },
   "DJ": {
     "languages": [
@@ -419,20 +592,31 @@
     ],
     "_why": "Somali is most spoken"
   },
+  "DK": {
+    "languagesHeardAdd": [
+      "English",
+      "Swedish"
+    ],
+    "_why": "English, Swedish also heard there, so never a wrong answer"
+  },
   "DZ": {
     "languages": [
       "Arabic",
-      "Tamazight"
+      "Tamazight",
+      "French"
     ],
-    "_why": "'Standard Algerian Berber' -> common name"
+    "_why": "'Standard Algerian Berber' -> common name; French is still widely used",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "EC": {
     "languages": [
       "Spanish",
-      "Kichwa",
+      "Quechua",
       "Shuar"
     ],
-    "_why": "'Northern Quichua' -> Kichwa; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); 'Northern Quichua' / Kichwa -> Quechua",
     "landmarks": [
       {
         "name": "Galápagos Islands",
@@ -450,6 +634,13 @@
         "lat": -0.68
       }
     ]
+  },
+  "EE": {
+    "languagesHeardAdd": [
+      "English",
+      "Finnish"
+    ],
+    "_why": "English, Finnish also heard there, so never a wrong answer"
   },
   "EG": {
     "landmarks": [
@@ -498,18 +689,44 @@
         "lat": 41.4145
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
+  },
+  "ET": {
+    "languages": [
+      "Amharic",
+      "Oromo"
+    ],
+    "_why": "Oromo has as many speakers or more"
   },
   "FI": {
     "languages": [
       "Finnish",
       "Swedish"
     ],
-    "_why": "~87% Finnish"
+    "_why": "~87% Finnish; English also heard there, so never a wrong answer; Wikidata's used-languages list counts every immigrant language; heard list is the main ones",
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "languagesHeard": [
+      "English",
+      "German",
+      "Russian",
+      "Estonian",
+      "Norwegian",
+      "Danish"
+    ]
   },
   "FJ": {
     "population": 930000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; 'Fiji Hindi' -> Hindi; Fijian is spoken by more than Hindi",
+    "languages": [
+      "English",
+      "Fijian",
+      "Hindi"
+    ]
   },
   "FK": {
     "languages": [
@@ -520,6 +737,16 @@
   "FM": {
     "population": 105000,
     "_why": "2020 census ~105k"
+  },
+  "FO": {
+    "languages": [
+      "Faroese",
+      "Danish"
+    ],
+    "_why": "Faroese is the national language, Danish the second; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "FR": {
     "landmarks": [
@@ -539,11 +766,20 @@
         "lat": 48.8049
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Spanish, German also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Spanish",
+      "German"
+    ]
   },
   "GA": {
     "population": 2500000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Fang is the mother tongue of about a third",
+    "languages": [
+      "French",
+      "Fang"
+    ]
   },
   "GB": {
     "landmarks": [
@@ -563,7 +799,13 @@
         "lat": 51.5081
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); French also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "French",
+      "German",
+      "Spanish",
+      "Polish"
+    ]
   },
   "GD": {
     "languages": [
@@ -571,11 +813,35 @@
     ],
     "_why": "creole label outranks official language"
   },
+  "GE": {
+    "languagesHeardAdd": [
+      "Armenian"
+    ],
+    "_why": "Armenian also heard there, so never a wrong answer"
+  },
+  "GH": {
+    "languages": [
+      "Akan",
+      "English",
+      "Ewe"
+    ],
+    "_why": "Akan is the most widely spoken; English is the lingua franca; Ewe in the east"
+  },
+  "GM": {
+    "languages": [
+      "English",
+      "Mandinka",
+      "Wolof"
+    ],
+    "_why": "Mandinka has the most native speakers; Wolof is a lingua franca"
+  },
   "GN": {
     "languages": [
+      "Fula",
+      "Maninka",
       "French"
     ],
-    "_why": "'languages of Guinea' is a category, not a language"
+    "_why": "'languages of Guinea' is a category, not a language; Fula and Maninka are more widely spoken than official French"
   },
   "GQ": {
     "capitals": [
@@ -609,7 +875,12 @@
         "lat": 39.7217
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, German also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "German",
+      "French"
+    ]
   },
   "GS": {
     "population": null,
@@ -621,7 +892,14 @@
   },
   "GW": {
     "population": 2200000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Kriol is the lingua franca; about 30% speak Portuguese; French also heard there, so never a wrong answer",
+    "languages": [
+      "Guinea-Bissau Creole",
+      "Portuguese"
+    ],
+    "languagesHeardAdd": [
+      "French"
+    ]
   },
   "HK": {
     "languages": [
@@ -637,6 +915,12 @@
   "HN": {
     "population": 10800000,
     "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+  },
+  "HR": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
   },
   "HT": {
     "languages": [
@@ -664,7 +948,11 @@
         "lat": 46.83
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, German also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "German"
+    ]
   },
   "ID": {
     "landmarks": [
@@ -704,7 +992,11 @@
         "lat": 53.6947
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Giant's Causeway is in Northern Ireland (UK), not Ireland"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Giant's Causeway is in Northern Ireland (UK), not Ireland",
+    "languagesHeardAdd": [
+      "French",
+      "Polish"
+    ]
   },
   "IL": {
     "landmarks": [
@@ -724,22 +1016,30 @@
         "lat": 31.5
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Jerusalem's star at the Knesset (West Jerusalem): Wikidata's point is in the Old City, which the map draws as Palestine",
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Jerusalem's star at the Knesset (West Jerusalem): Wikidata's point is in the Old City, which the map draws as Palestine; Arabic is the mother tongue of about one in five; Russian also heard there, so never a wrong answer",
     "capitalPoints": [
       {
         "name": "Jerusalem",
         "lon": 35.19,
         "lat": 31.7767
       }
+    ],
+    "languages": [
+      "Hebrew",
+      "Arabic"
+    ],
+    "languagesHeardAdd": [
+      "Russian"
     ]
   },
   "IN": {
     "population": 1460000000,
     "languages": [
       "Hindi",
-      "English"
+      "English",
+      "Bengali"
     ],
-    "_why": "Wikidata latest-dated value is a 2020 figure; India is now more populous than China; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata latest-dated value is a 2020 figure; India is now more populous than China; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Hindi and English are lingua francas; Bengali is the second mother tongue",
     "landmarks": [
       {
         "name": "Taj Mahal",
@@ -767,12 +1067,16 @@
       "Arabic",
       "Kurdish"
     ],
-    "_why": "'Kurdish language' label; Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate",
-    "population": 46000000
+    "_why": "'Kurdish language' label; Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; English also heard there, so never a wrong answer",
+    "population": 46000000,
+    "languagesHeardAdd": [
+      "English",
+      "Azerbaijani"
+    ]
   },
   "IS": {
     "population": 390000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Blue Lagoon",
@@ -789,6 +1093,9 @@
         "lon": -20.302,
         "lat": 64.3104
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
   },
   "IT": {
@@ -809,7 +1116,10 @@
         "lat": 45.4408
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "JE": {
     "languages": [
@@ -861,7 +1171,10 @@
         "lat": 34.8394
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "KE": {
     "population": 53000000,
@@ -887,6 +1200,13 @@
         "lat": -0.36
       }
     ]
+  },
+  "KG": {
+    "languages": [
+      "Kyrgyz",
+      "Russian"
+    ],
+    "_why": "Russian is official and widely spoken"
   },
   "KH": {
     "landmarks": [
@@ -941,7 +1261,7 @@
   },
   "KR": {
     "population": 51700000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Gyeongbokgung Palace",
@@ -958,6 +1278,9 @@
         "lon": 129.332,
         "lat": 35.79
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
   },
   "KZ": {
@@ -965,7 +1288,11 @@
       "Kazakh",
       "Russian"
     ],
-    "_why": "Kazakh is the state language"
+    "_why": "Kazakh is the state language",
+    "languagesHeardAdd": [
+      "English",
+      "German"
+    ]
   },
   "LA": {
     "population": 7700000,
@@ -973,11 +1300,21 @@
   },
   "LB": {
     "population": 5800000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; French is widely spoken",
+    "languages": [
+      "Arabic",
+      "French"
+    ],
+    "languagesHeardAdd": [
+      "Armenian"
+    ]
   },
   "LI": {
     "population": 40000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "LK": {
     "capitals": [
@@ -999,20 +1336,38 @@
     "_why": "national language first; Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate",
     "population": 2300000
   },
+  "LT": {
+    "languagesHeardAdd": [
+      "English",
+      "German"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
   "LU": {
     "languages": [
       "Luxembourgish",
       "French",
       "German"
     ],
-    "_why": "national language first"
+    "_why": "national language first; English, Portuguese also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Portuguese"
+    ]
+  },
+  "LV": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
   },
   "MA": {
     "languages": [
       "Arabic",
-      "Tamazight"
+      "Tamazight",
+      "French"
     ],
-    "_why": "'Standard Moroccan Tamazight' -> common name; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "'Standard Moroccan Tamazight' -> common name; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); about a third or more speak French",
     "landmarks": [
       {
         "name": "Marrakesh medina",
@@ -1031,6 +1386,26 @@
       }
     ]
   },
+  "MC": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
+  "MD": {
+    "languagesHeardAdd": [
+      "English",
+      "Ukrainian",
+      "Bulgarian"
+    ],
+    "_why": "English, Ukrainian, Bulgarian also heard there, so never a wrong answer"
+  },
+  "ME": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
   "MF": {
     "capitalPoints": [
       {
@@ -1046,7 +1421,10 @@
       "Malagasy",
       "French"
     ],
-    "_why": "national language first"
+    "_why": "national language first; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "MH": {
     "population": 42000,
@@ -1061,7 +1439,7 @@
       "Macedonian",
       "Albanian"
     ],
-    "_why": "majority language first; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "majority language first; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Lake Ohrid",
@@ -1073,6 +1451,9 @@
         "lon": 21.433,
         "lat": 41.9981
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
   },
   "ML": {
@@ -1092,7 +1473,10 @@
       "Cantonese",
       "Portuguese"
     ],
-    "_why": "everyday language first"
+    "_why": "everyday language first",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "MS": {
     "capitals": [
@@ -1105,7 +1489,11 @@
       "Maltese",
       "English"
     ],
-    "_why": "national language first"
+    "_why": "national language first; Italian also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "Italian",
+      "French"
+    ]
   },
   "MU": {
     "languages": [
@@ -1114,7 +1502,10 @@
       "French"
     ],
     "_why": "Creole is the everyday language; Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate",
-    "population": 1270000
+    "population": 1270000,
+    "languagesHeardAdd": [
+      "Urdu"
+    ]
   },
   "MV": {
     "languages": [
@@ -1150,13 +1541,18 @@
         "lat": 17.4838
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Mexico City point moved to the Zócalo (Wikidata's is in Coyoacán)",
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Mexico City point moved to the Zócalo (Wikidata's is in Coyoacán); 'Yucatec Maya' -> Maya",
     "capitalPoints": [
       {
         "name": "Mexico City",
         "lon": -99.1332,
         "lat": 19.4326
       }
+    ],
+    "languages": [
+      "Spanish",
+      "Nahuatl",
+      "Maya"
     ]
   },
   "MY": {
@@ -1177,15 +1573,29 @@
         "lat": 3.2379
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English and Chinese are widely spoken",
+    "languages": [
+      "Malay",
+      "English",
+      "Chinese"
+    ]
   },
   "MZ": {
     "population": 34000000,
-    "_why": "2017-era figure"
+    "_why": "2017-era figure; Makhuwa is the most spoken local language",
+    "languages": [
+      "Portuguese",
+      "Makhuwa"
+    ]
   },
   "NA": {
     "population": 3000000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Oshiwambo in about half of homes, Afrikaans the southern lingua franca, English official",
+    "languages": [
+      "Oshiwambo",
+      "Afrikaans",
+      "English"
+    ]
   },
   "NE": {
     "population": 27000000,
@@ -1196,13 +1606,21 @@
     ],
     "_why": "2017 figure; ~27M now"
   },
+  "NG": {
+    "languages": [
+      "English",
+      "Hausa",
+      "Yoruba"
+    ],
+    "_why": "Hausa and Yoruba are the biggest local languages"
+  },
   "NI": {
     "population": 7000000,
     "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
   },
   "NL": {
     "population": 17900000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, German, French also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Windmills of Kinderdijk",
@@ -1219,13 +1637,18 @@
         "lon": 4.546,
         "lat": 52.269
       }
+    ],
+    "languagesHeardAdd": [
+      "English",
+      "German",
+      "French"
     ]
   },
   "NO": {
     "languages": [
       "Norwegian"
     ],
-    "_why": "Nynorsk/Bokmål are written forms of Norwegian; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Nynorsk/Bokmål are written forms of Norwegian; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Swedish, Danish also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Geirangerfjord",
@@ -1242,6 +1665,11 @@
         "lon": 6.1902,
         "lat": 58.9864
       }
+    ],
+    "languagesHeardAdd": [
+      "English",
+      "Swedish",
+      "Danish"
     ]
   },
   "NP": {
@@ -1304,7 +1732,10 @@
   },
   "OM": {
     "population": 5300000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate",
+    "languagesHeardAdd": [
+      "Hindi"
+    ]
   },
   "PA": {
     "landmarks": [
@@ -1324,7 +1755,10 @@
         "lat": 7.47
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "PE": {
     "landmarks": [
@@ -1359,7 +1793,7 @@
       "Filipino",
       "English"
     ],
-    "_why": "'Taglish' is code-switching, not a language; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "'Taglish' is code-switching, not a language; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Spanish also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Banaue Rice Terraces",
@@ -1376,15 +1810,19 @@
         "lon": 119.9,
         "lat": 8.85
       }
+    ],
+    "languagesHeardAdd": [
+      "Spanish"
     ]
   },
   "PK": {
     "population": 241500000,
     "languages": [
       "Urdu",
+      "Punjabi",
       "English"
     ],
-    "_why": "2023 census"
+    "_why": "2023 census; Punjabi has the most native speakers; Urdu is the lingua franca"
   },
   "PL": {
     "landmarks": [
@@ -1404,7 +1842,18 @@
         "lat": 52.7
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Russian also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Russian"
+    ]
+  },
+  "PR": {
+    "languages": [
+      "Spanish",
+      "English"
+    ],
+    "_why": "about 95% speak Spanish"
   },
   "PS": {
     "landmarks": [
@@ -1424,7 +1873,10 @@
         "lat": 31.524
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "PT": {
     "landmarks": [
@@ -1444,7 +1896,12 @@
         "lat": 41.1407
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Spanish, French also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Spanish",
+      "French"
+    ]
   },
   "PW": {
     "population": 17600,
@@ -1460,7 +1917,25 @@
   },
   "QA": {
     "population": 3000000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Persian also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "Persian",
+      "English",
+      "Hindi"
+    ]
+  },
+  "RO": {
+    "languagesHeardAdd": [
+      "English",
+      "Spanish"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
+  },
+  "RS": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
   },
   "RU": {
     "landmarks": [
@@ -1480,7 +1955,10 @@
         "lat": 53.5
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "RW": {
     "languages": [
@@ -1526,11 +2004,18 @@
         "lon": 45.9775,
         "lat": 24.9542
       }
+    ],
+    "languagesHeardAdd": [
+      "Hindi"
     ]
   },
   "SB": {
     "population": 760000,
-    "_why": "2019 census was 721k"
+    "_why": "2019 census was 721k; Pijin is the lingua franca",
+    "languages": [
+      "Pijin",
+      "English"
+    ]
   },
   "SC": {
     "languages": [
@@ -1578,12 +2063,17 @@
         "lat": 67.8508
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English, Norwegian, Danish also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English",
+      "Norwegian",
+      "Danish"
+    ]
   },
   "SG": {
     "languages": [
       "English",
-      "Mandarin Chinese",
+      "Chinese",
       "Malay"
     ],
     "_why": "'Standard Chinese' label; English is the working language; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
@@ -1607,11 +2097,32 @@
   },
   "SI": {
     "population": 2100000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
+  },
+  "SK": {
+    "languagesHeardAdd": [
+      "English",
+      "Czech",
+      "German"
+    ],
+    "_why": "English, Czech, German also heard there, so never a wrong answer"
   },
   "SL": {
     "population": 8600000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; about 90% speak Krio",
+    "languages": [
+      "Krio",
+      "English"
+    ]
+  },
+  "SM": {
+    "languagesHeardAdd": [
+      "English"
+    ],
+    "_why": "English also heard there, so never a wrong answer"
   },
   "SN": {
     "languages": [
@@ -1630,25 +2141,40 @@
   },
   "SR": {
     "population": 630000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Sranan Tongo is the everyday lingua franca",
+    "languages": [
+      "Dutch",
+      "Sranan Tongo"
+    ]
   },
   "SS": {
     "population": 11900000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Juba Arabic and English are lingua francas; Dinka has the most native speakers",
+    "languages": [
+      "Arabic",
+      "English",
+      "Dinka"
+    ]
   },
   "ST": {
     "population": 230000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate"
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; French also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "French"
+    ]
   },
   "SZ": {
     "languages": [
       "Swazi",
       "English"
     ],
-    "_why": "national language first; Mbabane first: the capital atlases give (quizzes ask the first capital)",
+    "_why": "national language first; Mbabane first: the capital atlases give (quizzes ask the first capital); Zulu also heard there, so never a wrong answer",
     "capitals": [
       "Mbabane",
       "Lobamba"
+    ],
+    "languagesHeardAdd": [
+      "Zulu"
     ]
   },
   "TF": {
@@ -1657,11 +2183,15 @@
   },
   "TG": {
     "population": 9700000,
-    "_why": "Wikidata's 2026-dated 12.4M is a projection ~30% above UN/2022 census"
+    "_why": "Wikidata's 2026-dated 12.4M is a projection ~30% above UN/2022 census; Ewe is the lingua franca of the south",
+    "languages": [
+      "French",
+      "Ewe"
+    ]
   },
   "TH": {
     "population": 71700000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
     "landmarks": [
       {
         "name": "Grand Palace, Bangkok",
@@ -1678,11 +2208,34 @@
         "lon": 98.7784,
         "lat": 7.7407
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
+  },
+  "TJ": {
+    "languages": [
+      "Tajik",
+      "Russian"
+    ],
+    "_why": "most people speak some Russian"
+  },
+  "TL": {
+    "languages": [
+      "Tetum",
+      "Portuguese"
+    ],
+    "_why": "Tetum is the lingua franca"
+  },
+  "TM": {
+    "languagesHeardAdd": [
+      "Russian"
+    ],
+    "_why": "Russian also heard there, so never a wrong answer"
   },
   "TN": {
     "population": 12300000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); about half speak French",
     "landmarks": [
       {
         "name": "Amphitheatre of El Jem",
@@ -1699,6 +2252,10 @@
         "lon": 10.347,
         "lat": 36.87
       }
+    ],
+    "languages": [
+      "Arabic",
+      "French"
     ]
   },
   "TO": {
@@ -1727,7 +2284,10 @@
         "lat": 37.9204
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "TT": {
     "population": 1500000,
@@ -1742,7 +2302,7 @@
   },
   "TW": {
     "languages": [
-      "Mandarin Chinese",
+      "Chinese",
       "Taiwanese Hokkien",
       "Hakka"
     ],
@@ -1775,7 +2335,18 @@
   },
   "UA": {
     "population": 38000000,
-    "_why": "2022 pre-war figure; UN 2024 est ~38M (sensitive: keep approximate)"
+    "_why": "2022 pre-war figure; UN 2024 est ~38M (sensitive: keep approximate); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
+  },
+  "UG": {
+    "languages": [
+      "Luganda",
+      "English",
+      "Swahili"
+    ],
+    "_why": "Luganda is the most widely spoken; English and Swahili are official"
   },
   "US": {
     "languages": [
@@ -1820,13 +2391,16 @@
         "lat": 41.9029
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); points moved onto Natural Earth's Vatican outline, which sits ~1.7 km west of the real one",
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); points moved onto Natural Earth's Vatican outline, which sits ~1.7 km west of the real one; English also heard there, so never a wrong answer",
     "capitalPoints": [
       {
         "name": "Vatican City",
         "lon": 12.4335,
         "lat": 41.902
       }
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
   },
   "VI": {
@@ -1874,14 +2448,20 @@
       "Albanian",
       "Serbian"
     ],
-    "_why": "~90% Albanian speakers; disputed-territory policy (see review)"
+    "_why": "~90% Albanian speakers; disputed-territory policy (see review); English also heard there, so never a wrong answer",
+    "languagesHeardAdd": [
+      "English"
+    ]
   },
   "YE": {
     "population": 40600000,
-    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Sanaa is the constitutional capital, Aden the government's temporary seat",
+    "_why": "Wikidata figure predates 2020; approximate UN World Population Prospects 2024 estimate; Sanaa is the constitutional capital, Aden the government's temporary seat; English also heard there, so never a wrong answer",
     "capitals": [
       "Sanaa",
       "Aden"
+    ],
+    "languagesHeardAdd": [
+      "English"
     ]
   },
   "ZA": {
@@ -1927,7 +2507,12 @@
         "lat": -13.0
       }
     ],
-    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu)"
+    "_why": "hand-picked kid-recognizable landmarks (UNESCO ranking alone misses icons like the Eiffel Tower or Machu Picchu); Bemba and Nyanja (Chichewa) are the most spoken; English official",
+    "languages": [
+      "Bemba",
+      "Chichewa",
+      "English"
+    ]
   },
   "ZW": {
     "languages": [
@@ -1953,5 +2538,36 @@
         "lat": -19.0
       }
     ]
+  },
+  "BH": {
+    "languagesHeardAdd": [
+      "Hindi"
+    ],
+    "_why": "other languages many people there speak that Wikidata leaves out"
+  },
+  "KW": {
+    "languagesHeardAdd": [
+      "English",
+      "Hindi"
+    ],
+    "_why": "other languages many people there speak that Wikidata leaves out"
+  },
+  "PF": {
+    "languagesHeardAdd": [
+      "Chinese"
+    ],
+    "_why": "other languages many people there speak that Wikidata leaves out"
+  },
+  "SX": {
+    "languagesHeardAdd": [
+      "Spanish"
+    ],
+    "_why": "other languages many people there speak that Wikidata leaves out"
+  },
+  "MR": {
+    "languagesHeardAdd": [
+      "Fula"
+    ],
+    "_why": "other languages many people there speak that Wikidata leaves out"
   }
 }

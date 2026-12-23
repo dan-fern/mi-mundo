@@ -40,7 +40,7 @@ final class RewardsPersistenceTests: XCTestCase {
     }
 
     private func openCurrent(_ url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV8.self)
+        let schema = Schema(versionedSchema: SchemaV9.self)
         return try Persistence.open(schema, ModelConfiguration(schema: schema, url: url))
     }
 

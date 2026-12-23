@@ -2,7 +2,7 @@ import Foundation
 import MiMundoCore
 import SwiftData
 
-extension SchemaV2 {
+extension SchemaV9 {
     /// One quiz in the family queue (requirements §5.4): a set of countries,
     /// which questions to ask about each, and what they're worth.
     ///
@@ -16,10 +16,12 @@ extension SchemaV2 {
         var countryIDs: [String]
         var asksName: Bool
         var asksCapital: Bool
+        var asksLanguage: Bool = false
         var asksFlag: Bool
         /// Points for a correct first-attempt answer of each kind.
         var namePoints: Int
         var capitalPoints: Int
+        var languagePoints: Int = 5
         var flagPoints: Int
         /// Order in the queue (lowest first). Gaps are fine.
         var position: Int
@@ -33,9 +35,11 @@ extension SchemaV2 {
             self.countryIDs = draft.countryIDs
             self.asksName = draft.asksName
             self.asksCapital = draft.asksCapital
+            self.asksLanguage = draft.asksLanguage
             self.asksFlag = draft.asksFlag
             self.namePoints = draft.namePoints
             self.capitalPoints = draft.capitalPoints
+            self.languagePoints = draft.languagePoints
             self.flagPoints = draft.flagPoints
             self.position = position
             self.createdBy = createdBy
@@ -47,13 +51,17 @@ extension SchemaV2 {
             countryIDs = draft.countryIDs
             asksName = draft.asksName
             asksCapital = draft.asksCapital
+            asksLanguage = draft.asksLanguage
             asksFlag = draft.asksFlag
             namePoints = draft.namePoints
             capitalPoints = draft.capitalPoints
+            languagePoints = draft.languagePoints
             flagPoints = draft.flagPoints
         }
     }
+}
 
+extension SchemaV2 {
     /// The queue's memory between launches: a single record mirroring the
     /// Rust core's `QueueState` (core/src/queue.rs), which owns the rules.
     @Model
@@ -97,10 +105,13 @@ struct QuizDraft: Equatable {
     var countryIDs: [String] = []
     var asksName = true
     var asksCapital = true
+    /// Off until a parent turns it on: it's new, and not for every kid.
+    var asksLanguage = false
     /// Flags are asked by default (beta feedback), worth 15.
     var asksFlag = true
     var namePoints = 10
     var capitalPoints = 10
+    var languagePoints = 5
     var flagPoints = 15
 
     static let pointsRange = 0...100
@@ -130,20 +141,23 @@ struct QuizDraft: Equatable {
         countryIDs = quiz.countryIDs
         asksName = quiz.asksName
         asksCapital = quiz.asksCapital
+        asksLanguage = quiz.asksLanguage
         asksFlag = quiz.asksFlag
         namePoints = quiz.namePoints
         capitalPoints = quiz.capitalPoints
+        languagePoints = quiz.languagePoints
         flagPoints = quiz.flagPoints
     }
 
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespaces) }
-    var asksAnything: Bool { asksName || asksCapital || asksFlag }
+    var asksAnything: Bool { asksName || asksCapital || asksLanguage || asksFlag }
     var isValid: Bool { !trimmedTitle.isEmpty && !countryIDs.isEmpty && asksAnything }
 
     func asks(_ kind: QuestionKind) -> Bool {
         switch kind {
         case .name: asksName
         case .capital: asksCapital
+        case .language: asksLanguage
         case .flag: asksFlag
         }
     }
@@ -152,6 +166,7 @@ struct QuizDraft: Equatable {
         switch kind {
         case .name: namePoints
         case .capital: capitalPoints
+        case .language: languagePoints
         case .flag: flagPoints
         }
     }
@@ -163,6 +178,7 @@ extension QuizSet {
         var kinds: [String] = []
         if asksName { kinds.append("Name") }
         if asksCapital { kinds.append("Capital") }
+        if asksLanguage { kinds.append("Language") }
         if asksFlag { kinds.append("Flag") }
         return kinds.joined(separator: " · ")
     }

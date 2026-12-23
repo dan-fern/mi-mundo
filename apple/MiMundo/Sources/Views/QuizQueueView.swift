@@ -291,6 +291,7 @@ private struct QuizEditor: View {
                 Section {
                     QuestionToggle(title: "Country name", isOn: $draft.asksName, points: $draft.namePoints)
                     QuestionToggle(title: "Capital", isOn: $draft.asksCapital, points: $draft.capitalPoints)
+                    QuestionToggle(title: "Language", isOn: $draft.asksLanguage, points: $draft.languagePoints)
                     QuestionToggle(title: "Flag", isOn: $draft.asksFlag, points: $draft.flagPoints,
                                    note: "For drawing it (a mirror image earns ¾, the right colours in the wrong places ½). Picking it from four flags instead earns half (\(QuizScoring.firstTry(base: draft.flagPoints, multipleChoice: true))).")
                 } header: {

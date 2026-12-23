@@ -2,9 +2,11 @@
 //! against the map and the content rules in docs/REQUIREMENTS.md §4.
 
 use std::collections::{BTreeSet, HashMap};
+use std::process::Command;
 use std::sync::OnceLock;
 
 use mimundo_core::map::{World, equal_earth};
+use mimundo_core::{AskedAbout, ChoiceCountry, QuestionChoices, question_choices};
 use serde_json::Value;
 
 const RESOURCES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../apple/MiMundo/Resources");
@@ -230,6 +232,7 @@ fn text_is_clean() {
     for (iso, f) in facts() {
         let mut all: Vec<&str> = strings(&f["capitals"]);
         all.extend(strings(&f["languages"]));
+        all.extend(strings(&f["languagesHeard"]));
         all.extend(points(&f["landmarks"]).iter().map(|p| p.0));
         for s in all {
             assert!(
@@ -294,3 +297,240 @@ fn quiz_regions_are_quiz_sized() {
     assert_eq!(region("SA"), "Arabian Peninsula");
     assert_eq!(region("JM"), "Caribbean");
 }
+
+// The language question (core/src/choices.rs) over the real data.
+
+/// Every country as the app passes it (`choiceCountry` in QuizPlay.swift),
+/// with the map's width.
+fn choice_countries() -> &'static (Vec<ChoiceCountry>, f64) {
+    static COUNTRIES: OnceLock<(Vec<ChoiceCountry>, f64)> = OnceLock::new();
+    COUNTRIES.get_or_init(|| {
+        let metas = world().countries();
+        let left = metas.iter().map(|m| m.min_x).fold(f32::MAX, f32::min);
+        let right = metas.iter().map(|m| m.max_x).fold(f32::MIN, f32::max);
+        let countries = metas
+            .into_iter()
+            .map(|m| {
+                let f = facts().get(&m.iso2);
+                let list = |key| {
+                    f.map(|f| strings(&f[key]).into_iter().map(String::from).collect())
+                        .unwrap_or_default()
+                };
+                let capital = f.and_then(|f| points(&f["capitalPoints"]).first().copied());
+                let (anchor_x, anchor_y) = capital
+                    .map(|(_, lon, lat)| equal_earth(lon, lat))
+                    .unwrap_or((m.label_x.into(), m.label_y.into()));
+                ChoiceCountry {
+                    index: m.index,
+                    code: m.id,
+                    iso2: m.iso2,
+                    name: m.name,
+                    capitals: list("capitals"),
+                    independent: f.is_some_and(|f| f["independent"] == true),
+                    has_flag: true,
+                    anchor_x,
+                    anchor_y,
+                    languages: list("languages"),
+                    languages_heard: list("languagesHeard"),
+                }
+            })
+            .collect();
+        (countries, f64::from(right - left))
+    })
+}
+
+fn language_question(asked: &ChoiceCountry, seed: u64) -> QuestionChoices {
+    let (countries, width) = choice_countries();
+    question_choices(
+        AskedAbout::Language,
+        asked.clone(),
+        countries.clone(),
+        vec![],
+        *width,
+        seed,
+    )
+}
+
+/// The groups of languages too alike to set against each other, as agreed.
+/// A copy on purpose: this checks the buttons, not the list that made them.
+fn alike(a: &str, b: &str) -> bool {
+    [
+        &["Persian", "Dari", "Tajik"][..],
+        &["Bosnian", "Croatian", "Serbian", "Montenegrin"],
+        &["Hindi", "Urdu"],
+        &["Malay", "Indonesian"],
+        &["Kirundi", "Kinyarwanda"],
+        &["Bulgarian", "Macedonian"],
+    ]
+    .iter()
+    .any(|g| g.contains(&a) && g.contains(&b))
+}
+
+#[test]
+fn every_language_question_is_fair() {
+    let (countries, _) = choice_countries();
+    let mut asked_about = 0;
+    for asked in countries.iter().filter(|c| !c.languages.is_empty()) {
+        asked_about += 1;
+        for seed in 0..40 {
+            let made = language_question(asked, seed);
+            let who = format!("{} seed {seed}: {:?}", asked.iso2, made.choices);
+            assert_eq!(made.choices.len(), 4, "{who}");
+            assert_eq!(made.correct, asked.languages[0], "{who}");
+            assert!(made.choices.contains(&made.correct), "{who}");
+            assert!((1..=2).contains(&made.right.len()), "{who}");
+            let wrong: Vec<&String> = made
+                .choices
+                .iter()
+                .filter(|c| !made.right.contains(c))
+                .collect();
+            for (i, w) in wrong.iter().enumerate() {
+                for spoken in asked.languages.iter().chain(&asked.languages_heard) {
+                    assert!(*w != spoken && !alike(w, spoken), "{who}: {w}");
+                }
+                assert!(wrong[i + 1..].iter().all(|o| !alike(w, o)), "{who}: {w}");
+            }
+        }
+    }
+    assert!(asked_about > 225, "only {asked_about} countries");
+}
+
+#[test]
+fn heard_languages_are_sorted_card_names_not_on_the_card() {
+    let on_a_card: BTreeSet<&str> = facts()
+        .values()
+        .flat_map(|f| strings(&f["languages"]))
+        .collect();
+    for (iso, f) in facts() {
+        let heard = strings(&f["languagesHeard"]);
+        assert!(heard.windows(2).all(|w| w[0] < w[1]), "{iso}: {heard:?}");
+        for h in &heard {
+            assert!(on_a_card.contains(h), "{iso}: {h} is on no card");
+            assert!(!strings(&f["languages"]).contains(h), "{iso}: {h} twice");
+        }
+        if f["population"].is_null() {
+            assert!(strings(&f["languages"]).is_empty(), "{iso}");
+            assert!(heard.is_empty(), "{iso}");
+        }
+    }
+}
+
+#[test]
+fn card_languages_go_by_the_names_the_build_gives_them() {
+    let cards: BTreeSet<&str> = facts()
+        .values()
+        .flat_map(|f| strings(&f["languages"]))
+        .collect();
+    // Run the build's own map over them: none may be a source name.
+    let out = Command::new("python3")
+        .args(["-I", "-c"])
+        .arg(
+            "import runpy, sys\n\
+             name = runpy.run_path(sys.argv[1])['language_name']\n\
+             print([l for l in sys.argv[2:] if name(l) != l])",
+        )
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tools/build-countries.py"
+        ))
+        .args(&cards)
+        .output()
+        .expect("python3 runs");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "[]");
+}
+
+/// The card, and every other button offered over many sittings.
+fn offered(iso: &str) -> (Vec<&'static str>, Vec<String>) {
+    let (countries, _) = choice_countries();
+    let asked = countries.iter().find(|c| c.iso2 == iso).unwrap();
+    let mut wrong = BTreeSet::new();
+    let mut right = BTreeSet::new();
+    for seed in 0..100 {
+        let made = language_question(asked, seed);
+        right.extend(made.right.clone());
+        wrong.extend(made.choices.into_iter().filter(|c| !made.right.contains(c)));
+    }
+    let card = strings(&facts()[iso]["languages"]);
+    let card_set: BTreeSet<String> = card.iter().map(|s| s.to_string()).collect();
+    assert_eq!(right, card_set, "{iso}: every card language turns up");
+    (card, wrong.into_iter().collect())
+}
+
+#[test]
+fn language_questions_for_tricky_countries_are_pinned() {
+    for (iso, card, wrong) in PINNED {
+        let got = offered(iso);
+        assert_eq!(got.0, card.split(", ").collect::<Vec<_>>(), "{iso}");
+        assert_eq!(got.1.join(", "), wrong, "{iso}");
+    }
+}
+
+/// ISO code, card, wrong answers ever offered.
+const PINNED: [(&str, &str, &str); 13] = [
+    (
+        "AD",
+        "Catalan",
+        "Arabic, Croatian, Dutch, German, Italian, Luxembourgish, Portuguese, Slovene",
+    ),
+    (
+        "BZ",
+        "English, Spanish, Belizean Creole",
+        "Chinese, French, German, Haitian Creole, Italian, Japanese, Portuguese",
+    ),
+    (
+        "IL",
+        "Hebrew, Arabic",
+        "Armenian, Azerbaijani, Bulgarian, Georgian, Greek, Persian, Turkish",
+    ),
+    (
+        "RS",
+        "Serbian",
+        "Czech, German, Greek, Italian, Polish, Russian, Slovene, Ukrainian",
+    ),
+    (
+        "AF",
+        "Dari, Pashto",
+        "Armenian, Azerbaijani, Dzongkha, Georgian, Kazakh, Kyrgyz, Nepali",
+    ),
+    (
+        "MD",
+        "Romanian",
+        "Albanian, German, Hungarian, Lithuanian, Polish, Serbian, Slovak, Turkish",
+    ),
+    (
+        "IN",
+        "Hindi, English, Bengali",
+        "Arabic, Burmese, Kyrgyz, Nepali, Portuguese, Turkmen, Uzbek",
+    ),
+    (
+        "PE",
+        "Spanish, Quechua, Aymara",
+        "Arabic, Chinese, French, German, Italian, Japanese, Portuguese",
+    ),
+    (
+        "EG",
+        "Arabic",
+        "Albanian, Armenian, Bulgarian, Georgian, Greek, Hebrew, Maltese, Turkish",
+    ),
+    (
+        "BW",
+        "Setswana, English",
+        "Bemba, Oshiwambo, Portuguese, Sesotho, Shona, Swazi, Zulu",
+    ),
+    (
+        "NL",
+        "Dutch",
+        "Catalan, Czech, Danish, Italian, Luxembourgish, Norwegian, Slovak, Slovene",
+    ),
+    (
+        "FI",
+        "Finnish, Swedish",
+        "Czech, Hungarian, Latvian, Lithuanian, Polish, Slovak, Ukrainian",
+    ),
+    (
+        "MX",
+        "Spanish, Nahuatl, Maya",
+        "Chinese, French, German, Haitian Creole, Italian, Japanese, Portuguese",
+    ),
+];

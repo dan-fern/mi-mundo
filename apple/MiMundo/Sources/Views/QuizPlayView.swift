@@ -77,7 +77,12 @@ struct QuizPlayView: View {
     struct ActiveQuestion: Equatable {
         let target: UInt32
         let kind: QuestionKind
+        /// The answer to show and store (for languages, the main one).
         let correct: String
+        /// Every button that's right: just `correct`, except for languages.
+        let right: Set<String>
+        /// The languages on the country's card, for a language question.
+        var languages: [String] = []
         let choices: [String]
         /// Which country each button stands for (stats: "confused with").
         let countryIDs: [String: String]
@@ -110,7 +115,7 @@ struct QuizPlayView: View {
 
         var isFreehand: Bool { kind == .flag && flagMode == .freehand }
         /// Right, by the grader for a drawing, else by the button picked.
-        var isRight: Bool { freehand?.grade.correct ?? (picked == correct) }
+        var isRight: Bool { freehand?.grade.correct ?? picked.map(right.contains) ?? false }
         /// A drawing that earned part of the points (a mirror image, or the
         /// right colours), if this is one.
         var partialCredit: DrawCredit? {
@@ -411,11 +416,13 @@ struct QuizPlayView: View {
         let seed = QuestionSeed.make(attempt: attempt.id, country: target.country.meta.id, kind: kind)
         let answeredIDs = Set(targets.filter { answered[$0.id]?[.name] != nil }.map(\.id))
         let made = atlas.choices(for: kind, about: target.country, excluding: answeredIDs, seed: seed)
-        var asked = ActiveQuestion(target: target.id, kind: kind, correct: made.correct, choices: made.all,
+        var asked = ActiveQuestion(target: target.id, kind: kind, correct: made.correct, right: made.right,
+                                   choices: made.all,
                                    countryIDs: made.countries.mapValues(\.meta.id),
                                    names: made.countries.mapValues(\.name),
                                    flags: made.countries.compactMapValues(\.flagAsset), askedAt: .now,
                                    leading: cardOnLeadingSide)
+        if kind == .language { asked.languages = target.country.facts?.languages ?? [] }
         if kind == .flag {
             asked.outline = FlagOutlines.spec(for: target.country)
             asked.colourHint = flagHelp[target.id]?.colours ?? false
@@ -469,14 +476,14 @@ struct QuizPlayView: View {
         let chosenCountry = !drawn
             ? asked.countryIDs[choice].flatMap { id in atlas.countries.first { $0.meta.id == id } }
             : nil
-        // Name and capital buttons have always been full points; a flag
+        // Word buttons (name, capital, language) earn full points; a flag
         // picked from four is the half-points help (§3.3).
         let multipleChoice = asked.kind == .flag && !drawn
         guard let saved = QuizPlay.record(choice, correctAnswer: correctAnswer ?? asked.correct, kind: asked.kind,
                                           country: target.country, chosenCountry: chosenCountry,
                                           choices: drawn ? [] : asked.choices,
                                           multipleChoice: multipleChoice,
-                                          isCorrect: freehand?.grade.correct,
+                                          isCorrect: freehand?.grade.correct ?? asked.right.contains(choice),
                                           creditPercent: freehand.map { Int(drawCreditPercent(credit: $0.grade.credit)) },
                                           colourHint: asked.colourHint, outlineShown: asked.outlineShown,
                                           drawing: freehand.map { (FlagDrawingContent.freehand($0.sketch), Int($0.grade.scorePercent)) },
@@ -515,7 +522,7 @@ struct QuizPlayView: View {
         speaker.stop()
         wrongPick = nil
         if !isDone(target) {
-            ask(target) // its next question (the capital)
+            ask(target) // its next question
             return
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { question = nil }
@@ -620,6 +627,7 @@ private struct QuestionCard: View {
         switch question.kind {
         case .name: "Which country is this?"
         case .capital: "What is the capital of \(country.name)?"
+        case .language: "Which language do lots of people speak in \(country.name)?"
         case .flag: question.flagMode == .choices
             ? "Which flag belongs to \(country.name)?" : "Draw the flag of \(country.name)!"
         }
@@ -650,6 +658,10 @@ private struct QuestionCard: View {
                 ? "Good try! Some parts are different. Here's the flag of \(country.name)."
                 : "Good try! It needs \(ListFormatter.localizedString(byJoining: missing)) too. Here's the flag of \(country.name)."
         }
+        if question.kind == .language {
+            let spoken = ListFormatter.localizedString(byJoining: question.languages)
+            return "Good try! Lots of people speak \(spoken) there."
+        }
         guard question.kind == .flag else { return "Good try! It's \(question.correct)." }
         let picked = question.picked.flatMap { question.names[$0] }
         return picked.map { "Good try! That's the flag of \($0)." } ?? "Good try!"
@@ -670,7 +682,9 @@ private struct QuestionCard: View {
                         onSpeak()
                         speaker.say([prompt] + spokenChoices)
                     }
-                    if showsFlag, question.kind == .capital, let flag = country.flagAsset {
+                    // These name the country, so its flag gives nothing away.
+                    if showsFlag, question.kind == .capital || question.kind == .language,
+                       let flag = country.flagAsset {
                         Image(flag)
                             .resizable()
                             .aspectRatio(4 / 3, contentMode: .fit)
@@ -770,7 +784,7 @@ private struct QuestionCard: View {
                 Button {
                     selected = choice
                 } label: {
-                    ChoiceLabel(text: choice, state: state(of: choice))
+                    ChoiceLabel(text: choice, state: state(of: choice), oneOfSeveral: question.right.count > 1)
                 }
                 .buttonStyle(.plain)
                 // Not .disabled: that would grey out the green and
@@ -782,7 +796,7 @@ private struct QuestionCard: View {
 
     private func state(of choice: String) -> ChoiceLabel.State {
         guard let picked = question.picked else { return choice == selected ? .selected : .open }
-        if choice == question.correct { return .right }
+        if question.right.contains(choice) { return .right }
         return choice == picked ? .wrong : .faded
     }
 
@@ -887,6 +901,8 @@ private struct ChoiceLabel: View {
 
     let text: String
     let state: State
+    /// Another button is right too, so VoiceOver says "a", not "the".
+    let oneOfSeveral: Bool
 
     var body: some View {
         HStack {
@@ -908,6 +924,9 @@ private struct ChoiceLabel: View {
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.accentColor, lineWidth: state == .selected ? 4 : 0))
         .opacity(state == .faded ? 0.45 : 1)
         .contentShape(.rect)
+        // One element: otherwise the text and the mark each take the label
+        // and VoiceOver reads it twice.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(state == .selected ? .isSelected : [])
     }
@@ -923,7 +942,7 @@ private struct ChoiceLabel: View {
 
     private var accessibilityText: String {
         switch state {
-        case .right: "\(text), the right answer"
+        case .right: "\(text), \(oneOfSeveral ? "a" : "the") right answer"
         case .wrong: "\(text), not right"
         default: text
         }

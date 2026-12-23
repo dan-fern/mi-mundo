@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// A real store from each shipped schema version (V1–V7, committed under
+/// A real store from each shipped schema version (V1–V8, committed under
 /// Fixtures/, see FixtureWriter.swift) must open with the current migration
 /// plan and keep the family's data. Each test opens a copy.
 @MainActor
@@ -32,7 +32,7 @@ final class MigrationTests: XCTestCase {
     }
 
     private func openCurrent(_ url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV8.self)
+        let schema = Schema(versionedSchema: SchemaV9.self)
         return try Persistence.open(schema, ModelConfiguration(schema: schema, url: url))
     }
 
@@ -46,7 +46,7 @@ final class MigrationTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["WRITE_FIXTURES_TO"], !path.isEmpty else {
             throw XCTSkip("Only runs with TEST_RUNNER_WRITE_FIXTURES_TO set")
         }
-        for version in 1...7 {
+        for version in 1...8 {
             let url = URL(fileURLWithPath: path).appendingPathComponent("v\(version).store")
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             try F.write(version: version, to: url)
@@ -88,7 +88,7 @@ final class MigrationTests: XCTestCase {
     }
 
     func testEveryOldVersionOpensAndKeepsItsData() throws {
-        for version in [1, 2, 4, 5, 6, 7] {
+        for version in [1, 2, 4, 5, 6, 7, 8] {
             let container = try openCurrent(try fixtureCopy(version))
             try assertSurvived(version: version, in: container)
             XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FlagDrawing>()), version >= 5 ? 2 : 0)
@@ -97,7 +97,70 @@ final class MigrationTests: XCTestCase {
             let bought = version >= 7 ? 1 : 0
             XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Reward>()), bought)
             XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Redemption>()), bought)
+            for quiz in try container.mainContext.fetch(FetchDescriptor<QuizSet>()) {
+                XCTAssertFalse(quiz.asksLanguage, "v\(version)")
+                XCTAssertEqual(quiz.languagePoints, 5, "v\(version)")
+            }
         }
+    }
+
+    // MARK: - Version 8
+
+    /// Version 9 adds the language question to quizzes, switched off, so a
+    /// saved quiz asks what it did before.
+    func testV8OpensWithTheLanguageQuestionOff() throws {
+        let store = try fixtureCopy(8)
+        XCTAssertEqual(Persistence.check(storeAt: store), .usable)
+        let container = try openCurrent(store)
+        try assertSurvived(version: 8, in: container)
+        let context = container.mainContext
+        let quiz = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizSet>()).first)
+        XCTAssertFalse(quiz.asksLanguage)
+        XCTAssertEqual(quiz.languagePoints, 5)
+        XCTAssertEqual(quiz.id, F.quizID)
+        XCTAssertTrue(quiz.asksName && quiz.asksCapital && quiz.asksFlag)
+        XCTAssertEqual([quiz.namePoints, quiz.capitalPoints, quiz.flagPoints], [10, 10, 15])
+        XCTAssertEqual(quiz.position, 0)
+        XCTAssertEqual(quiz.createdBy, F.parentID)
+        XCTAssertEqual(quiz.createdAt, F.when)
+        XCTAssertNil(quiz.removedAt)
+
+        let attempt = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizAttempt>()).first)
+        XCTAssertNil(attempt.finishedAt)
+        let answers = try context.fetch(FetchDescriptor<QuizAnswer>(sortBy: [SortDescriptor(\.answeredAt)]))
+        XCTAssertEqual(answers.map(\.kindRaw), ["name", "capital", "flag"])
+        XCTAssertEqual(answers.map(\.correct), [true, false, false])
+        XCTAssertEqual(answers.map(\.chosenCountryID), ["FRA", "ESP", nil])
+        XCTAssertEqual(answers.map(\.colourHintShown), [nil, nil, true])
+        XCTAssertEqual(answers.map(\.outlineShown), [nil, nil, true])
+        XCTAssertEqual(answers[0].pointsAwarded, 7, "attempt 2 earns three quarters of 10")
+        XCTAssertGreaterThan(answers[2].pointsAwarded, 0, "a mirror image earns part")
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<FlagDrawing>()), 2)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Redemption>()), 1)
+    }
+
+    /// A sitting left part-way before the update carries on as it was: the
+    /// same questions, the same perfect score and so the same stars.
+    func testAnUnfinishedV8SittingResumesUnchanged() async throws {
+        let atlas = try await TestSupport.atlas()
+        let container = try openCurrent(try fixtureCopy(8))
+        let context = container.mainContext
+        let quiz = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizSet>()).first)
+        let kid = try XCTUnwrap(try context.fetch(FetchDescriptor<Profile>()).first { $0.id == F.kidID })
+        let targets = QuizTarget.all(for: quiz, in: atlas)
+        let now = Date(timeIntervalSince1970: Double(F.day) * 86_400 + 16 * 3600)
+        XCTAssertEqual(Attendance.today(now: now), F.day)
+
+        let attempt = try XCTUnwrap(QuizPlay.begin(quiz, targets: targets, for: kid, in: context, now: now))
+
+        XCTAssertEqual(attempt.id, F.attemptID)
+        XCTAssertEqual(targets.map(\.kinds), [[.name, .capital, .flag], [.name, .capital, .flag]])
+        XCTAssertEqual(attempt.questionCount, 6)
+        XCTAssertEqual(attempt.perfectPoints, 70)
+        XCTAssertEqual(quiz.perfectPoints(in: atlas), 70)
+        // Stars go by right answers out of questions asked.
+        let total = targets.reduce(0) { $0 + $1.kinds.count }
+        XCTAssertEqual(total, attempt.questionCount)
     }
 
     func testV6DrawingsKeepTheirPartCreditAndVerdicts() throws {
@@ -301,7 +364,7 @@ final class MigrationTests: XCTestCase {
     /// plus one more, as a future version might add.
     private func futureStore() throws -> URL {
         let url = directory.appendingPathComponent("future.store")
-        let schema = Schema(SchemaV8.models + [FutureModel.self])
+        let schema = Schema(SchemaV9.models + [FutureModel.self])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         container.mainContext.insert(Profile(name: "From the future", emoji: "🚀", role: .parent))
         try container.mainContext.save()

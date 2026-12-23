@@ -37,7 +37,7 @@ final class VersusTests: XCTestCase {
     @discardableResult
     private func sit(_ profile: Profile, _ credits: [Int], quiz other: QuizSet? = nil, run: Int = 1,
                      number: Int = 1, finished: Bool = true, asked: Int? = nil,
-                     at date: Date = TestSupport.morning) throws -> QuizAttempt {
+                     kinds: [QuestionKind]? = nil, at date: Date = TestSupport.morning) throws -> QuizAttempt {
         let attempt = QuizAttempt(profile: profile, quiz: other ?? quiz, run: run,
                                   day: Attendance.today(now: date), number: number,
                                   startedAt: date, targets: [])
@@ -45,7 +45,7 @@ final class VersusTests: XCTestCase {
         attempt.finishedAt = finished ? date.addingTimeInterval(60) : nil
         context.insert(attempt)
         for (index, credit) in credits.enumerated() {
-            context.insert(QuizAnswer(attempt: attempt, countryID: "C\(index)", kind: .flag,
+            context.insert(QuizAnswer(attempt: attempt, countryID: "C\(index)", kind: kinds?[index] ?? .flag,
                                       chosen: "x", chosenCountryID: nil, correctAnswer: "y",
                                       choices: [], basePoints: 10, multipleChoice: false,
                                       creditPercent: credit, askedAt: nil, answeredAt: date))
@@ -94,6 +94,18 @@ final class VersusTests: XCTestCase {
         try sit(dad, [0, 0], finished: false)
         try sit(kid, [100, 100], finished: false)
         XCTAssertEqual(tile()?.latest.mood, .beatAGrownUp)
+    }
+
+    /// A grown-up who played before Language was turned on was asked other
+    /// questions, so the scores don't compare.
+    func testATryThatAskedOtherKindsIsLeftOut() throws {
+        try sit(dad, [100, 100], kinds: [.capital, .capital])
+        let mine = try sit(kid, [100, 100], kinds: [.capital, .language])
+        XCTAssertNil(endScreen(mine))
+        XCTAssertNil(tile())
+        let mum = try profile("Mum", .parent)
+        try sit(mum, [0, 0], kinds: [.capital, .language])
+        XCTAssertEqual(endScreen(mine)?.grownUps.map(\.name), ["Mum"])
     }
 
     func testAGrownUpOnAnotherRunOfTheQuizIsLeftOut() throws {

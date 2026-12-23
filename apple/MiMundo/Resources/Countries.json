@@ -21,6 +21,11 @@
   "languages": [
    "Catalan"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "Spanish"
+  ],
   "population": 89752,
   "region": "Southern Europe",
   "wikidata": "Q228"
@@ -57,6 +62,11 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Hindi",
+   "Malay"
+  ],
   "population": 9890400,
   "region": "Arabian Peninsula",
   "wikidata": "Q878"
@@ -75,8 +85,14 @@
   "independent": true,
   "landmarks": [],
   "languages": [
-   "Pashto",
-   "Dari"
+   "Dari",
+   "Pashto"
+  ],
+  "languagesHeard": [
+   "Arabic",
+   "Turkmen",
+   "Urdu",
+   "Uzbek"
   ],
   "population": 41454761,
   "region": "South Asia",
@@ -109,6 +125,9 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [
+   "Spanish"
+  ],
   "population": 101489,
   "region": "Caribbean",
   "wikidata": "Q781"
@@ -129,6 +148,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 19079,
   "region": "Caribbean",
   "wikidata": "Q25228"
@@ -160,6 +180,10 @@
   "languages": [
    "Albanian"
   ],
+  "languagesHeard": [
+   "English",
+   "Greek"
+  ],
   "population": 2400000,
   "region": "Balkans",
   "wikidata": "Q222"
@@ -186,6 +210,12 @@
   "languages": [
    "Armenian"
   ],
+  "languagesHeard": [
+   "Azerbaijani",
+   "English",
+   "Kurdish",
+   "Russian"
+  ],
   "population": 3000000,
   "region": "Central Asia and the Caucasus",
   "wikidata": "Q399"
@@ -210,7 +240,11 @@
    }
   ],
   "languages": [
-   "Portuguese"
+   "Portuguese",
+   "Umbundu"
+  ],
+  "languagesHeard": [
+   "Lingala"
   ],
   "population": 36749906,
   "region": "Central Africa",
@@ -222,6 +256,7 @@
   "independent": false,
   "landmarks": [],
   "languages": [],
+  "languagesHeard": [],
   "population": null,
   "region": "Antarctica and ocean islands",
   "wikidata": "Q10372207"
@@ -258,6 +293,11 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [
+   "English",
+   "Guarani",
+   "Quechua"
+  ],
   "population": 47327407,
   "region": "South America",
   "wikidata": "Q414"
@@ -279,6 +319,7 @@
    "Samoan",
    "English"
   ],
+  "languagesHeard": [],
   "population": 49710,
   "region": "Pacific Islands",
   "wikidata": "Q16641"
@@ -314,6 +355,14 @@
   ],
   "languages": [
    "German"
+  ],
+  "languagesHeard": [
+   "Croatian",
+   "English",
+   "French",
+   "Hungarian",
+   "Italian",
+   "Slovene"
   ],
   "population": 8979894,
   "region": "Western Europe",
@@ -351,6 +400,14 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Chinese",
+   "Greek",
+   "Hindi",
+   "Italian",
+   "Vietnamese"
+  ],
   "population": 27614411,
   "region": "Australia and Melanesia",
   "wikidata": "Q408"
@@ -372,6 +429,9 @@
    "Papiamento",
    "Dutch"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 106739,
   "region": "Caribbean",
   "wikidata": "Q21203"
@@ -391,6 +451,9 @@
   "landmarks": [],
   "languages": [
    "Swedish"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 30836,
   "region": "Northern Europe",
@@ -417,6 +480,11 @@
   ],
   "languages": [
    "Azerbaijani"
+  ],
+  "languagesHeard": [
+   "Armenian",
+   "Kurdish",
+   "Russian"
   ],
   "population": 10180770,
   "region": "Central Asia and the Caucasus",
@@ -451,6 +519,9 @@
    "Serbian",
    "Croatian"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 3816459,
   "region": "Balkans",
   "wikidata": "Q225"
@@ -478,6 +549,7 @@
    "English",
    "Bajan Creole"
   ],
+  "languagesHeard": [],
   "population": 303431,
   "region": "Caribbean",
   "wikidata": "Q244"
@@ -508,6 +580,9 @@
   ],
   "languages": [
    "Bengali"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 171466990,
   "region": "South Asia",
@@ -547,6 +622,10 @@
    "French",
    "German"
   ],
+  "languagesHeard": [
+   "English",
+   "Luxembourgish"
+  ],
   "population": 11825551,
   "region": "Western Europe",
   "wikidata": "Q31"
@@ -583,7 +662,12 @@
   "languages": [
    "Mooré",
    "Dioula",
-   "Bissa"
+   "French"
+  ],
+  "languagesHeard": [
+   "English",
+   "Fula",
+   "Zarma"
   ],
   "population": 23025776,
   "region": "West Africa (east)",
@@ -621,6 +705,12 @@
   "languages": [
    "Bulgarian"
   ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Russian",
+   "Turkish"
+  ],
   "population": 6423207,
   "region": "Eastern Europe",
   "wikidata": "Q219"
@@ -657,6 +747,11 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Hindi",
+   "Malay"
+  ],
   "population": 1569666,
   "region": "Arabian Peninsula",
   "wikidata": "Q398"
@@ -678,6 +773,9 @@
    "Kirundi",
    "French",
    "English"
+  ],
+  "languagesHeard": [
+   "Swahili"
   ],
   "population": 13689450,
   "region": "East Africa",
@@ -713,7 +811,13 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Fon",
+   "Yoruba"
+  ],
+  "languagesHeard": [
+   "Fula",
+   "Hausa"
   ],
   "population": 14111034,
   "region": "West Africa (east)",
@@ -735,6 +839,7 @@
   "languages": [
    "French"
   ],
+  "languagesHeard": [],
   "population": 10124,
   "region": "Caribbean",
   "wikidata": "Q25362"
@@ -755,6 +860,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 63179,
   "region": "North America",
   "wikidata": "Q23635"
@@ -775,6 +881,11 @@
   "languages": [
    "Malay",
    "English"
+  ],
+  "languagesHeard": [
+   "Cantonese",
+   "Chinese",
+   "Hakka"
   ],
   "population": 458949,
   "region": "Southeast Asia",
@@ -818,6 +929,9 @@
   "languages": [
    "Spanish",
    "Quechua",
+   "Aymara"
+  ],
+  "languagesHeard": [
    "Guarani"
   ],
   "population": 12244159,
@@ -856,6 +970,10 @@
   "languages": [
    "Portuguese"
   ],
+  "languagesHeard": [
+   "English",
+   "Guarani"
+  ],
   "population": 214211951,
   "region": "South America",
   "wikidata": "Q155"
@@ -876,6 +994,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 399440,
   "region": "Caribbean",
   "wikidata": "Q778"
@@ -895,6 +1014,10 @@
   "landmarks": [],
   "languages": [
    "Dzongkha"
+  ],
+  "languagesHeard": [
+   "English",
+   "Nepali"
   ],
   "population": 787424,
   "region": "South Asia",
@@ -925,7 +1048,12 @@
    }
   ],
   "languages": [
+   "Setswana",
    "English"
+  ],
+  "languagesHeard": [
+   "Afrikaans",
+   "Ndebele"
   ],
   "population": 2480244,
   "region": "Southern Africa",
@@ -964,6 +1092,9 @@
    "Russian",
    "Belarusian"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 9056080,
   "region": "Eastern Europe",
   "wikidata": "Q184"
@@ -988,7 +1119,12 @@
    }
   ],
   "languages": [
-   "English"
+   "English",
+   "Spanish",
+   "Belizean Creole"
+  ],
+  "languagesHeard": [
+   "Maya"
   ],
   "population": 411106,
   "region": "Central America",
@@ -1027,6 +1163,9 @@
    "English",
    "French"
   ],
+  "languagesHeard": [
+   "Filipino"
+  ],
   "population": 36991981,
   "region": "North America",
   "wikidata": "Q16"
@@ -1061,7 +1200,14 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Lingala",
+   "Swahili"
+  ],
+  "languagesHeard": [
+   "Bemba",
+   "Kinyarwanda",
+   "Sango"
   ],
   "population": 105789731,
   "region": "Central Africa",
@@ -1090,6 +1236,7 @@
    "Sango",
    "French"
   ],
+  "languagesHeard": [],
   "population": 5152421,
   "region": "Central Africa",
   "wikidata": "Q929"
@@ -1119,8 +1266,10 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Lingala"
   ],
+  "languagesHeard": [],
   "population": 6142180,
   "region": "Central Africa",
   "wikidata": "Q971"
@@ -1159,6 +1308,9 @@
    "French",
    "Italian"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 9104063,
   "region": "Western Europe",
   "wikidata": "Q39"
@@ -1193,7 +1345,11 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Dioula"
+  ],
+  "languagesHeard": [
+   "Bambara"
   ],
   "population": 31165654,
   "region": "West Africa (east)",
@@ -1216,6 +1372,7 @@
    "English",
    "Cook Islands Maori"
   ],
+  "languagesHeard": [],
   "population": 14222,
   "region": "Pacific Islands",
   "wikidata": "Q26988"
@@ -1251,6 +1408,10 @@
   ],
   "languages": [
    "Spanish"
+  ],
+  "languagesHeard": [
+   "Aymara",
+   "English"
   ],
   "population": 19458000,
   "region": "South America",
@@ -1289,6 +1450,10 @@
    "French",
    "English"
   ],
+  "languagesHeard": [
+   "Fang",
+   "Fula"
+  ],
   "population": 28372687,
   "region": "Central Africa",
   "wikidata": "Q1009"
@@ -1323,7 +1488,15 @@
    }
   ],
   "languages": [
-   "Mandarin Chinese"
+   "Chinese"
+  ],
+  "languagesHeard": [
+   "Cantonese",
+   "Hakka",
+   "Kazakh",
+   "Kyrgyz",
+   "Mongolian",
+   "Vietnamese"
   ],
   "population": 1408000000,
   "region": "East Asia",
@@ -1361,6 +1534,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 52321152,
   "region": "South America",
   "wikidata": "Q739"
@@ -1391,6 +1565,9 @@
   ],
   "languages": [
    "Spanish"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 5265575,
   "region": "Central America",
@@ -1428,6 +1605,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 10985974,
   "region": "Caribbean",
   "wikidata": "Q241"
@@ -1452,9 +1630,10 @@
    }
   ],
   "languages": [
-   "Portuguese",
-   "Cape Verdean Creole"
+   "Cape Verdean Creole",
+   "Portuguese"
   ],
+  "languagesHeard": [],
   "population": 555988,
   "region": "West Africa (west)",
   "wikidata": "Q1011"
@@ -1483,6 +1662,7 @@
    "Dutch",
    "English"
   ],
+  "languagesHeard": [],
   "population": 152849,
   "region": "Caribbean",
   "wikidata": "Q25279"
@@ -1503,6 +1683,11 @@
   "languages": [
    "Greek",
    "Turkish"
+  ],
+  "languagesHeard": [
+   "Arabic",
+   "English",
+   "French"
   ],
   "population": 1344976,
   "region": "Southern Europe",
@@ -1540,6 +1725,12 @@
   "languages": [
    "Czech"
   ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Polish",
+   "Slovak"
+  ],
   "population": 10909500,
   "region": "Eastern Europe",
   "wikidata": "Q213"
@@ -1576,6 +1767,16 @@
   "languages": [
    "German"
   ],
+  "languagesHeard": [
+   "Danish",
+   "Dutch",
+   "English",
+   "French",
+   "Italian",
+   "Luxembourgish",
+   "Russian",
+   "Spanish"
+  ],
   "population": 83467117,
   "region": "Western Europe",
   "wikidata": "Q183"
@@ -1598,6 +1799,7 @@
    "French",
    "Arabic"
   ],
+  "languagesHeard": [],
   "population": 1152944,
   "region": "East Africa",
   "wikidata": "Q977"
@@ -1634,6 +1836,12 @@
   "languages": [
    "Danish"
   ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Greenlandic",
+   "Swedish"
+  ],
   "population": 5822863,
   "region": "Northern Europe",
   "wikidata": "Q35"
@@ -1660,6 +1868,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 74656,
   "region": "Caribbean",
   "wikidata": "Q784"
@@ -1686,6 +1895,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 10760028,
   "region": "Caribbean",
   "wikidata": "Q786"
@@ -1721,7 +1931,11 @@
   ],
   "languages": [
    "Arabic",
-   "Tamazight"
+   "Tamazight",
+   "French"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 46164219,
   "region": "North Africa",
@@ -1758,9 +1972,10 @@
   ],
   "languages": [
    "Spanish",
-   "Kichwa",
+   "Quechua",
    "Shuar"
   ],
+  "languagesHeard": [],
   "population": 16938986,
   "region": "South America",
   "wikidata": "Q736"
@@ -1786,6 +2001,11 @@
   ],
   "languages": [
    "Estonian"
+  ],
+  "languagesHeard": [
+   "English",
+   "Finnish",
+   "Russian"
   ],
   "population": 1369995,
   "region": "Northern Europe",
@@ -1823,6 +2043,10 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Malay"
+  ],
   "population": 114535772,
   "region": "North Africa",
   "wikidata": "Q79"
@@ -1834,6 +2058,9 @@
   "landmarks": [],
   "languages": [
    "Arabic"
+  ],
+  "languagesHeard": [
+   "Spanish"
   ],
   "population": 612000,
   "region": "North Africa",
@@ -1862,6 +2089,9 @@
    "Tigrinya",
    "Arabic",
    "English"
+  ],
+  "languagesHeard": [
+   "Malay"
   ],
   "population": 3500000,
   "region": "East Africa",
@@ -1899,6 +2129,11 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [
+   "Catalan",
+   "English",
+   "Portuguese"
+  ],
   "population": 48592909,
   "region": "Southern Europe",
   "wikidata": "Q29"
@@ -1933,7 +2168,13 @@
    }
   ],
   "languages": [
-   "Amharic"
+   "Amharic",
+   "Oromo"
+  ],
+  "languagesHeard": [
+   "English",
+   "Somali",
+   "Tigrinya"
   ],
   "population": 128691692,
   "region": "East Africa",
@@ -1972,6 +2213,14 @@
    "Finnish",
    "Swedish"
   ],
+  "languagesHeard": [
+   "Danish",
+   "English",
+   "Estonian",
+   "German",
+   "Norwegian",
+   "Russian"
+  ],
   "population": 5652881,
   "region": "Northern Europe",
   "wikidata": "Q33"
@@ -1997,9 +2246,10 @@
   ],
   "languages": [
    "English",
-   "Fiji Hindi",
-   "Fijian"
+   "Fijian",
+   "Hindi"
   ],
+  "languagesHeard": [],
   "population": 930000,
   "region": "Australia and Melanesia",
   "wikidata": "Q712"
@@ -2020,6 +2270,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 3662,
   "region": "South America",
   "wikidata": "Q9648"
@@ -2046,6 +2297,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 105000,
   "region": "Pacific Islands",
   "wikidata": "Q702"
@@ -2064,8 +2316,11 @@
   "independent": false,
   "landmarks": [],
   "languages": [
-   "Danish",
-   "Faroese"
+   "Faroese",
+   "Danish"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 54149,
   "region": "Northern Europe",
@@ -2103,6 +2358,12 @@
   "languages": [
    "French"
   ],
+  "languagesHeard": [
+   "Catalan",
+   "English",
+   "German",
+   "Spanish"
+  ],
   "population": 68605616,
   "region": "Western Europe",
   "wikidata": "Q142"
@@ -2127,8 +2388,10 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Fang"
   ],
+  "languagesHeard": [],
   "population": 2500000,
   "region": "Central Africa",
   "wikidata": "Q1000"
@@ -2165,6 +2428,13 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [
+   "French",
+   "German",
+   "Irish",
+   "Polish",
+   "Spanish"
+  ],
   "population": 67326569,
   "region": "Northern Europe",
   "wikidata": "Q145"
@@ -2185,6 +2455,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 114299,
   "region": "Caribbean",
   "wikidata": "Q769"
@@ -2221,6 +2492,13 @@
   "languages": [
    "Georgian"
   ],
+  "languagesHeard": [
+   "Armenian",
+   "Azerbaijani",
+   "Greek",
+   "Russian",
+   "Ukrainian"
+  ],
   "population": 3929581,
   "region": "Central Asia and the Caucasus",
   "wikidata": "Q230"
@@ -2242,6 +2520,7 @@
    "English",
    "French"
   ],
+  "languagesHeard": [],
   "population": 67787,
   "region": "Northern Europe",
   "wikidata": "Q25230"
@@ -2266,7 +2545,12 @@
    }
   ],
   "languages": [
-   "English"
+   "Akan",
+   "English",
+   "Ewe"
+  ],
+  "languagesHeard": [
+   "Hausa"
   ],
   "population": 32833031,
   "region": "West Africa (east)",
@@ -2304,6 +2588,9 @@
   "languages": [
    "Greenlandic"
   ],
+  "languagesHeard": [
+   "Danish"
+  ],
   "population": 56609,
   "region": "North America",
   "wikidata": "Q223"
@@ -2328,7 +2615,12 @@
    }
   ],
   "languages": [
-   "English"
+   "English",
+   "Mandinka",
+   "Wolof"
+  ],
+  "languagesHeard": [
+   "Maninka"
   ],
   "population": 2639916,
   "region": "West Africa (west)",
@@ -2354,8 +2646,11 @@
    }
   ],
   "languages": [
+   "Fula",
+   "Maninka",
    "French"
   ],
+  "languagesHeard": [],
   "population": 17521167,
   "region": "West Africa (west)",
   "wikidata": "Q1006"
@@ -2383,6 +2678,9 @@
    "Spanish",
    "Portuguese",
    "French"
+  ],
+  "languagesHeard": [
+   "Fang"
   ],
   "population": 1847549,
   "region": "Central Africa",
@@ -2420,6 +2718,15 @@
   "languages": [
    "Greek"
   ],
+  "languagesHeard": [
+   "Albanian",
+   "Bulgarian",
+   "English",
+   "French",
+   "German",
+   "Macedonian",
+   "Turkish"
+  ],
   "population": 10482487,
   "region": "Southern Europe",
   "wikidata": "Q41"
@@ -2437,9 +2744,8 @@
   ],
   "independent": false,
   "landmarks": [],
-  "languages": [
-   "English"
-  ],
+  "languages": [],
+  "languagesHeard": [],
   "population": null,
   "region": "Antarctica and ocean islands",
   "wikidata": "Q35086"
@@ -2476,6 +2782,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 18400000,
   "region": "Central America",
   "wikidata": "Q774"
@@ -2497,6 +2804,7 @@
    "English",
    "Chamorro"
   ],
+  "languagesHeard": [],
   "population": 153836,
   "region": "Pacific Islands",
   "wikidata": "Q16635"
@@ -2515,7 +2823,13 @@
   "independent": true,
   "landmarks": [],
   "languages": [
+   "Guinea-Bissau Creole",
    "Portuguese"
+  ],
+  "languagesHeard": [
+   "French",
+   "Fula",
+   "Mandinka"
   ],
   "population": 2200000,
   "region": "West Africa (west)",
@@ -2537,6 +2851,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 878674,
   "region": "South America",
   "wikidata": "Q734"
@@ -2550,6 +2865,9 @@
    "Cantonese",
    "English"
   ],
+  "languagesHeard": [
+   "Chinese"
+  ],
   "population": 7413070,
   "region": "East Asia",
   "wikidata": "Q8646"
@@ -2559,9 +2877,8 @@
   "capitals": [],
   "independent": false,
   "landmarks": [],
-  "languages": [
-   "English"
-  ],
+  "languages": [],
+  "languagesHeard": [],
   "population": null,
   "region": "Antarctica and ocean islands",
   "wikidata": "Q131198"
@@ -2593,6 +2910,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 10800000,
   "region": "Central America",
   "wikidata": "Q783"
@@ -2629,6 +2947,12 @@
   "languages": [
    "Croatian"
   ],
+  "languagesHeard": [
+   "Bosnian",
+   "English",
+   "Italian",
+   "Serbian"
+  ],
   "population": 3871833,
   "region": "Balkans",
   "wikidata": "Q224"
@@ -2661,6 +2985,7 @@
    "Haitian Creole",
    "French"
   ],
+  "languagesHeard": [],
   "population": 11800000,
   "region": "Caribbean",
   "wikidata": "Q790"
@@ -2696,6 +3021,12 @@
   ],
   "languages": [
    "Hungarian"
+  ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Slovak",
+   "Slovene"
   ],
   "population": 9603634,
   "region": "Eastern Europe",
@@ -2733,6 +3064,7 @@
   "languages": [
    "Indonesian"
   ],
+  "languagesHeard": [],
   "population": 275439000,
   "region": "Southeast Asia",
   "wikidata": "Q252"
@@ -2770,6 +3102,10 @@
    "English",
    "Irish"
   ],
+  "languagesHeard": [
+   "French",
+   "Polish"
+  ],
   "population": 5149139,
   "region": "Northern Europe",
   "wikidata": "Q27"
@@ -2804,7 +3140,12 @@
    }
   ],
   "languages": [
-   "Hebrew"
+   "Hebrew",
+   "Arabic"
+  ],
+  "languagesHeard": [
+   "English",
+   "Russian"
   ],
   "population": 9840000,
   "region": "Middle East",
@@ -2827,6 +3168,7 @@
    "English",
    "Manx"
   ],
+  "languagesHeard": [],
   "population": 84523,
   "region": "Northern Europe",
   "wikidata": "Q9676"
@@ -2862,7 +3204,18 @@
   ],
   "languages": [
    "Hindi",
-   "English"
+   "English",
+   "Bengali"
+  ],
+  "languagesHeard": [
+   "Dhivehi",
+   "Dzongkha",
+   "French",
+   "Pashto",
+   "Persian",
+   "Punjabi",
+   "Tamil",
+   "Urdu"
   ],
   "population": 1460000000,
   "region": "South Asia",
@@ -2881,9 +3234,8 @@
   ],
   "independent": false,
   "landmarks": [],
-  "languages": [
-   "English"
-  ],
+  "languages": [],
+  "languagesHeard": [],
   "population": null,
   "region": "Antarctica and ocean islands",
   "wikidata": "Q43448"
@@ -2921,6 +3273,10 @@
    "Arabic",
    "Kurdish"
   ],
+  "languagesHeard": [
+   "Azerbaijani",
+   "English"
+  ],
   "population": 46000000,
   "region": "Middle East",
   "wikidata": "Q796"
@@ -2956,6 +3312,13 @@
   ],
   "languages": [
    "Persian"
+  ],
+  "languagesHeard": [
+   "Arabic",
+   "Armenian",
+   "Azerbaijani",
+   "Kurdish",
+   "Turkmen"
   ],
   "population": 92417700,
   "region": "Middle East",
@@ -2993,6 +3356,9 @@
   "languages": [
    "Icelandic"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 390000,
   "region": "Northern Europe",
   "wikidata": "Q189"
@@ -3029,6 +3395,12 @@
   "languages": [
    "Italian"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "German",
+   "Slovene"
+  ],
   "population": 58850717,
   "region": "Southern Europe",
   "wikidata": "Q38"
@@ -3050,6 +3422,7 @@
    "English",
    "French"
   ],
+  "languagesHeard": [],
   "population": 103267,
   "region": "Northern Europe",
   "wikidata": "Q785"
@@ -3082,6 +3455,7 @@
    "English",
    "Jamaican Patois"
   ],
+  "languagesHeard": [],
   "population": 2800000,
   "region": "Caribbean",
   "wikidata": "Q766"
@@ -3118,6 +3492,10 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Malay"
+  ],
   "population": 11600000,
   "region": "Middle East",
   "wikidata": "Q810"
@@ -3153,6 +3531,9 @@
   ],
   "languages": [
    "Japanese"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 123802000,
   "region": "East Asia",
@@ -3191,6 +3572,9 @@
    "Swahili",
    "English"
   ],
+  "languagesHeard": [
+   "Somali"
+  ],
   "population": 53000000,
   "region": "East Africa",
   "wikidata": "Q114"
@@ -3225,7 +3609,11 @@
    }
   ],
   "languages": [
-   "Kyrgyz"
+   "Kyrgyz",
+   "Russian"
+  ],
+  "languagesHeard": [
+   "Uzbek"
   ],
   "population": 7281800,
   "region": "Central Asia and the Caucasus",
@@ -3263,6 +3651,12 @@
   "languages": [
    "Khmer"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "Lao",
+   "Thai"
+  ],
   "population": 17423880,
   "region": "Southeast Asia",
   "wikidata": "Q424"
@@ -3290,6 +3684,7 @@
    "Gilbertese",
    "English"
   ],
+  "languagesHeard": [],
   "population": 134518,
   "region": "Pacific Islands",
   "wikidata": "Q710"
@@ -3312,6 +3707,7 @@
    "French",
    "Arabic"
   ],
+  "languagesHeard": [],
   "population": 902348,
   "region": "Southern Africa",
   "wikidata": "Q970"
@@ -3332,6 +3728,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 46922,
   "region": "Caribbean",
   "wikidata": "Q763"
@@ -3363,6 +3760,7 @@
   "languages": [
    "Korean"
   ],
+  "languagesHeard": [],
   "population": 26418204,
   "region": "East Asia",
   "wikidata": "Q423"
@@ -3399,6 +3797,9 @@
   "languages": [
    "Korean"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 51700000,
   "region": "East Asia",
   "wikidata": "Q884"
@@ -3418,6 +3819,10 @@
   "landmarks": [],
   "languages": [
    "Arabic"
+  ],
+  "languagesHeard": [
+   "English",
+   "Hindi"
   ],
   "population": 4464000,
   "region": "Arabian Peninsula",
@@ -3439,6 +3844,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 88833,
   "region": "Caribbean",
   "wikidata": "Q5785"
@@ -3476,6 +3882,10 @@
    "Kazakh",
    "Russian"
   ],
+  "languagesHeard": [
+   "English",
+   "German"
+  ],
   "population": 20139914,
   "region": "Central Asia and the Caucasus",
   "wikidata": "Q232"
@@ -3512,6 +3922,7 @@
   "languages": [
    "Lao"
   ],
+  "languagesHeard": [],
   "population": 7700000,
   "region": "Southeast Asia",
   "wikidata": "Q819"
@@ -3546,7 +3957,13 @@
    }
   ],
   "languages": [
-   "Arabic"
+   "Arabic",
+   "French"
+  ],
+  "languagesHeard": [
+   "Armenian",
+   "English",
+   "Malay"
   ],
   "population": 5800000,
   "region": "Middle East",
@@ -3574,6 +3991,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 167591,
   "region": "Caribbean",
   "wikidata": "Q760"
@@ -3593,6 +4011,9 @@
   "landmarks": [],
   "languages": [
    "German"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 40000,
   "region": "Western Europe",
@@ -3637,6 +4058,9 @@
    "Sinhala",
    "Tamil"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 21900000,
   "region": "South Asia",
   "wikidata": "Q854"
@@ -3657,6 +4081,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 5214030,
   "region": "West Africa (west)",
   "wikidata": "Q1014"
@@ -3683,6 +4108,10 @@
   "languages": [
    "Sesotho",
    "English"
+  ],
+  "languagesHeard": [
+   "Xhosa",
+   "Zulu"
   ],
   "population": 2300000,
   "region": "Southern Africa",
@@ -3720,6 +4149,11 @@
   "languages": [
    "Lithuanian"
   ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Russian"
+  ],
   "population": 2860002,
   "region": "Northern Europe",
   "wikidata": "Q37"
@@ -3741,6 +4175,10 @@
    "Luxembourgish",
    "French",
    "German"
+  ],
+  "languagesHeard": [
+   "English",
+   "Portuguese"
   ],
   "population": 690959,
   "region": "Western Europe",
@@ -3772,6 +4210,10 @@
   ],
   "languages": [
    "Latvian"
+  ],
+  "languagesHeard": [
+   "English",
+   "Russian"
   ],
   "population": 1845096,
   "region": "Northern Europe",
@@ -3809,6 +4251,7 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [],
   "population": 7381023,
   "region": "North Africa",
   "wikidata": "Q1016"
@@ -3844,7 +4287,13 @@
   ],
   "languages": [
    "Arabic",
-   "Tamazight"
+   "Tamazight",
+   "French"
+  ],
+  "languagesHeard": [
+   "English",
+   "Malay",
+   "Spanish"
   ],
   "population": 36828330,
   "region": "North Africa",
@@ -3866,6 +4315,9 @@
   "languages": [
    "French"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 38857,
   "region": "Western Europe",
   "wikidata": "Q235"
@@ -3885,6 +4337,12 @@
   "landmarks": [],
   "languages": [
    "Romanian"
+  ],
+  "languagesHeard": [
+   "Bulgarian",
+   "English",
+   "Russian",
+   "Ukrainian"
   ],
   "population": 2409207,
   "region": "Eastern Europe",
@@ -3912,6 +4370,13 @@
   "languages": [
    "Montenegrin"
   ],
+  "languagesHeard": [
+   "Albanian",
+   "Bosnian",
+   "Croatian",
+   "English",
+   "Serbian"
+  ],
   "population": 617213,
   "region": "Balkans",
   "wikidata": "Q236"
@@ -3931,6 +4396,9 @@
   "landmarks": [],
   "languages": [
    "French"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 32358,
   "region": "Caribbean",
@@ -3964,6 +4432,9 @@
    "Malagasy",
    "French"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 31964956,
   "region": "Southern Africa",
   "wikidata": "Q1019"
@@ -3985,6 +4456,7 @@
    "Marshallese",
    "English"
   ],
+  "languagesHeard": [],
   "population": 42000,
   "region": "Pacific Islands",
   "wikidata": "Q709"
@@ -4016,6 +4488,10 @@
   "languages": [
    "Macedonian",
    "Albanian"
+  ],
+  "languagesHeard": [
+   "English",
+   "Serbian"
   ],
   "population": 1836713,
   "region": "Balkans",
@@ -4055,6 +4531,13 @@
    "Fula",
    "French"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Dioula",
+   "Maninka",
+   "Mooré",
+   "Zarma"
+  ],
   "population": 22395489,
   "region": "West Africa (west)",
   "wikidata": "Q912"
@@ -4086,6 +4569,7 @@
   "languages": [
    "Burmese"
   ],
+  "languagesHeard": [],
   "population": 54500000,
   "region": "Southeast Asia",
   "wikidata": "Q836"
@@ -4122,6 +4606,10 @@
   "languages": [
    "Mongolian"
   ],
+  "languagesHeard": [
+   "Kazakh",
+   "Russian"
+  ],
   "population": 3409939,
   "region": "East Asia",
   "wikidata": "Q711"
@@ -4134,6 +4622,10 @@
   "languages": [
    "Cantonese",
    "Portuguese"
+  ],
+  "languagesHeard": [
+   "Chinese",
+   "English"
   ],
   "population": 682100,
   "region": "East Asia",
@@ -4157,6 +4649,7 @@
    "Chamorro",
    "Carolinian"
   ],
+  "languagesHeard": [],
   "population": 47329,
   "region": "Pacific Islands",
   "wikidata": "Q16644"
@@ -4184,6 +4677,12 @@
    "Arabic",
    "French"
   ],
+  "languagesHeard": [
+   "English",
+   "Fula",
+   "Malay",
+   "Wolof"
+  ],
   "population": 4736139,
   "region": "West Africa (west)",
   "wikidata": "Q1025"
@@ -4204,6 +4703,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 5440,
   "region": "Caribbean",
   "wikidata": "Q13353"
@@ -4235,6 +4735,10 @@
   "languages": [
    "Maltese",
    "English"
+  ],
+  "languagesHeard": [
+   "French",
+   "Italian"
   ],
   "population": 553214,
   "region": "Southern Europe",
@@ -4269,6 +4773,9 @@
    "English",
    "French"
   ],
+  "languagesHeard": [
+   "Urdu"
+  ],
   "population": 1270000,
   "region": "Southern Africa",
   "wikidata": "Q1027"
@@ -4288,6 +4795,9 @@
   "landmarks": [],
   "languages": [
    "Dhivehi"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 530000,
   "region": "South Asia",
@@ -4327,6 +4837,7 @@
    "English",
    "Tumbuka"
   ],
+  "languagesHeard": [],
   "population": 21500000,
   "region": "Southern Africa",
   "wikidata": "Q1020"
@@ -4363,7 +4874,10 @@
   "languages": [
    "Spanish",
    "Nahuatl",
-   "Yucatec Maya"
+   "Maya"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 132274416,
   "region": "North America",
@@ -4399,7 +4913,14 @@
    }
   ],
   "languages": [
-   "Malay"
+   "Malay",
+   "English",
+   "Chinese"
+  ],
+  "languagesHeard": [
+   "Arabic",
+   "Cantonese",
+   "Indonesian"
   ],
   "population": 34231700,
   "region": "Southeast Asia",
@@ -4430,7 +4951,14 @@
    }
   ],
   "languages": [
-   "Portuguese"
+   "Portuguese",
+   "Makhuwa"
+  ],
+  "languagesHeard": [
+   "Chichewa",
+   "Swahili",
+   "Swazi",
+   "Zulu"
   ],
   "population": 34000000,
   "region": "Southern Africa",
@@ -4461,7 +4989,13 @@
    }
   ],
   "languages": [
+   "Oshiwambo",
+   "Afrikaans",
    "English"
+  ],
+  "languagesHeard": [
+   "German",
+   "Setswana"
   ],
   "population": 3000000,
   "region": "Southern Africa",
@@ -4483,6 +5017,7 @@
   "languages": [
    "French"
   ],
+  "languagesHeard": [],
   "population": 278500,
   "region": "Australia and Melanesia",
   "wikidata": "Q33788"
@@ -4511,6 +5046,10 @@
    "Zarma",
    "French"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Fula"
+  ],
   "population": 27000000,
   "region": "West Africa (east)",
   "wikidata": "Q1032"
@@ -4531,6 +5070,9 @@
   "languages": [
    "English",
    "Norfuk"
+  ],
+  "languagesHeard": [
+   "Pitkern"
   ],
   "population": 2188,
   "region": "Australia and Melanesia",
@@ -4566,7 +5108,13 @@
    }
   ],
   "languages": [
-   "English"
+   "English",
+   "Hausa",
+   "Yoruba"
+  ],
+  "languagesHeard": [
+   "Fula",
+   "Zarma"
   ],
   "population": 211400708,
   "region": "West Africa (east)",
@@ -4599,6 +5147,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 7000000,
   "region": "Central America",
   "wikidata": "Q811"
@@ -4634,6 +5183,11 @@
   ],
   "languages": [
    "Dutch"
+  ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "German"
   ],
   "population": 17900000,
   "region": "Western Europe",
@@ -4671,6 +5225,11 @@
   "languages": [
    "Norwegian"
   ],
+  "languagesHeard": [
+   "Danish",
+   "English",
+   "Swedish"
+  ],
   "population": 5627400,
   "region": "Northern Europe",
   "wikidata": "Q20"
@@ -4707,6 +5266,10 @@
   "languages": [
    "Nepali"
   ],
+  "languagesHeard": [
+   "English",
+   "Hindi"
+  ],
   "population": 29164578,
   "region": "South Asia",
   "wikidata": "Q837"
@@ -4728,6 +5291,7 @@
    "Nauruan",
    "English"
   ],
+  "languagesHeard": [],
   "population": 12000,
   "region": "Pacific Islands",
   "wikidata": "Q697"
@@ -4749,6 +5313,7 @@
    "English",
    "Niuean"
   ],
+  "languagesHeard": [],
   "population": 1821,
   "region": "Pacific Islands",
   "wikidata": "Q34020"
@@ -4786,6 +5351,7 @@
    "English",
    "Māori"
   ],
+  "languagesHeard": [],
   "population": 5307800,
   "region": "Australia and Melanesia",
   "wikidata": "Q664"
@@ -4822,6 +5388,10 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Hindi"
+  ],
   "population": 5300000,
   "region": "Arabian Peninsula",
   "wikidata": "Q842"
@@ -4857,6 +5427,9 @@
   ],
   "languages": [
    "Spanish"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 4570133,
   "region": "Central America",
@@ -4896,6 +5469,7 @@
    "Quechua",
    "Aymara"
   ],
+  "languagesHeard": [],
   "population": 34157732,
   "region": "South America",
   "wikidata": "Q419"
@@ -4915,6 +5489,9 @@
   "landmarks": [],
   "languages": [
    "French"
+  ],
+  "languagesHeard": [
+   "Chinese"
   ],
   "population": 278786,
   "region": "Pacific Islands",
@@ -4943,6 +5520,9 @@
    "Tok Pisin",
    "English",
    "Hiri Motu"
+  ],
+  "languagesHeard": [
+   "Mongolian"
   ],
   "population": 8935000,
   "region": "Australia and Melanesia",
@@ -4981,6 +5561,10 @@
    "Filipino",
    "English"
   ],
+  "languagesHeard": [
+   "Chinese",
+   "Spanish"
+  ],
   "population": 112729484,
   "region": "Southeast Asia",
   "wikidata": "Q928"
@@ -5016,7 +5600,11 @@
   ],
   "languages": [
    "Urdu",
+   "Punjabi",
    "English"
+  ],
+  "languagesHeard": [
+   "Pashto"
   ],
   "population": 241500000,
   "region": "South Asia",
@@ -5054,6 +5642,12 @@
   "languages": [
    "Polish"
   ],
+  "languagesHeard": [
+   "English",
+   "German",
+   "Lithuanian",
+   "Russian"
+  ],
   "population": 37563071,
   "region": "Eastern Europe",
   "wikidata": "Q36"
@@ -5074,6 +5668,7 @@
   "languages": [
    "French"
   ],
+  "languagesHeard": [],
   "population": 5974,
   "region": "North America",
   "wikidata": "Q34617"
@@ -5095,6 +5690,7 @@
    "English",
    "Pitkern"
   ],
+  "languagesHeard": [],
   "population": 50,
   "region": "Pacific Islands",
   "wikidata": "Q35672"
@@ -5113,9 +5709,10 @@
   "independent": false,
   "landmarks": [],
   "languages": [
-   "English",
-   "Spanish"
+   "Spanish",
+   "English"
   ],
+  "languagesHeard": [],
   "population": 3285874,
   "region": "Caribbean",
   "wikidata": "Q1183"
@@ -5158,6 +5755,9 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 5227193,
   "region": "Middle East",
   "wikidata": "Q219060"
@@ -5194,6 +5794,11 @@
   "languages": [
    "Portuguese"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "Spanish"
+  ],
   "population": 10347892,
   "region": "Southern Europe",
   "wikidata": "Q45"
@@ -5221,6 +5826,9 @@
    "Palauan",
    "English"
   ],
+  "languagesHeard": [
+   "Japanese"
+  ],
   "population": 17600,
   "region": "Pacific Islands",
   "wikidata": "Q695"
@@ -5242,6 +5850,7 @@
    "Spanish",
    "Guarani"
   ],
+  "languagesHeard": [],
   "population": 6900000,
   "region": "South America",
   "wikidata": "Q733"
@@ -5267,6 +5876,11 @@
   ],
   "languages": [
    "Arabic"
+  ],
+  "languagesHeard": [
+   "English",
+   "Hindi",
+   "Persian"
   ],
   "population": 3000000,
   "region": "Arabian Peninsula",
@@ -5304,6 +5918,16 @@
   "languages": [
    "Romanian"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "German",
+   "Hungarian",
+   "Serbian",
+   "Spanish",
+   "Turkish",
+   "Ukrainian"
+  ],
   "population": 19053815,
   "region": "Eastern Europe",
   "wikidata": "Q218"
@@ -5340,6 +5964,15 @@
   "languages": [
    "Serbian"
   ],
+  "languagesHeard": [
+   "Albanian",
+   "Bulgarian",
+   "Croatian",
+   "English",
+   "Hungarian",
+   "Romanian",
+   "Slovak"
+  ],
   "population": 6605168,
   "region": "Balkans",
   "wikidata": "Q403"
@@ -5375,6 +6008,11 @@
   ],
   "languages": [
    "Russian"
+  ],
+  "languagesHeard": [
+   "English",
+   "Finnish",
+   "Mongolian"
   ],
   "population": 146119928,
   "region": "Eastern Europe",
@@ -5414,6 +6052,9 @@
    "English",
    "French"
   ],
+  "languagesHeard": [
+   "Swahili"
+  ],
   "population": 14569341,
   "region": "East Africa",
   "wikidata": "Q1037"
@@ -5450,6 +6091,11 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "Hindi",
+   "Malay"
+  ],
   "population": 35300000,
   "region": "Arabian Peninsula",
   "wikidata": "Q851"
@@ -5474,8 +6120,10 @@
    }
   ],
   "languages": [
+   "Pijin",
    "English"
   ],
+  "languagesHeard": [],
   "population": 760000,
   "region": "Australia and Melanesia",
   "wikidata": "Q685"
@@ -5509,6 +6157,7 @@
    "English",
    "French"
   ],
+  "languagesHeard": [],
   "population": 119773,
   "region": "Southern Africa",
   "wikidata": "Q1042"
@@ -5540,6 +6189,9 @@
   "languages": [
    "Arabic",
    "English"
+  ],
+  "languagesHeard": [
+   "Malay"
   ],
   "population": 50400000,
   "region": "North Africa",
@@ -5577,6 +6229,12 @@
   "languages": [
    "Swedish"
   ],
+  "languagesHeard": [
+   "Danish",
+   "English",
+   "Finnish",
+   "Norwegian"
+  ],
   "population": 10609460,
   "region": "Northern Europe",
   "wikidata": "Q34"
@@ -5612,8 +6270,11 @@
   ],
   "languages": [
    "English",
-   "Mandarin Chinese",
+   "Chinese",
    "Malay"
+  ],
+  "languagesHeard": [
+   "Tamil"
   ],
   "population": 5866139,
   "region": "Southeast Asia",
@@ -5635,6 +6296,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 5633,
   "region": "West Africa (west)",
   "wikidata": "Q192184"
@@ -5660,6 +6322,17 @@
   ],
   "languages": [
    "Slovene"
+  ],
+  "languagesHeard": [
+   "Albanian",
+   "Bosnian",
+   "Croatian",
+   "English",
+   "German",
+   "Hungarian",
+   "Italian",
+   "Macedonian",
+   "Serbian"
   ],
   "population": 2100000,
   "region": "Balkans",
@@ -5697,6 +6370,14 @@
   "languages": [
    "Slovak"
   ],
+  "languagesHeard": [
+   "Czech",
+   "English",
+   "German",
+   "Hungarian",
+   "Polish",
+   "Ukrainian"
+  ],
   "population": 5409407,
   "region": "Eastern Europe",
   "wikidata": "Q214"
@@ -5726,8 +6407,11 @@
    }
   ],
   "languages": [
-   "English",
-   "Krio"
+   "Krio",
+   "English"
+  ],
+  "languagesHeard": [
+   "Maninka"
   ],
   "population": 8600000,
   "region": "West Africa (west)",
@@ -5748,6 +6432,9 @@
   "landmarks": [],
   "languages": [
    "Italian"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 34167,
   "region": "Southern Europe",
@@ -5786,6 +6473,13 @@
    "Wolof",
    "French"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Fula",
+   "Guinea-Bissau Creole",
+   "Mandinka",
+   "Maninka"
+  ],
   "population": 16876720,
   "region": "West Africa (west)",
   "wikidata": "Q1041"
@@ -5807,6 +6501,7 @@
    "Somali",
    "Arabic"
   ],
+  "languagesHeard": [],
   "population": 19000000,
   "region": "East Africa",
   "wikidata": "Q1045"
@@ -5841,7 +6536,11 @@
    }
   ],
   "languages": [
-   "Dutch"
+   "Dutch",
+   "Sranan Tongo"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 630000,
   "region": "South America",
@@ -5867,7 +6566,12 @@
    }
   ],
   "languages": [
-   "English"
+   "Arabic",
+   "English",
+   "Dinka"
+  ],
+  "languagesHeard": [
+   "Malay"
   ],
   "population": 11900000,
   "region": "East Africa",
@@ -5888,6 +6592,9 @@
   "landmarks": [],
   "languages": [
    "Portuguese"
+  ],
+  "languagesHeard": [
+   "French"
   ],
   "population": 230000,
   "region": "Central Africa",
@@ -5915,6 +6622,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 6029976,
   "region": "Central America",
   "wikidata": "Q792"
@@ -5935,6 +6643,9 @@
   "languages": [
    "English",
    "Dutch"
+  ],
+  "languagesHeard": [
+   "Spanish"
   ],
   "population": 43847,
   "region": "Caribbean",
@@ -5972,6 +6683,11 @@
   "languages": [
    "Arabic"
   ],
+  "languagesHeard": [
+   "English",
+   "French",
+   "Kurdish"
+  ],
   "population": 23865423,
   "region": "Middle East",
   "wikidata": "Q858"
@@ -5999,6 +6715,9 @@
    "Swazi",
    "English"
   ],
+  "languagesHeard": [
+   "Zulu"
+  ],
   "population": 1230506,
   "region": "Southern Africa",
   "wikidata": "Q1050"
@@ -6019,6 +6738,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 44542,
   "region": "Caribbean",
   "wikidata": "Q18221"
@@ -6051,6 +6771,11 @@
    "Arabic",
    "French"
   ],
+  "languagesHeard": [
+   "Fula",
+   "Hausa",
+   "Sango"
+  ],
   "population": 19319064,
   "region": "Central Africa",
   "wikidata": "Q657"
@@ -6068,9 +6793,8 @@
   ],
   "independent": false,
   "landmarks": [],
-  "languages": [
-   "French"
-  ],
+  "languages": [],
+  "languagesHeard": [],
   "population": null,
   "region": "Antarctica and ocean islands",
   "wikidata": "Q129003"
@@ -6095,7 +6819,12 @@
    }
   ],
   "languages": [
-   "French"
+   "French",
+   "Ewe"
+  ],
+  "languagesHeard": [
+   "Fon",
+   "Mooré"
   ],
   "population": 9700000,
   "region": "West Africa (east)",
@@ -6133,6 +6862,10 @@
   "languages": [
    "Thai"
   ],
+  "languagesHeard": [
+   "English",
+   "Malay"
+  ],
   "population": 71700000,
   "region": "Southeast Asia",
   "wikidata": "Q869"
@@ -6167,7 +6900,15 @@
    }
   ],
   "languages": [
-   "Tajik"
+   "Tajik",
+   "Russian"
+  ],
+  "languagesHeard": [
+   "Arabic",
+   "Kazakh",
+   "Kyrgyz",
+   "Turkmen",
+   "Uzbek"
   ],
   "population": 9504000,
   "region": "Central Asia and the Caucasus",
@@ -6187,8 +6928,11 @@
   "independent": true,
   "landmarks": [],
   "languages": [
-   "Portuguese",
-   "Tetum"
+   "Tetum",
+   "Portuguese"
+  ],
+  "languagesHeard": [
+   "Indonesian"
   ],
   "population": 1400638,
   "region": "Southeast Asia",
@@ -6226,6 +6970,10 @@
   "languages": [
    "Turkmen"
   ],
+  "languagesHeard": [
+   "Russian",
+   "Uzbek"
+  ],
   "population": 6117933,
   "region": "Central Asia and the Caucasus",
   "wikidata": "Q874"
@@ -6260,7 +7008,12 @@
    }
   ],
   "languages": [
-   "Arabic"
+   "Arabic",
+   "French"
+  ],
+  "languagesHeard": [
+   "English",
+   "Malay"
   ],
   "population": 12300000,
   "region": "North Africa",
@@ -6283,6 +7036,7 @@
    "Tongan",
    "English"
   ],
+  "languagesHeard": [],
   "population": 104000,
   "region": "Pacific Islands",
   "wikidata": "Q678"
@@ -6319,6 +7073,14 @@
   "languages": [
    "Turkish"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Azerbaijani",
+   "Bulgarian",
+   "English",
+   "Georgian",
+   "Kurdish"
+  ],
   "population": 85372377,
   "region": "Middle East",
   "wikidata": "Q43"
@@ -6339,6 +7101,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 1500000,
   "region": "Caribbean",
   "wikidata": "Q754"
@@ -6360,6 +7123,7 @@
    "Tuvaluan",
    "English"
   ],
+  "languagesHeard": [],
   "population": 10643,
   "region": "Pacific Islands",
   "wikidata": "Q672"
@@ -6378,9 +7142,12 @@
   "independent": true,
   "landmarks": [],
   "languages": [
-   "Mandarin Chinese",
+   "Chinese",
    "Taiwanese Hokkien",
    "Hakka"
+  ],
+  "languagesHeard": [
+   "Portuguese"
   ],
   "population": 23262544,
   "region": "East Asia",
@@ -6419,6 +7186,9 @@
    "Swahili",
    "English"
   ],
+  "languagesHeard": [
+   "Makhuwa"
+  ],
   "population": 68500000,
   "region": "East Africa",
   "wikidata": "Q924"
@@ -6455,6 +7225,13 @@
   "languages": [
    "Ukrainian"
   ],
+  "languagesHeard": [
+   "English",
+   "Hungarian",
+   "Polish",
+   "Romanian",
+   "Russian"
+  ],
   "population": 38000000,
   "region": "Eastern Europe",
   "wikidata": "Q212"
@@ -6489,8 +7266,12 @@
    }
   ],
   "languages": [
+   "Luganda",
    "English",
    "Swahili"
+  ],
+  "languagesHeard": [
+   "Kinyarwanda"
   ],
   "population": 47123531,
   "region": "East Africa",
@@ -6529,6 +7310,13 @@
    "English",
    "Spanish"
   ],
+  "languagesHeard": [
+   "Carolinian",
+   "Chamorro",
+   "Filipino",
+   "French",
+   "Samoan"
+  ],
   "population": 340110988,
   "region": "North America",
   "wikidata": "Q30"
@@ -6554,6 +7342,9 @@
   ],
   "languages": [
    "Spanish"
+  ],
+  "languagesHeard": [
+   "Portuguese"
   ],
   "population": 3444263,
   "region": "South America",
@@ -6591,6 +7382,12 @@
   "languages": [
    "Uzbek"
   ],
+  "languagesHeard": [
+   "Arabic",
+   "Kazakh",
+   "Russian",
+   "Tajik"
+  ],
   "population": 34915100,
   "region": "Central Asia and the Caucasus",
   "wikidata": "Q265"
@@ -6623,6 +7420,9 @@
    "Italian",
    "Latin"
   ],
+  "languagesHeard": [
+   "English"
+  ],
   "population": 949,
   "region": "Southern Europe",
   "wikidata": "Q237"
@@ -6643,6 +7443,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 109296,
   "region": "Caribbean",
   "wikidata": "Q757"
@@ -6679,6 +7480,7 @@
   "languages": [
    "Spanish"
   ],
+  "languagesHeard": [],
   "population": 31250306,
   "region": "South America",
   "wikidata": "Q717"
@@ -6699,6 +7501,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 39369,
   "region": "Caribbean",
   "wikidata": "Q25305"
@@ -6719,6 +7522,7 @@
   "languages": [
    "English"
   ],
+  "languagesHeard": [],
   "population": 87000,
   "region": "Caribbean",
   "wikidata": "Q11703"
@@ -6755,6 +7559,9 @@
   "languages": [
    "Vietnamese"
   ],
+  "languagesHeard": [
+   "Khmer"
+  ],
   "population": 100900000,
   "region": "Southeast Asia",
   "wikidata": "Q881"
@@ -6783,6 +7590,7 @@
    "English",
    "French"
   ],
+  "languagesHeard": [],
   "population": 300019,
   "region": "Australia and Melanesia",
   "wikidata": "Q686"
@@ -6805,6 +7613,7 @@
    "Futunan",
    "Wallisian"
   ],
+  "languagesHeard": [],
   "population": 11558,
   "region": "Pacific Islands",
   "wikidata": "Q35555"
@@ -6826,6 +7635,7 @@
    "Samoan",
    "English"
   ],
+  "languagesHeard": [],
   "population": 200010,
   "region": "Pacific Islands",
   "wikidata": "Q683"
@@ -6846,6 +7656,9 @@
   "languages": [
    "Albanian",
    "Serbian"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 1586659,
   "region": "Balkans",
@@ -6888,6 +7701,9 @@
   ],
   "languages": [
    "Arabic"
+  ],
+  "languagesHeard": [
+   "English"
   ],
   "population": 40600000,
   "region": "Arabian Peninsula",
@@ -6939,6 +7755,13 @@
    "Xhosa",
    "English"
   ],
+  "languagesHeard": [
+   "Afrikaans",
+   "Ndebele",
+   "Sesotho",
+   "Setswana",
+   "Swazi"
+  ],
   "population": 62027503,
   "region": "Southern Africa",
   "wikidata": "Q258"
@@ -6968,7 +7791,14 @@
    }
   ],
   "languages": [
+   "Bemba",
+   "Chichewa",
    "English"
+  ],
+  "languagesHeard": [
+   "Shona",
+   "Swahili",
+   "Tumbuka"
   ],
   "population": 19610769,
   "region": "Southern Africa",
@@ -7007,6 +7837,12 @@
    "Shona",
    "Ndebele",
    "English"
+  ],
+  "languagesHeard": [
+   "Chichewa",
+   "Sesotho",
+   "Setswana",
+   "Xhosa"
   ],
   "population": 15178979,
   "region": "Southern Africa",

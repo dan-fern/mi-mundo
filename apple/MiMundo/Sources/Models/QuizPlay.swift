@@ -8,6 +8,8 @@ import UIKit
 enum QuestionKind: String, CaseIterable, Sendable {
     case name
     case capital
+    /// A language lots of people there speak. Several answers can be right.
+    case language
     /// Draw the country's flag freehand (full points; a mirror image ¾, the
     /// right colours ½), optionally over a tracing outline. Help: pick it
     /// from four (half points, §3.3).
@@ -104,7 +106,7 @@ extension SchemaV8 {
         var basePoints: Int
         var attemptNumber: Int
         /// Flag questions answered by multiple choice earn half (§3.4);
-        /// always false for name and capital questions.
+        /// always false for the other questions.
         var usedMultipleChoice: Bool
         var pointsAwarded: Int
         var answeredAt: Date
@@ -169,6 +171,7 @@ extension QuizSet {
         switch kind {
         case .name: asksName
         case .capital: asksCapital
+        case .language: asksLanguage
         case .flag: asksFlag
         }
     }
@@ -177,6 +180,7 @@ extension QuizSet {
         switch kind {
         case .name: namePoints
         case .capital: capitalPoints
+        case .language: languagePoints
         case .flag: flagPoints
         }
     }
@@ -300,10 +304,8 @@ enum QuizPlay {
     }
 }
 
-/// One country in a quiz, with the questions it gets. A place with no
-/// capital (a few territories) isn't asked for one. City-states named like
-/// their capital (Singapore, Monaco) are asked: the answer being the same
-/// name is fine (owner's decision).
+/// One country in a quiz, with the questions it gets (`askable_kinds` in
+/// the Rust core: a place with no capital isn't asked for one, and so on).
 struct QuizTarget: Identifiable {
     let country: AtlasCountry
     let kinds: [QuestionKind]
@@ -316,20 +318,13 @@ struct QuizTarget: Identifiable {
 
     static func all(countryIDs: [String], asks: (QuestionKind) -> Bool, in atlas: Atlas) -> [QuizTarget] {
         let wanted = Set(countryIDs)
+        let asked = QuestionKind.allCases.filter(asks).map(\.askedAbout)
+        let flags = asks(.flag)
         return atlas.countries.filter { wanted.contains($0.meta.id) }.compactMap { country in
-            let kinds = QuestionKind.allCases.filter { kind in
-                switch kind {
-                case .name: asks(kind)
-                case .capital: asks(kind) && hasCapitalQuestion(country)
-                case .flag: asks(kind) && country.hasFlag
-                }
-            }
+            let askable = askableKinds(wanted: asked, country: country.choiceCountry(withFlag: flags))
+            let kinds = QuestionKind.allCases.filter { askable.contains($0.askedAbout) }
             return kinds.isEmpty ? nil : QuizTarget(country: country, kinds: kinds)
         }
-    }
-
-    static func hasCapitalQuestion(_ country: AtlasCountry) -> Bool {
-        country.facts?.capitals.isEmpty == false
     }
 }
 
@@ -339,6 +334,7 @@ extension QuestionKind {
         switch self {
         case .name: .name
         case .capital: .capital
+        case .language: .language
         case .flag: .flag
         }
     }
@@ -346,31 +342,36 @@ extension QuestionKind {
 
 extension AtlasCountry {
     /// What the answer rules need to know about this country. `hasFlag`
-    /// looks up an image, so it's only checked for flag questions (the
-    /// only ones that use it).
-    func choiceCountry(for kind: QuestionKind) -> ChoiceCountry {
+    /// looks up an image, so it's only checked when flags are in question
+    /// (nothing else uses it).
+    func choiceCountry(withFlag: Bool) -> ChoiceCountry {
         let anchor = capitals.first ?? CGPoint(x: CGFloat(meta.labelX), y: CGFloat(meta.labelY))
         return ChoiceCountry(index: meta.index, code: meta.id, iso2: meta.iso2, name: name,
                              capitals: facts?.capitals ?? [], independent: facts?.independent == true,
-                             hasFlag: kind == .flag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y))
+                             hasFlag: withFlag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y),
+                             languages: facts?.languages ?? [], languagesHeard: facts?.languagesHeard ?? [])
     }
 }
 
 extension Atlas {
-    /// The right answer and the buttons for a question, by the Rust core's
+    /// The right answers and the buttons for a question, by the Rust core's
     /// rules (`question_choices`: nearest independent countries, wrapping
     /// around the ±180° line, no look-alike flags, no capital that's also
     /// arguably right). Countries in `excluding` aren't offered. Which ones,
-    /// and the order, come from `seed`.
+    /// and the order, come from `seed`. `correct` is the answer to show and
+    /// store; `right` is every button that counts (more than one only for
+    /// languages).
     func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
-                 seed: UInt64) -> (correct: String, all: [String], countries: [String: AtlasCountry]) {
-        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(for: kind),
-                                   others: countries.map { $0.choiceCountry(for: kind) }, excluding: Array(excluding),
+                 seed: UInt64)
+        -> (correct: String, right: Set<String>, all: [String], countries: [String: AtlasCountry]) {
+        let flags = kind == .flag
+        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(withFlag: flags),
+                                   others: countries.map { $0.choiceCountry(withFlag: flags) }, excluding: Array(excluding),
                                    mapWidth: Double(bounds.width), seed: seed)
         let byIndex = Dictionary(countries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var owners: [String: AtlasCountry] = [:]
         for owner in made.owners { owners[owner.answer] = byIndex[owner.countryIndex] }
-        return (made.correct, made.choices, owners)
+        return (made.correct, Set(made.right), made.choices, owners)
     }
 }
 

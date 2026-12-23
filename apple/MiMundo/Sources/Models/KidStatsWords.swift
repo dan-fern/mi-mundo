@@ -46,6 +46,7 @@ enum KidStatsWords {
         switch kind {
         case .name: "Name"
         case .capital: "Capital"
+        case .language: "Language"
         case .flag: "Flag"
         }
     }
@@ -55,6 +56,7 @@ enum KidStatsWords {
         switch kind {
         case .name: "Finding \(country)"
         case .capital: "Capital of \(country)"
+        case .language: "Language of \(country)"
         case .flag: "Flag of \(country)"
         }
     }
