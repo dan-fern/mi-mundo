@@ -5,11 +5,12 @@ import SwiftUI
 /// (UX review D3). Which result a country gets is the Rust core's
 /// `country_result`; this is only how each one looks and reads.
 ///
-/// The fills are deep and saturated, so they stand apart by lightness from
-/// the pale land colours and from the bright yellow of the country being
-/// asked; each also has its own badge, so none relies on colour alone.
+/// The five fills run from green to red. They stand apart by lightness as
+/// well as hue (for red-green colour blindness), and are more saturated than
+/// the pale land colours; each also has its own badge, so none relies on
+/// colour alone.
 enum QuizResult: CaseIterable, Sendable {
-    case allRight, soClose, someRight, toLearn
+    case allRight, soClose, someRight, toLearn, allWrong
 
     init(_ result: CountryResult) {
         switch result {
@@ -17,6 +18,7 @@ enum QuizResult: CaseIterable, Sendable {
         case .soClose: self = .soClose
         case .someRight: self = .someRight
         case .toLearn: self = .toLearn
+        case .allWrong: self = .allWrong
         }
     }
 
@@ -32,6 +34,7 @@ enum QuizResult: CaseIterable, Sendable {
         case .soClose: "So close"
         case .someRight: "Some right"
         case .toLearn: "To learn"
+        case .allWrong: "All wrong"
         }
     }
 
@@ -42,26 +45,30 @@ enum QuizResult: CaseIterable, Sendable {
         case .soClose: "hand.thumbsup.circle.fill"
         case .someRight: "circle.lefthalf.filled"
         case .toLearn: "book.circle.fill"
+        case .allWrong: "xmark.octagon.fill"
         }
     }
 
-    /// The country's fill on the map.
+    /// The country's fill on the map: green, light yellow-green, yellow,
+    /// orange, red.
     var fill: Color {
         switch self {
-        case .allRight: Color(red: 0.10, green: 0.47, blue: 0.24)
-        case .soClose: Color(red: 0.88, green: 0.50, blue: 0.10)
-        case .someRight: Color(red: 0.44, green: 0.36, blue: 0.80)
-        case .toLearn: Color(red: 0.47, green: 0.52, blue: 0.60)
+        case .allRight: Color(red: 0.00, green: 0.47, blue: 0.24)
+        case .soClose: Color(red: 0.82, green: 0.97, blue: 0.45)
+        case .someRight: Color(red: 0.97, green: 0.73, blue: 0.00)
+        case .toLearn: Color(red: 0.89, green: 0.40, blue: 0.05)
+        case .allWrong: Color(red: 0.62, green: 0.02, blue: 0.10)
         }
     }
 
     /// The badge's colour: a darker shade of the fill, for contrast on it.
     var badge: Color {
         switch self {
-        case .allRight: Color(red: 0.04, green: 0.30, blue: 0.13)
-        case .soClose: Color(red: 0.58, green: 0.28, blue: 0.0)
-        case .someRight: Color(red: 0.26, green: 0.19, blue: 0.56)
-        case .toLearn: Color(red: 0.22, green: 0.26, blue: 0.33)
+        case .allRight: Color(red: 0.00, green: 0.24, blue: 0.11)
+        case .soClose: Color(red: 0.22, green: 0.36, blue: 0.00)
+        case .someRight: Color(red: 0.42, green: 0.28, blue: 0.00)
+        case .toLearn: Color(red: 0.45, green: 0.16, blue: 0.00)
+        case .allWrong: Color(red: 0.28, green: 0.00, blue: 0.03)
         }
     }
 
@@ -92,26 +99,46 @@ extension QuizMark {
     }
 }
 
-/// A small key to the quiz map's results: only the ones on the map.
+/// A small key to the quiz map's results: only the ones on the map. One row
+/// if it fits, else two, else a column (five entries at large text sizes).
 struct QuizResultLegend: View {
     let results: [QuizResult]
 
     var body: some View {
-        HStack(spacing: 14) {
-            ForEach(results, id: \.self) { result in
-                Label {
-                    Text(result.word)
-                } icon: {
-                    Image(systemName: result.symbol).foregroundStyle(result.badge)
-                }
-                .labelStyle(.titleAndIcon)
+        ViewThatFits(in: .horizontal) {
+            row(results)
+            VStack(spacing: 8) {
+                row(Array(results.prefix(3)))
+                row(Array(results.dropFirst(3)))
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(results, id: \.self) { entry($0) }
             }
         }
         .font(.subheadline.weight(.semibold))
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.regularMaterial, in: .capsule)
-        .accessibilityElement(children: .combine)
+        .background(.regularMaterial, in: .rect(cornerRadius: 20))
+        // Bigger than this, a column of five would hide the country asked.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Key: " + results.map(\.word).joined(separator: ", "))
+    }
+
+    private func row(_ results: [QuizResult]) -> some View {
+        HStack(spacing: 14) {
+            ForEach(results, id: \.self) { entry($0) }
+        }
+    }
+
+    /// The badge on a disc of the fill, as on the map, and the word.
+    private func entry(_ result: QuizResult) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: result.symbol)
+                .foregroundStyle(result.badge)
+                .padding(4)
+                .background(result.fill, in: .circle)
+            Text(result.word).lineLimit(1).fixedSize()
+        }
     }
 }

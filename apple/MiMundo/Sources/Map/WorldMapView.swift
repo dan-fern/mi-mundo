@@ -91,8 +91,8 @@ struct WorldMapView: View {
     var fit: MapFit? = nil
     /// Quiz: the countries still to do. A tap within a fingertip of one
     /// picks it even when it lands on a neighbour (San Marino in Italy),
-    /// and the selection is drawn in a neutral yellow, not the card's red
-    /// (red means "wrong" in a quiz).
+    /// and the selection is drawn white with a heavy edge, not in the card's
+    /// red (red means "all wrong" in a quiz).
     var quizTargets: Set<UInt32> = []
     /// Quiz: all its countries in the quiz's order (numbers the secret ones).
     var quizOrder: [UInt32] = []
@@ -638,9 +638,10 @@ struct MapCanvas: View, Animatable {
     private static let todoEdge = Color(red: 0.05, green: 0.25, blue: 0.75)
     /// A wrong answer's country: a dark dashed edge, no result fill.
     private static let pickedEdge = Color(red: 0.20, green: 0.18, blue: 0.16)
-    /// The country being asked about in a quiz: yellow, not the card's red.
-    private static let quizHighlightFill = Color(red: 1.0, green: 0.86, blue: 0.30)
-    private static let quizHighlightEdge = Color(red: 0.45, green: 0.30, blue: 0.0)
+    /// The country being asked about in a quiz: white with a heavy dark edge,
+    /// unlike any result colour (`QuizResult.fill`) or the card's red.
+    private static let quizHighlightFill = Color.white
+    private static let quizHighlightEdge = Color(red: 0.08, green: 0.06, blue: 0.30)
     private static let chosenFill = Color(red: 0.16, green: 0.62, blue: 0.62)
     private static let chosenEdge = Color(red: 0.03, green: 0.30, blue: 0.32)
 
@@ -737,13 +738,14 @@ struct MapCanvas: View, Animatable {
             map.fill(path, with: .color(quizHighlight ? Self.quizHighlightFill : Self.highlight),
                      style: FillStyle(eoFill: true))
             map.stroke(path, with: .color(quizHighlight ? Self.quizHighlightEdge : Self.highlightEdge),
-                       lineWidth: 3 * hairline)
+                       style: StrokeStyle(lineWidth: (quizHighlight ? 5 : 3) * hairline, lineJoin: .round))
             // Tiny countries (a few points across): add a ring so the
             // selection is visible at all.
             let box = selection.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 18, y: box.midY - 18, width: 36, height: 36)
-                context.stroke(Path(ellipseIn: ring), with: .color(Self.highlightEdge), lineWidth: 3)
+                context.stroke(Path(ellipseIn: ring),
+                               with: .color(quizHighlight ? Self.quizHighlightEdge : Self.highlightEdge), lineWidth: 3)
                 context.stroke(Path(ellipseIn: ring.insetBy(dx: 3, dy: 3)), with: .color(.white), lineWidth: 2)
             }
         }
