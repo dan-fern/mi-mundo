@@ -286,8 +286,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          all=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "full-ui")')
-          echo "all=$all" | tee -a "$GITHUB_OUTPUT"
+          # A few tries: one GitHub hiccup would fail a job that already has
+          # a Mac, and the retry sweep leaves jobs that ran alone. Never
+          # guess the smoke tests: a labelled PR would pass without its full
+          # run.
+          for pause in 5 10 20 30 0; do
+            if all=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "full-ui")'); then
+              echo "all=$all" | tee -a "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$pause"
+          done
+          echo "::error::Couldn't read the PR's labels."
+          exit 1
 
       # Eight UI flows (first run, play a country, VoiceOver quiz map,
       # freehand flag pad, colour hint, rewards shop, personal board, beating
