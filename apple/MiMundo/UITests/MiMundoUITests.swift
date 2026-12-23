@@ -9,6 +9,8 @@ final class MiMundoUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // A test that failed mid-turn leaves the iPad in landscape.
+        XCUIDevice.shared.orientation = .portrait
     }
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
@@ -30,6 +32,22 @@ final class MiMundoUITests: XCTestCase {
 
     private func enterPIN(_ pin: String, in app: XCUIApplication) {
         for digit in pin { tap(app.buttons[String(digit)]) }
+    }
+
+    /// Turns the iPad to landscape and back; `screen` must follow each time.
+    private func turnBothWays(_ app: XCUIApplication, showing screen: XCUIElement,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        for landscape in [true, false] {
+            XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+            let deadline = Date.now.addingTimeInterval(patient)
+            var followed = false
+            while !followed, Date.now < deadline {
+                let window = app.windows.firstMatch.frame
+                followed = (window.width > window.height) == landscape
+                    && screen.exists && window.contains(screen.frame)
+            }
+            XCTAssertTrue(followed, "Not on screen after the turn (landscape: \(landscape))", file: file, line: line)
+        }
     }
 
     /// Seeded app → kid home → today's quiz → France's first question.
@@ -312,9 +330,13 @@ final class MiMundoUITests: XCTestCase {
         let list = app.collectionViews["kidStats"]
         let question = list.buttons.matching(NSPredicate(format: "label CONTAINS 'Montenegro'")).firstMatch
         for _ in 0..<6 where !question.isHittable { list.swipeUp() }
+        turnBothWays(app, showing: list)
+        for _ in 0..<6 where !question.isHittable { list.swipeUp() }
         tap(question)
         XCTAssertTrue(app.navigationBars["Montenegro"].waitForExistence(timeout: patient))
+        turnBothWays(app, showing: app.collectionViews["countryStats"])
         app.navigationBars.buttons.firstMatch.tap()
+        turnBothWays(app, showing: list)
 
         let archive = list.buttons["Archive Kit"]
         for _ in 0..<15 where !archive.isHittable { list.swipeUp() }
