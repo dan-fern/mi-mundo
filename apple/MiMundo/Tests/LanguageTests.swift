@@ -38,7 +38,7 @@ final class LanguageTests: XCTestCase {
     private func record(_ choice: String, right: Set<String>, correct: String, quiz: QuizSet,
                         attempt: QuizAttempt) -> QuizAnswer? {
         QuizPlay.record(choice, correctAnswer: correct, kind: .language, country: chad, chosenCountry: nil,
-                        choices: [], isCorrect: right.contains(choice), quiz: quiz, attempt: attempt,
+                        choices: [], right: right, quiz: quiz, attempt: attempt,
                         askedAt: nil, in: family.context, now: TestSupport.morning)
     }
 
@@ -138,6 +138,20 @@ final class LanguageTests: XCTestCase {
         XCTAssertFalse(answer.correct)
         XCTAssertEqual(answer.pointsAwarded, 0)
         XCTAssertNil(answer.chosenCountryID)
+    }
+
+    func testEweIsNotReadAsTheSheep() {
+        XCTAssertEqual(CardSpeaker.pronounceable("People speak French and Ewe."), "People speak French and Eh-weh.")
+        XCTAssertEqual(CardSpeaker.pronounceable("Ewert"), "Ewert")
+    }
+
+    func testCountryNamesReadWellInASentence() throws {
+        let named = Dictionary(atlas.countries.map { ($0.meta.id, $0.nameInSentence) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(named["TCD"], "Chad")
+        XCTAssertEqual(named["NLD"], "the Netherlands")
+        XCTAssertEqual(named["COD"], "the Democratic Republic of the Congo")
+        XCTAssertEqual(named["BHS"], "the Bahamas")
+        XCTAssertEqual(named["ISL"], "Iceland")
     }
 
     func testEitherRightButtonCountsOnTheQuestionCard() {

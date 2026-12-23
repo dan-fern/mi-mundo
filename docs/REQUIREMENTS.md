@@ -95,7 +95,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
   2. Capital
   3. Language (see below)
   4. Flag (see 3.3)
-- **Answering (name and capital):** pick from four big buttons. The wrong
+- **Answering (name, capital and language):** pick from four big buttons. The wrong
   choices are nearby countries (or their capitals), never one already
   answered in this quiz (its name is on the map). A question shows the same
   four buttons each time it comes up in a sitting. City-states named like
@@ -112,7 +112,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
     three, the most widely spoken first) counts, whether it's official, a
     former colonial language still in use, or local. The first one is always
     among the four buttons, and one more right one may be. All the right
-    buttons turn green afterwards.
+    buttons turn green afterwards, a ring marks the kid's pick, and the
+    verdict names every language on the card.
   - Other languages heard there (§4) are never offered, so a kid is never told
     a language is wrong where people do speak it. Nor is one too close to
     call (Dari in Iran, Croatian in Serbia).
@@ -128,7 +129,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
   for anything right), how many were right and the points earned.
 - Kids open today's quiz from their top bar; parents from parent home.
 - **Every answer is confirmed** (beta feedback, Nov 2026: stray taps were
-  answering): tapping a name, capital or flag only selects it (outlined);
+  answering): tapping a name, capital, language or flag only selects it (outlined);
   "Check my answer" sends it. The button reads "Pick an answer" and can't be
   used until something is selected.
 

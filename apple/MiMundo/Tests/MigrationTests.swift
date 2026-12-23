@@ -151,16 +151,36 @@ final class MigrationTests: XCTestCase {
         let now = Date(timeIntervalSince1970: Double(F.day) * 86_400 + 16 * 3600)
         XCTAssertEqual(Attendance.today(now: now), F.day)
 
+        // Numbers today's quiz wouldn't give, so taking them afresh would show.
+        let saved = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizAttempt>()).first)
+        XCTAssertEqual([saved.questionCount, saved.perfectPoints], [6, 70])
+        saved.questionCount = 5
+        saved.perfectPoints = 65
+
         let attempt = try XCTUnwrap(QuizPlay.begin(quiz, targets: targets, for: kid, in: context, now: now))
 
         XCTAssertEqual(attempt.id, F.attemptID)
         XCTAssertEqual(targets.map(\.kinds), [[.name, .capital, .flag], [.name, .capital, .flag]])
-        XCTAssertEqual(attempt.questionCount, 6)
-        XCTAssertEqual(attempt.perfectPoints, 70)
+        XCTAssertEqual(attempt.questionCount, 5)
+        XCTAssertEqual(attempt.perfectPoints, 65)
         XCTAssertEqual(quiz.perfectPoints(in: atlas), 70)
-        // Stars go by right answers out of questions asked.
-        let total = targets.reduce(0) { $0 + $1.kinds.count }
-        XCTAssertEqual(total, attempt.questionCount)
+        let answers = try context.fetch(FetchDescriptor<QuizAnswer>(sortBy: [SortDescriptor(\.answeredAt)]))
+        XCTAssertEqual(answers.map(\.attemptID), Array(repeating: attempt.id, count: 3), "nothing asked again")
+    }
+
+    func testAMigratedQuizCanAskLanguagesAndKeepsThat() throws {
+        let store = try fixtureCopy(8)
+        do {
+            let container = try openCurrent(store)
+            let quiz = try XCTUnwrap(try container.mainContext.fetch(FetchDescriptor<QuizSet>()).first)
+            quiz.asksLanguage = true
+            quiz.languagePoints = 10
+            try container.mainContext.save()
+        }
+        let reopened = try openCurrent(store)
+        let quiz = try XCTUnwrap(try reopened.mainContext.fetch(FetchDescriptor<QuizSet>()).first)
+        XCTAssertTrue(quiz.asksLanguage)
+        XCTAssertEqual(quiz.languagePoints, 10)
     }
 
     func testV6DrawingsKeepTheirPartCreditAndVerdicts() throws {

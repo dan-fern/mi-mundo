@@ -38,7 +38,8 @@ final class AnswerTests: XCTestCase {
                         colourHint: Bool = false,
                         drawing: (content: FlagDrawingContent, scorePercent: Int)? = nil) -> QuizAnswer? {
         QuizPlay.record(chosen, correctAnswer: "France", kind: kind, country: france, chosenCountry: nil,
-                        choices: ["France", "Spain"], multipleChoice: multipleChoice, isCorrect: isCorrect,
+                        choices: ["France", "Spain"], right: kind == .language ? ["France"] : nil,
+                        multipleChoice: multipleChoice, isCorrect: isCorrect,
                         creditPercent: creditPercent, colourHint: colourHint, drawing: drawing, quiz: quiz, attempt: attempt, askedAt: nil,
                         in: family.context, now: TestSupport.morning)
     }

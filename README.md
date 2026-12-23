@@ -1,11 +1,11 @@
 # Mi Mundo
 
 A gamified geography app for iPad: explore the world map, get quizzed on
-countries, capitals and flags, and earn points for real-world rewards.
+countries, capitals, languages and flags, and earn points for real-world rewards.
 
 Built with SwiftUI and a Rust core. Works offline.
 
-**Status:** in development — profiles, attendance, the explore map, the parents' quiz queue and playing quizzes (name, capital, and flags drawn freehand, on an outline or picked from four) work; parents can review and overturn flag drawings. Rewards, boards and parent stats are next.
+**Status:** in development — profiles, attendance, the explore map, the parents' quiz queue and playing quizzes (name, capital, language, and flags drawn freehand, on an outline or picked from four) work; parents can review and overturn flag drawings. Rewards, boards and parent stats are next.
 See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for what the app does and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for what goes in Rust and what in Swift,
 and [CHANGELOG.md](CHANGELOG.md) (PRs add to [changes/](changes/README.md)).

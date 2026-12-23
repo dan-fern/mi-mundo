@@ -310,7 +310,7 @@ struct MixUpsSection: View {
         } header: {
             Text("Mixes up")
         } footer: {
-            Text("Two countries confused at least twice, on any try. Drawn flags aren't counted: a drawing doesn't say which flag was meant.")
+            Text("Two countries confused at least twice, on any try. Drawn flags aren't counted: a drawing doesn't say which flag was meant. Nor are languages: many countries share one.")
         }
     }
 }

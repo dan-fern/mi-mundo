@@ -80,7 +80,7 @@ LANGUAGE_NAMES = {
     "Malay": r"(Standard|colloquial|Brunei|Sabah) Malay",
     "Maninka": r"(.* )?Maninka(kan)?",
     "Maya": r"Yucatec Maya",
-    "Mongolian": r"Mongol|(Khalkha|Southern) Mongolian",
+    "Mongolian": r"(Khalkha|Southern) Mongolian",
     "Nahuatl": r".* Nahuatl",
     "Ndebele": r"(Northern|Southern) Ndebele",
     "Norwegian": r"Bokmål|Nynorsk",

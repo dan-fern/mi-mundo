@@ -823,11 +823,7 @@ fn mix_ups(answers: &[StatsAnswer], here: &BTreeSet<&str>, days: Days) -> Vec<Mi
         let Some(picked) = a.picked_country_id.as_deref() else {
             continue;
         };
-        if a.kind == AskedAbout::Language
-            || a.right
-            || picked == asked
-            || !days.contain(game_day(a.answered_at))
-        {
+        if a.right || picked == asked || !days.contain(game_day(a.answered_at)) {
             continue;
         }
         if here.contains(asked) || here.contains(picked) {

@@ -79,8 +79,8 @@ pub struct QuestionChoices {
 }
 
 /// Groups of flags too alike to tell apart as small buttons (by ISO code):
-/// no two from one group are offered together. Wrong answers come from the
-/// nearest countries, so neighbours matter most.
+/// none is offered as a wrong answer for another in its group. Wrong answers
+/// come from the nearest countries, so neighbours matter most.
 pub(crate) const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["MC", "ID"],             // red over white
     &["TD", "RO", "AD", "MD"], // blue, yellow, red

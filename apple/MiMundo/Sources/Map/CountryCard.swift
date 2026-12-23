@@ -251,6 +251,11 @@ final class CardSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     @ObservationIgnored private var synthesizer: AVSpeechSynthesizer?
     @ObservationIgnored private var lastUtterance: ObjectIdentifier?
 
+    /// English voices read the language Ewe as the sheep ("you").
+    static func pronounceable(_ sentence: String) -> String {
+        sentence.replacingOccurrences(of: #"\bEwe\b"#, with: "Eh-weh", options: .regularExpression)
+    }
+
     func toggle(_ sentences: [String]) {
         if isSpeaking {
             stop()
@@ -268,7 +273,7 @@ final class CardSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         let voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
         var last: AVSpeechUtterance?
         for (i, sentence) in sentences.enumerated() {
-            let utterance = AVSpeechUtterance(string: sentence)
+            let utterance = AVSpeechUtterance(string: Self.pronounceable(sentence))
             utterance.voice = voice
             utterance.prefersAssistiveTechnologySettings = true
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9 // a touch slower for kids

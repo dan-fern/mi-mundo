@@ -308,6 +308,7 @@ final class VersusTests: XCTestCase {
                     left -= 1
                     XCTAssertNotNil(QuizPlay.record(chosen, correctAnswer: "Right", kind: kind,
                                                     country: target.country, chosenCountry: nil, choices: [],
+                                                    right: kind == .language ? ["Right"] : nil,
                                                     quiz: quiz, attempt: attempt, askedAt: nil,
                                                     in: context, now: TestSupport.morning))
                 }

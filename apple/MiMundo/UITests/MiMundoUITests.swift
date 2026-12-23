@@ -133,6 +133,8 @@ final class MiMundoUITests: XCTestCase {
         // The switch itself: tapping the middle of the row doesn't flip it.
         tap(language.switches.firstMatch)
         XCTAssertEqual(language.value as? String, "1")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '5 points each'")).firstMatch
+            .waitForExistence(timeout: patient), "Worth 5 unless the parent changes it")
         tap(app.buttons["Save"])
         tap(app.navigationBars.buttons.firstMatch) // back to parent home
         tap(app.buttons["Switch player"])

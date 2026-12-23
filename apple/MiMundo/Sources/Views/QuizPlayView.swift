@@ -482,8 +482,9 @@ struct QuizPlayView: View {
         guard let saved = QuizPlay.record(choice, correctAnswer: correctAnswer ?? asked.correct, kind: asked.kind,
                                           country: target.country, chosenCountry: chosenCountry,
                                           choices: drawn ? [] : asked.choices,
+                                          right: drawn ? nil : asked.right,
                                           multipleChoice: multipleChoice,
-                                          isCorrect: freehand?.grade.correct ?? asked.right.contains(choice),
+                                          isCorrect: freehand?.grade.correct,
                                           creditPercent: freehand.map { Int(drawCreditPercent(credit: $0.grade.credit)) },
                                           colourHint: asked.colourHint, outlineShown: asked.outlineShown,
                                           drawing: freehand.map { (FlagDrawingContent.freehand($0.sketch), Int($0.grade.scorePercent)) },
@@ -617,6 +618,7 @@ private struct QuestionCard: View {
 
     @State private var contentHeight: CGFloat = 0
     @AccessibilityFocusState private var verdictFocused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Tapping an answer only selects it; "Check my answer" sends it, so a
     /// stray tap can't answer (beta feedback). Reset with each question (the
@@ -626,17 +628,18 @@ private struct QuestionCard: View {
     private var prompt: String {
         switch question.kind {
         case .name: "Which country is this?"
-        case .capital: "What is the capital of \(country.name)?"
-        case .language: "Which language do lots of people speak in \(country.name)?"
+        case .capital: "What is the capital of \(country.nameInSentence)?"
+        case .language: "Which language do lots of people speak in \(country.nameInSentence)?"
         case .flag: question.flagMode == .choices
-            ? "Which flag belongs to \(country.name)?" : "Draw the flag of \(country.name)!"
+            ? "Which flag belongs to \(country.nameInSentence)?" : "Draw the flag of \(country.nameInSentence)!"
         }
     }
 
     /// What the verdict says (and is read aloud), right or not.
     static func verdictText(_ question: QuizPlayView.ActiveQuestion, country: AtlasCountry) -> String {
         if question.isRight {
-            return question.earned > 0 ? "Yes! \(question.earned) points." : "Yes!"
+            let yes = question.earned > 0 ? "Yes! \(question.earned) points." : "Yes!"
+            return [yes, alsoRight(question)].compactMap { $0 }.joined(separator: " ")
         }
         // No "+0" on a just-for-fun attempt.
         let earned = question.earned > 0 ? " +\(question.earned)." : ""
@@ -650,6 +653,17 @@ private struct QuestionCard: View {
         }
     }
 
+    /// "Lots of people speak Arabic and French there."
+    private static func spokenThere(_ question: QuizPlayView.ActiveQuestion) -> String {
+        "Lots of people speak \(ListFormatter.localizedString(byJoining: question.languages)) there."
+    }
+
+    /// After a right answer, the country's other languages: one of them may
+    /// be a second green button.
+    static func alsoRight(_ question: QuizPlayView.ActiveQuestion) -> String? {
+        question.languages.count > 1 ? spokenThere(question) : nil
+    }
+
     /// What a wrong answer hears: the right answer, in words.
     static func missed(_ question: QuizPlayView.ActiveQuestion, country: AtlasCountry) -> String {
         if let freehand = question.freehand {
@@ -658,10 +672,7 @@ private struct QuestionCard: View {
                 ? "Good try! Some parts are different. Here's the flag of \(country.name)."
                 : "Good try! It needs \(ListFormatter.localizedString(byJoining: missing)) too. Here's the flag of \(country.name)."
         }
-        if question.kind == .language {
-            let spoken = ListFormatter.localizedString(byJoining: question.languages)
-            return "Good try! Lots of people speak \(spoken) there."
-        }
+        if question.kind == .language { return "Good try! \(spokenThere(question))" }
         guard question.kind == .flag else { return "Good try! It's \(question.correct)." }
         let picked = question.picked.flatMap { question.names[$0] }
         return picked.map { "Good try! That's the flag of \($0)." } ?? "Good try!"
@@ -677,28 +688,16 @@ private struct QuestionCard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 12) {
-                    SpeakButton(label: "Read the question") {
-                        onSpeak()
-                        speaker.say([prompt] + spokenChoices)
+                // Side by side, large text would leave the words a narrow column.
+                if typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 12) { promptAids }
+                    promptText
+                } else {
+                    HStack(alignment: .top, spacing: 12) {
+                        promptAids
+                        promptText
+                        Spacer(minLength: 0)
                     }
-                    // These name the country, so its flag gives nothing away.
-                    if showsFlag, question.kind == .capital || question.kind == .language,
-                       let flag = country.flagAsset {
-                        Image(flag)
-                            .resizable()
-                            .aspectRatio(4 / 3, contentMode: .fit)
-                            .frame(width: 72)
-                            .clipShape(.rect(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.black.opacity(0.15)))
-                            .accessibilityHidden(true)
-                    }
-                    Text(prompt)
-                        .font(.title2.bold())
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityFocused(promptFocused)
-                    Spacer(minLength: 0)
                 }
 
                 if question.isFreehand {
@@ -750,6 +749,34 @@ private struct QuestionCard: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
+    /// Read-aloud, and the country's flag where it gives nothing away.
+    @ViewBuilder
+    private var promptAids: some View {
+        SpeakButton(label: "Read the question") {
+            onSpeak()
+            speaker.say([prompt] + spokenChoices)
+        }
+        // These questions name the country, so its flag is no clue.
+        if showsFlag, question.kind == .capital || question.kind == .language,
+           let flag = country.flagAsset {
+            Image(flag)
+                .resizable()
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .frame(width: 72)
+                .clipShape(.rect(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.black.opacity(0.15)))
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var promptText: some View {
+        Text(prompt)
+            .font(.title2.bold())
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused(promptFocused)
+    }
+
     /// Four flags, two by two. Once answered, each shows whose it is.
     private var flagGrid: some View {
         Grid(horizontalSpacing: 14, verticalSpacing: 14) {
@@ -784,7 +811,8 @@ private struct QuestionCard: View {
                 Button {
                     selected = choice
                 } label: {
-                    ChoiceLabel(text: choice, state: state(of: choice), oneOfSeveral: question.right.count > 1)
+                    ChoiceLabel(text: choice, state: state(of: choice),
+                                oneOfSeveral: question.right.count > 1, isPick: choice == question.picked)
                 }
                 .buttonStyle(.plain)
                 // Not .disabled: that would grey out the green and
@@ -807,10 +835,15 @@ private struct QuestionCard: View {
             Image(systemName: right ? "checkmark.circle.fill" : partly ? "star.circle.fill" : "lightbulb.fill")
                 .font(.title2)
                 .foregroundStyle(right ? QuizColor.right : QuizColor.points)
-            Text(right ? (question.earned > 0 ? "Yes! +\(question.earned)" : "Yes!")
-                       : Self.verdictText(question, country: country))
-                .font(.title3.bold())
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(right ? (question.earned > 0 ? "Yes! +\(question.earned)" : "Yes!")
+                           : Self.verdictText(question, country: country))
+                    .font(.title3.bold())
+                if right, let more = Self.alsoRight(question) {
+                    Text(more).font(.body)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityFocused($verdictFocused)
@@ -903,12 +936,17 @@ private struct ChoiceLabel: View {
     let state: State
     /// Another button is right too, so VoiceOver says "a", not "the".
     let oneOfSeveral: Bool
+    /// The one that was picked, once answered.
+    let isPick: Bool
 
     var body: some View {
         HStack {
             Text(text)
                 .font(.title3.weight(.semibold))
                 .multilineTextAlignment(.leading)
+                // One long word ("Luxembourgish") shrinks instead of breaking.
+                .lineLimit(text.contains(" ") ? nil : 1)
+                .minimumScaleFactor(0.6)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             switch state {
@@ -922,6 +960,12 @@ private struct ChoiceLabel: View {
         .foregroundStyle(state == .right || state == .wrong ? Color.white : Color.primary)
         .background(background, in: .rect(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.accentColor, lineWidth: state == .selected ? 4 : 0))
+        // Two can be green: a ring inside shows which one was picked.
+        .overlay {
+            if state == .right, oneOfSeveral, isPick {
+                RoundedRectangle(cornerRadius: 12).stroke(.white, lineWidth: 3).padding(4)
+            }
+        }
         .opacity(state == .faded ? 0.45 : 1)
         .contentShape(.rect)
         // One element: otherwise the text and the mark each take the label
@@ -942,7 +986,8 @@ private struct ChoiceLabel: View {
 
     private var accessibilityText: String {
         switch state {
-        case .right: "\(text), \(oneOfSeveral ? "a" : "the") right answer"
+        case .right where oneOfSeveral: "\(text), \(isPick ? "your pick, " : "")a right answer"
+        case .right: "\(text), the right answer"
         case .wrong: "\(text), not right"
         default: text
         }

@@ -471,12 +471,12 @@ const PINNED: [(&str, &str, &str); 13] = [
     (
         "AD",
         "Catalan",
-        "Arabic, Croatian, Dutch, German, Italian, Luxembourgish, Portuguese, Slovene",
+        "Arabic, Croatian, Czech, Dutch, German, Italian, Luxembourgish, Slovene",
     ),
     (
         "BZ",
         "English, Spanish, Belizean Creole",
-        "Chinese, French, German, Haitian Creole, Italian, Japanese, Portuguese",
+        "Arabic, Chinese, French, Haitian Creole, Italian, Japanese, Portuguese",
     ),
     (
         "IL",
@@ -501,7 +501,7 @@ const PINNED: [(&str, &str, &str); 13] = [
     (
         "IN",
         "Hindi, English, Bengali",
-        "Arabic, Burmese, Kyrgyz, Nepali, Portuguese, Turkmen, Uzbek",
+        "Arabic, Burmese, German, Kyrgyz, Portuguese, Turkmen, Uzbek",
     ),
     (
         "PE",
@@ -516,7 +516,7 @@ const PINNED: [(&str, &str, &str); 13] = [
     (
         "BW",
         "Setswana, English",
-        "Bemba, Oshiwambo, Portuguese, Sesotho, Shona, Swazi, Zulu",
+        "Bemba, Chichewa, Comorian, Malagasy, Oshiwambo, Portuguese, Shona",
     ),
     (
         "NL",

@@ -253,14 +253,18 @@ enum QuizPlay {
     /// at the next game day. A second answer to the same question is refused
     /// (nil). The queue is brought up to date first, so an
     /// answer given just after 11 pm ET counts for the day it was given.
+    /// `right` is every button that counts, if more than `correctAnswer` does
+    /// (languages); `isCorrect` is the grader's verdict on a drawing.
     @MainActor
     static func record(_ chosen: String, correctAnswer: String, kind: QuestionKind,
                        country: AtlasCountry, chosenCountry: AtlasCountry?, choices: [String],
+                       right: Set<String>? = nil,
                        multipleChoice: Bool = false, isCorrect: Bool? = nil, creditPercent: Int? = nil,
                        colourHint: Bool = false, outlineShown: Bool = false,
                        drawing: (content: FlagDrawingContent, scorePercent: Int)? = nil,
                        quiz: QuizSet, attempt: QuizAttempt, askedAt: Date?,
                        in context: ModelContext, now: Date = .now) -> QuizAnswer? {
+        assert(kind != .language || right != nil, "a language question can have two right answers")
         QuizQueue.refresh(in: context, now: now)
         // One answer per sitting, country and question. The store's unique
         // constraint would otherwise silently *replace* the first answer with
@@ -276,7 +280,7 @@ enum QuizPlay {
                                 chosen: chosen, chosenCountryID: chosenCountry?.meta.id,
                                 correctAnswer: correctAnswer, choices: choices,
                                 basePoints: quiz.basePoints(for: kind), multipleChoice: multipleChoice,
-                                isCorrect: isCorrect, creditPercent: creditPercent, colourHint: colourHint,
+                                isCorrect: isCorrect ?? right?.contains(chosen), creditPercent: creditPercent, colourHint: colourHint,
                                 outlineShown: outlineShown, askedAt: askedAt, answeredAt: now)
         context.insert(answer)
         // Every drawing is kept for parent review (§5.3).
@@ -350,6 +354,18 @@ extension AtlasCountry {
                              capitals: facts?.capitals ?? [], independent: facts?.independent == true,
                              hasFlag: withFlag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y),
                              languages: facts?.languages ?? [], languagesHeard: facts?.languagesHeard ?? [])
+    }
+}
+
+extension AtlasCountry {
+    /// The name inside a sentence: "the Netherlands", but "Chad".
+    var nameInSentence: String { Self.takesThe(name) ? "the \(name)" : name }
+
+    private static func takesThe(_ name: String) -> Bool {
+        let words = Set(name.split(separator: " ").map(String.init))
+        let kinds: Set = ["Islands", "Republic", "States", "Kingdom", "Emirates", "Territory", "Isle"]
+        let others: Set = ["Bahamas", "Comoros", "Gambia", "Maldives", "Netherlands", "Philippines"]
+        return !words.isDisjoint(with: kinds) || others.contains(name)
     }
 }
 

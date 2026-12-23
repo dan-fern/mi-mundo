@@ -44,7 +44,7 @@ final class RewardsScoringIntegrationTests: XCTestCase {
         let correctAnswer = kind == .capital ? capital : "France"
         return try XCTUnwrap(QuizPlay.record(
             chosen ?? correctAnswer, correctAnswer: correctAnswer, kind: kind, country: france,
-            chosenCountry: nil, choices: [correctAnswer, "Spain"], isCorrect: isCorrect,
+            chosenCountry: nil, choices: [correctAnswer, "Spain"], right: kind == .language ? [correctAnswer] : nil, isCorrect: isCorrect,
             creditPercent: creditPercent, drawing: drawing, quiz: quiz, attempt: attempt,
             askedAt: nil, in: context, now: TestSupport.morning))
     }

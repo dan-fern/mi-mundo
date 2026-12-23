@@ -51,10 +51,16 @@ enum FixtureWriter {
             draft.title = "Europe"
             draft.countryIDs = ["FRA", "ESP"]
             draft.asksFlag = true
-            // The quiz model as versions 2 to 8 stored it.
-            let quiz = SchemaV2.QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
-            quiz.id = quizID
-            context.insert(quiz)
+            if version >= 9 {
+                let quiz = QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
+                quiz.id = quizID
+                context.insert(quiz)
+            } else {
+                // The quiz model as versions 2 to 8 stored it.
+                let quiz = SchemaV2.QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
+                quiz.id = quizID
+                context.insert(quiz)
+            }
             context.insert(QueueRecord(.init(current: quizID.uuidString, position: 0, run: 3, day: day,
                                              attemptedByKid: true, started: true)))
         }
