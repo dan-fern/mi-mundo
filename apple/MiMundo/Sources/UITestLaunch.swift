@@ -1,4 +1,5 @@
 #if DEBUG
+import Foundation
 import SwiftData
 
 /// Launch arguments for the UI tests (Debug builds only; none of this is
@@ -16,6 +17,8 @@ import SwiftData
 ///   sticker and a 500-point trip, and 20 points already earned by Kit.
 /// - `-uiTestVersus` (with `-uiTestRewards`): Pat played that earlier
 ///   quiz too, and scored 0, so Kit's board has a kid vs. grown-ups tile.
+/// - `-uiTestStats` (with `-uiTestSeed`): Kit has played a Balkans quiz three
+///   times on each of two days, with misses, retakes and a mix-up.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
@@ -23,12 +26,13 @@ enum UITestLaunch {
     static let voiceOverFlag = "-uiTestVoiceOver"
     static let twoCountriesFlag = "-uiTestTwoCountries"
     static let versusFlag = "-uiTestVersus"
+    static let statsFlag = "-uiTestStats"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
         let args = CommandLine.arguments
         guard args.contains(flag) else { return nil }
-        let schema = Schema(versionedSchema: SchemaV7.self)
+        let schema = Schema(versionedSchema: SchemaV8.self)
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         // Never fall through to the real on-disk store while testing.
         guard let container = try? Persistence.open(schema, configuration) else {
@@ -38,7 +42,43 @@ enum UITestLaunch {
         if args.contains(seedFlag), args.contains(rewardsFlag) {
             seedRewards(container.mainContext, versus: args.contains(versusFlag))
         }
+        if args.contains(seedFlag), args.contains(statsFlag) { seedStats(container.mainContext) }
         return container
+    }
+
+    /// Two runs of a quiz, three tries each. A country's tries are one
+    /// letter per try, the same for each kind of question: r right, w wrong
+    /// (picking the country after it in the list).
+    @MainActor
+    private static func seedStats(_ context: ModelContext) {
+        let runs: [[(id: String, tries: String)]] = [
+            [("ALB", "wrr"), ("BIH", "wwr"), ("BGR", "rrr"), ("HRV", "rwr"), ("GRC", "rrr"), ("MNE", "www")],
+            [("ALB", "rrr"), ("BIH", "wrr"), ("BGR", "rrr"), ("HRV", "rrr"), ("GRC", "rrr"), ("MNE", "wwr")],
+        ]
+        let profiles = (try? context.fetch(FetchDescriptor<Profile>())) ?? []
+        guard let kid = profiles.first(where: { !$0.isParent }),
+              let quiz = try? context.fetch(FetchDescriptor<QuizSet>()).first else { return }
+        for (run, countries) in runs.enumerated() {
+            let day = Date.now.addingTimeInterval(-86_400 * Double(9 - run * 6))
+            for number in 1...3 {
+                let start = day.addingTimeInterval(Double(number) * 600)
+                let attempt = QuizAttempt(profile: kid, quiz: quiz, run: -10 + run, day: 0, number: number,
+                                          startedAt: start, targets: [])
+                attempt.finishedAt = start
+                context.insert(attempt)
+                for (index, country) in countries.enumerated() {
+                    let right = Array(country.tries)[number - 1] == "r"
+                    let picked = right ? country.id : countries[(index + 1) % countries.count].id
+                    for kind in QuestionKind.allCases {
+                        context.insert(QuizAnswer(attempt: attempt, countryID: country.id, kind: kind, chosen: picked,
+                                                  chosenCountryID: picked, correctAnswer: country.id, choices: [],
+                                                  basePoints: 10, multipleChoice: kind == .flag, askedAt: nil,
+                                                  answeredAt: start))
+                    }
+                }
+            }
+        }
+        context.saveOrRollback("seed stats")
     }
 
     @MainActor

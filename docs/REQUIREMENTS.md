@@ -378,6 +378,64 @@ stats here than in child mode:
 - Answer speed — recorded silently, never shown to the child.
 - Hint usage: how often the tracing outline / colour hint / multiple choice were needed for flags.
 
+How it works (owner's decisions, Dec 2026; built, `kid_stats` in
+core/src/stats.rs):
+- **Where:** tapping a kid in parent home opens their page. Edit and Archive
+  are at the bottom, and Archive asks first. Kids are never put side by
+  side, and grown-ups have no stats page (their answers never count here).
+- **One place and one time at a time:** a region from the quiz editor, a
+  whole continent, or everywhere; and all time or the last 30 game days. It
+  opens on the region the kid answered most recently.
+- **Repeat tries matter.** A kid often plays a quiz two or three times, so
+  each question (a country's name, capital or flag) is followed through its
+  tries each time the quiz comes up:
+
+  | Tries | Label |
+  |---|---|
+  | right every time | Knew it |
+  | missed, then right to the end | Picked it up, on try N |
+  | missed on the last try, after more than one | Still learning |
+  | right first, missed later | Wobbly (the first may have been a guess) |
+  | missed, not tried again | Missed once |
+
+- **Did it stick?** When a question that was picked up comes back on a later
+  game day, that first try says whether it **stuck** or **slipped**. A
+  retake comes straight after seeing the answer, so this is the best sign of
+  learning. The lists go by the **last** time it came back, so they say how
+  things are now; a country's own page shows how it went after each pickup.
+  The last 30 days list what came back in them, even if it was picked up
+  earlier.
+- **Learning** lists questions, not whole countries: **picks up quickly**
+  (one miss, then right on try 2), **takes longest** (missed on at least two
+  tries, most misses first), and what stuck or slipped.
+- **Mastery:** strong (90% or more), getting there (60%), needs practice,
+  "not enough yet" or "not asked yet". The cut-offs are the stars' (§3.2). A
+  switch shows it from **first tries**, or **after practice** (the last try
+  each time the quiz came up). Each question counts once each time the quiz
+  comes up, however many retakes. A country needs 3 answers, a region 6 from
+  at least 2 countries. Question types are shown as plain counts, unlabelled.
+- **Right** is as on the board (§3.6): part credit isn't right and is shown
+  as "so close"; a flag picked from four counts as right.
+- **Mix-ups:** two countries confused at least twice, either way round,
+  across names, capitals and flags picked from four, on **any** try. Drawn
+  flags are left out: a drawing doesn't say which flag was meant.
+- **Trend:** first tries in the last 30 game days against the 30 before,
+  with at least 6 answers in each. Under 5 points either way is "about the
+  same".
+- **Map and list:** each country has a colour **and** a badge, and the list
+  under the map says the same in words. Where badges would overlap (small
+  neighbours, zoomed out), the biggest country's shows until you zoom in.
+  Tapping a country in either shows its questions, try by try. A territory
+  is listed only once it's been asked.
+- **Flag help:** how often flags were picked from four, had their colours
+  shown, or used the tracing outline. The outline, and the colour hint when
+  the flag was then picked from four, are saved from schema V8 on; older
+  answers say "not recorded", never "no".
+- **Answer speed** keeps being saved, but isn't shown: it includes drawing
+  time and any time the iPad was put down.
+- **Later:** week-by-week charts, memory strength and decay, and the practice
+  suggestions it drives (§5.1).
+
 ### 5.3 Drawing review
 - Browse every flag drawing with the app's verdict. (Built: parent home →
   "Flag drawings". Every freehand and outline drawing is saved with its
@@ -454,7 +512,6 @@ So a parent can set up practice ahead of time (e.g. before work travel):
 
 ## 6. Open questions
 
-- Whether answer-speed data should be recorded at all.
 - Sync design once there is more than one device.
 - Licensing if the app is ever sold (currently MIT).
 
@@ -475,7 +532,7 @@ How the v0.4 features fit the on-device data (SwiftData, versioned schema):
 | `QuizSet` | id, title, country codes, question types, point values, position, createdBy, removedAt | One quiz in the family queue (max 20), ordered by position. Removing it sets `removedAt` so old attempts can still name it. (Built; there is no separate `QueueEntry`.) |
 | `QueueRecord` | current quiz, position, run number, day last checked, attempted by a kid, started by anyone | Single record mirroring the Rust core's `QueueState`. At a new game day it advances only if at least one kid attempted it; each advance starts a new run. The "today's quiz" rule lives in the Rust core (`core/src/queue.rs`) so it's unit-tested. (Built.) |
 | `QuizAttempt` | id, profileID, role, quizSetID, run number, game day, attempt number, started/finished | One quiz sitting by anyone, kid or parent. Attempt numbers count within a run, so they reset when a quiz comes back around. An unfinished sitting is resumed, not replaced. (Built.) |
-| `QuizAnswer` | attemptID, profileID, country, question type, chosen and correct answer, correct, base points, attempt number, multiple choice, points awarded | Scoring inputs stored per answer (§5.3). A kid's first answer marks today's quiz as attempted, which lets the queue move on. (Built.) |
+| `QuizAnswer` | attemptID, profileID, country, question type, chosen and correct answer, correct, base points, attempt number, multiple choice, flag help shown (outline, colours), points awarded | Scoring inputs stored per answer (§5.3). A kid's first answer marks today's quiz as attempted, which lets the queue move on. (Built.) |
 
 Kid-vs-grown-up comparisons are then a query: first `Attempt` per profile
 for a given `QuizSet` and run.

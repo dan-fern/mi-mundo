@@ -12,11 +12,13 @@ final class MiMundoUITests: XCTestCase {
     }
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
-                        versus: Bool = false) -> XCUIApplication {
+                        versus: Bool = false, stats: Bool = false, voiceOver: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
             + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
             + (versus ? ["-uiTestVersus"] : [])
+            + (stats ? ["-uiTestStats"] : [])
+            + (voiceOver ? ["-uiTestVoiceOver"] : [])
         app.launch()
         return app
     }
@@ -55,7 +57,8 @@ final class MiMundoUITests: XCTestCase {
 
     /// Answers the name and capital questions of the seeded quiz correctly.
     private func answerNameAndCapital(_ app: XCUIApplication) {
-        answer(app.buttons["France"], in: app)
+        // In the card: with `voiceOver`, the map under the quiz lists it too.
+        answer(app.scrollViews.buttons["France"], in: app)
         tap(app.buttons["Next question"])
         answer(app.buttons["Paris"], in: app)
         tap(app.buttons["Next question"])
@@ -198,6 +201,31 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient))
     }
 
+    // Nightly only: leaving the flag question on the map and coming back
+    // doesn't forget the hint (its cost, and the parent stats' record).
+    func testColourHintSurvivesPickingTheCountryAgain() {
+        let app = launch(seeded: true, voiceOver: true)
+        startQuiz(app)
+        answerNameAndCapital(app)
+        tap(app.buttons["Start drawing"])
+        tap(app.buttons["Show colours"])
+        let confirm = app.sheets.buttons["Show colours"].exists
+            ? app.sheets.buttons["Show colours"] : app.buttons.matching(identifier: "Show colours").element(boundBy: 1)
+        tap(confirm)
+        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
+        tap(app.buttons["Back"].firstMatch)
+
+        // On the quiz's map, not the home map under it: asks its flag
+        // question afresh.
+        XCTAssertTrue(app.buttons["Start drawing"].waitForExistence(timeout: patient))
+        let onMap = app.buttons.matching(identifier: "France").allElementsBoundByIndex.first { $0.isHittable }
+        guard let onMap else { return XCTFail("France isn't on the quiz's map") }
+        onMap.tap()
+        tap(app.buttons["Start drawing"])
+        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
+        XCTAssertFalse(app.buttons["Show colours"].exists)
+    }
+
     // 5. The rewards shop: spend points on what you can afford, not on
     // what you can't; then a parent sees it waiting and hands it over.
     func testKidSpendsPointsInTheRewardsShop() {
@@ -268,5 +296,30 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: patient), "The tile, with the headline first")
         XCTAssertTrue(tile.label.contains("You: 20 points"), tile.label)
         XCTAssertTrue(tile.label.contains("You've beaten a grown-up on 1 quiz!"), tile.label)
+    }
+
+    // A parent opens a kid's page, looks at a country, then archives the kid.
+    func testParentOpensAKidsStatsAndArchivesThem() {
+        let app = launch(seeded: true, stats: true)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pat'")).firstMatch)
+        enterPIN("1234", in: app)
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Kit'")).firstMatch)
+
+        // It opens on the region Kit answered in last.
+        let place = app.buttons["statsPlace"]
+        XCTAssertTrue(place.waitForExistence(timeout: patient))
+        XCTAssertTrue(place.label.contains("Balkans"), place.label)
+        let list = app.collectionViews["kidStats"]
+        let question = list.buttons.matching(NSPredicate(format: "label CONTAINS 'Montenegro'")).firstMatch
+        for _ in 0..<6 where !question.isHittable { list.swipeUp() }
+        tap(question)
+        XCTAssertTrue(app.navigationBars["Montenegro"].waitForExistence(timeout: patient))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let archive = list.buttons["Archive Kit"]
+        for _ in 0..<15 where !archive.isHittable { list.swipeUp() }
+        tap(archive)
+        tap(app.buttons["Archive"])
+        XCTAssertTrue(app.staticTexts["Archived"].waitForExistence(timeout: patient))
     }
 }

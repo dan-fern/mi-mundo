@@ -183,6 +183,16 @@ final class MapAccessibilityTests: XCTestCase {
         XCTAssertEqual(elements.first { $0.label == "Germany" }?.value, "Not chosen")
     }
 
+    func testStatsNamesCountriesAndSaysHowWellTheyAreKnown() throws {
+        let france = try country("France")
+        let rules = MapAccessibilityRules(mode: .stats, states: [france.id: "Strong"])
+        let elements = MapAccessibility.elements(atlas: atlas, layout: layout, camera: try camera(on: "France"),
+                                                 rules: rules)
+        XCTAssertEqual(elements.first { $0.label == "France" }?.value, "Strong")
+        XCTAssertEqual(elements.map(\.label), ["France"], "a neighbour outside the place does nothing when tapped")
+        XCTAssertEqual(MapAccessibility.label(rules: rules), "World map")
+    }
+
     func testTheMapSaysWhatItIsAndHowMuchIsLeft() {
         XCTAssertEqual(MapAccessibility.label(rules: MapAccessibilityRules()), "World map")
         let quiz = MapAccessibilityRules(mode: .quiz, quizTargets: [1, 2, 3])

@@ -1,9 +1,10 @@
 import Foundation
+import SQLite3
 import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// A real store from each shipped schema version (V1–V4, committed under
+/// A real store from each shipped schema version (V1–V7, committed under
 /// Fixtures/, see FixtureWriter.swift) must open with the current migration
 /// plan and keep the family's data. Each test opens a copy.
 @MainActor
@@ -31,7 +32,7 @@ final class MigrationTests: XCTestCase {
     }
 
     private func openCurrent(_ url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV7.self)
+        let schema = Schema(versionedSchema: SchemaV8.self)
         return try Persistence.open(schema, ModelConfiguration(schema: schema, url: url))
     }
 
@@ -45,7 +46,7 @@ final class MigrationTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["WRITE_FIXTURES_TO"], !path.isEmpty else {
             throw XCTSkip("Only runs with TEST_RUNNER_WRITE_FIXTURES_TO set")
         }
-        for version in 1...6 {
+        for version in 1...7 {
             let url = URL(fileURLWithPath: path).appendingPathComponent("v\(version).store")
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             try F.write(version: version, to: url)
@@ -87,13 +88,15 @@ final class MigrationTests: XCTestCase {
     }
 
     func testEveryOldVersionOpensAndKeepsItsData() throws {
-        for version in [1, 2, 4, 5, 6] {
+        for version in [1, 2, 4, 5, 6, 7] {
             let container = try openCurrent(try fixtureCopy(version))
             try assertSurvived(version: version, in: container)
             XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FlagDrawing>()), version >= 5 ? 2 : 0)
-            // The newest tables exist, start empty and work after migrating.
-            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Reward>()), 0)
-            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Redemption>()), 0)
+            // The shop's tables came with version 7: its fixture has one of
+            // each, and older stores start with them empty.
+            let bought = version >= 7 ? 1 : 0
+            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Reward>()), bought)
+            XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<Redemption>()), bought)
         }
     }
 
@@ -149,6 +152,42 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(flag.pointsAwarded, 0)
         XCTAssertTrue(flag.usedMultipleChoice)
         XCTAssertEqual(flag.chosenCountryID, "ESP")
+    }
+
+    // MARK: - Version 7
+
+    /// Version 8 adds the flag help to answers. Version 7 didn't record it,
+    /// so it stays unknown (nil, not "no").
+    func testV7AnswersKeepTheirDataWithoutFlagHelp() throws {
+        let container = try openCurrent(try fixtureCopy(7))
+        try assertSurvived(version: 7, in: container)
+        let answers = try container.mainContext.fetch(
+            FetchDescriptor<QuizAnswer>(sortBy: [SortDescriptor(\.answeredAt)]))
+        XCTAssertEqual(answers.map(\.kindRaw), ["name", "flag"])
+        XCTAssertEqual(answers.first?.pointsAwarded, 7)
+        XCTAssertEqual(answers.first?.attemptNumber, 2)
+        XCTAssertEqual(answers.map(\.colourHintShown), [nil, nil])
+        XCTAssertEqual(answers.map(\.outlineShown), [nil, nil])
+    }
+
+    func testAMigratedV7StoreSavesTheFlagHelp() throws {
+        let store = try fixtureCopy(7)
+        do {
+            let container = try openCurrent(store)
+            let context = container.mainContext
+            let attempt = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizAttempt>()).first)
+            context.insert(QuizAnswer(attempt: attempt, countryID: "ESP", kind: .flag, chosen: "ESP",
+                                      chosenCountryID: "ESP", correctAnswer: "ESP", choices: [],
+                                      basePoints: 20, multipleChoice: false, colourHint: true,
+                                      askedAt: nil, answeredAt: F.when))
+            try context.save()
+        }
+        let reopened = try openCurrent(store)
+        let answers = try reopened.mainContext.fetch(FetchDescriptor<QuizAnswer>())
+        XCTAssertEqual(answers.count, 3)
+        let added = try XCTUnwrap(answers.first { $0.countryID == "ESP" })
+        XCTAssertEqual(added.colourHintShown, true)
+        XCTAssertEqual(added.outlineShown, false)
     }
 
     // MARK: - Version 5
@@ -262,11 +301,29 @@ final class MigrationTests: XCTestCase {
     /// plus one more, as a future version might add.
     private func futureStore() throws -> URL {
         let url = directory.appendingPathComponent("future.store")
-        let schema = Schema(SchemaV5.models + [FutureModel.self])
+        let schema = Schema(SchemaV8.models + [FutureModel.self])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         container.mainContext.insert(Profile(name: "From the future", emoji: "🚀", role: .parent))
         try container.mainContext.save()
+        try withExtendedLifetime(container) { try finishWriting(url) }
         return url
+    }
+
+    /// Moves everything saved so far into the store file itself. SQLite keeps
+    /// new rows in a side file (`-wal`) and otherwise moves them over when the
+    /// container closes, which can be after a test has read the file.
+    private func finishWriting(_ store: URL) throws {
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        XCTAssertEqual(sqlite3_open(store.path, &database), SQLITE_OK)
+        sqlite3_busy_timeout(database, 5_000)
+        // Until it has read something, a connection doesn't know there's a side
+        // file, and the call below does nothing (and leaves `left` at -1).
+        XCTAssertEqual(sqlite3_exec(database, "SELECT count(*) FROM sqlite_master", nil, nil, nil), SQLITE_OK)
+        var left: Int32 = -1
+        let result = sqlite3_wal_checkpoint_v2(database, nil, SQLITE_CHECKPOINT_TRUNCATE, &left, nil)
+        XCTAssertEqual(result, SQLITE_OK, "couldn't finish writing the store")
+        XCTAssertEqual(left, 0, "the side file still has rows")
     }
 
     // MARK: - A store that can't be opened

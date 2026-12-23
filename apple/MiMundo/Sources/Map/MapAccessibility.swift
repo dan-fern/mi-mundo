@@ -24,6 +24,8 @@ struct MapAccessibilityRules {
         case picking
         /// Tap a country still to find.
         case quiz
+        /// Parent stats: tap a country to see its questions.
+        case stats
     }
 
     var mode: Mode = .explore
@@ -37,6 +39,8 @@ struct MapAccessibilityRules {
     /// Quiz: countries whose own name the map draws. `nil` draws none.
     var namedCountries: Set<UInt32>?
     var chosen: Set<UInt32> = []
+    /// Stats: how well each country is known, in words.
+    var states: [UInt32: String] = [:]
     var selected: UInt32?
 
     /// A quiz never reads out a country it is asking about: the name is
@@ -44,6 +48,17 @@ struct MapAccessibilityRules {
     /// rule the drawing uses.
     func nameIsShown(_ id: UInt32) -> Bool {
         mode != .quiz || countryNameShown(id, showsAll: false, named: namedCountries)
+    }
+
+    /// Whether a country is one to reach: in a quiz only its own, and in
+    /// the stats only those of the place shown (a tap on others does
+    /// nothing).
+    func lists(_ id: UInt32) -> Bool {
+        switch mode {
+        case .quiz: marks[id] != nil
+        case .stats: states[id] != nil
+        case .explore, .picking: true
+        }
     }
 
     /// The number of a secret country among all the quiz's, and how many
@@ -59,13 +74,15 @@ struct MapAccessibilityRules {
             return ""
         case .picking:
             return chosen.contains(id) ? "Chosen" : "Not chosen"
+        case .stats:
+            return states[id] ?? ""
         case .quiz:
             // The same words as the results map's key (`QuizResult.word`).
             switch marks[id] {
             case .todo: return "To do"
             case .done(let result): return "Answered: \(result.word.lowercased())"
             case .picked: return "Your answer"
-            case nil: return ""
+            case .mastery, nil: return ""
             }
         }
     }
@@ -89,7 +106,7 @@ enum MapAccessibility {
         let toScreen = layout.mapToScreen(camera)
         let onScreen = layout.visibleMapRect(camera)
         let candidates = atlas.countries.filter {
-            (rules.mode != .quiz || rules.marks[$0.id] != nil) && $0.bounds.intersects(onScreen)
+            rules.lists($0.id) && $0.bounds.intersects(onScreen)
         }
         let listed = listedCountries(
             view: layout.viewport,

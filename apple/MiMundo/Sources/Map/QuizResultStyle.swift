@@ -77,6 +77,19 @@ extension QuizMark {
     var result: QuizResult? {
         if case .done(let result) = self { result } else { nil }
     }
+
+    var isMastery: Bool {
+        if case .mastery = self { true } else { false }
+    }
+
+    /// The badge drawn on the country, if it gets one.
+    var badge: (symbol: String, color: Color, halo: Color)? {
+        switch self {
+        case .done(let result): (result.symbol, result.badge, .white)
+        case .mastery(let mastery): (mastery.symbol, .white, .black.opacity(0.4))
+        case .todo, .picked: nil
+        }
+    }
 }
 
 /// A small key to the quiz map's results: only the ones on the map.
