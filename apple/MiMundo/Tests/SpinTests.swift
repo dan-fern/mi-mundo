@@ -48,6 +48,25 @@ final class SpinTests: XCTestCase {
         XCTAssertLessThan(atlas.spun(to: 180).countries[index].bounds.width, 0.2)
     }
 
+    /// A tiny country the edge runs through still gets its ring, and a big
+    /// one's halves aren't mistaken for something small.
+    func testATinyCountryAtTheTurnedEdgeIsStillTiny() throws {
+        let fiji = atlas.spun(to: -1.5).countries[Int(try country("FJI").id)]
+        XCTAssertGreaterThan(fiji.bounds.width, 4, "the edge at 178.5° cuts it")
+        XCTAssertLessThan(fiji.ringBounds.width, 0.2)
+        XCTAssertTrue(fiji.bounds.contains(fiji.ringBounds))
+        let whole = atlas.spun(to: 180).countries[Int(fiji.id)]
+        XCTAssertEqual(whole.ringBounds, whole.bounds)
+    }
+
+    func testThePanInAPinchNeverSpins() {
+        var from = layout.home()
+        from.meridian = 40
+        let drift = CGSize(width: -200, height: 0)
+        XCTAssertEqual(layout.panned(from, by: drift, spinning: false).meridian, 40)
+        XCTAssertGreaterThan(layout.panned(from, by: drift).meridian, 40)
+    }
+
     func testCapitalsPinsAndFeaturesTurnWithTheirCountry() throws {
         let turned = atlas.spun(to: 180)
         let japan = turned.countries[Int(try country("JPN").id)]

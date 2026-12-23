@@ -195,6 +195,7 @@ extension Atlas {
             country.meta.minX = Float(fine[i].box.minX)
             country.meta.maxX = Float(fine[i].box.maxX)
             country.meta.labelX = Float(places.take().x)
+            country.mainSideBounds = fine[i].mainSide(across: bounds.width)
             country.mainBounds = fine[i].main.intersection(bounds)
             country.capitals = country.capitals.map { _ in places.take() }
             country.landmarks = country.landmarks.map { places.pin($0) }
@@ -208,6 +209,21 @@ extension Atlas {
         /// The largest landmass, where most of it shows.
         var main = CGRect.null
         var mainArea: CGFloat = -1
+        /// Around what's left and right of the middle of the map.
+        var left = CGRect.null
+        var right = CGRect.null
+
+        /// The side with the main landmass, if the two sides are far apart:
+        /// at opposite edges of a map this wide.
+        func mainSide(across width: CGFloat) -> CGRect? {
+            guard !left.isNull, !right.isNull, right.minX - left.maxX > width / 2 else { return nil }
+            return main.midX < 0 ? left : right
+        }
+
+        mutating func include(_ part: CGRect) {
+            box = box.union(part)
+            if part.midX < 0 { left = left.union(part) } else { right = right.union(part) }
+        }
     }
 
     private func outlines(_ shapes: SpinShapes, _ meridian: Double) -> [Outline] {
@@ -215,7 +231,7 @@ extension Atlas {
         shapes.forEach(meridian: meridian) { owner, points, box in
             outlines[owner].path.addLines(points)
             outlines[owner].path.closeSubpath()
-            outlines[owner].box = outlines[owner].box.union(box)
+            outlines[owner].include(box)
             let area = Self.area(points)
             // A little over: a second copy of the same ring never replaces
             // the first, more visible one through rounding.

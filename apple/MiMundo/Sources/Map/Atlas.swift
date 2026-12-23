@@ -123,6 +123,11 @@ struct AtlasCountry: Identifiable, Sendable {
             width: CGFloat(meta.maxX - meta.minX), height: CGFloat(meta.maxY - meta.minY)
         )
     }
+    /// On a turned map whose edge cuts this country in two: the box around
+    /// the half with its main landmass (`bounds` spans the whole map then).
+    var mainSideBounds: CGRect?
+    /// How big it looks: decides whether a tiny country gets a ring.
+    var ringBounds: CGRect { mainSideBounds ?? bounds }
     /// Asset name in Flags.xcassets, if this country has a flag.
     var flagAsset: String? {
         meta.iso2 == "-99" ? nil : "flag-\(meta.iso2.lowercased())"

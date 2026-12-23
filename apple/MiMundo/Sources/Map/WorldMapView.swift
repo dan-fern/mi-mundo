@@ -328,7 +328,7 @@ struct WorldMapView: View {
         move(to: layout(size).zoomed(camera, by: factor, around: viewCenter(size)))
     }
 
-    /// The globe button and its VoiceOver action: back to the home view
+    /// The house button and its VoiceOver action: back to the home view
     /// (Rust's `camera_home`). In landscape that's the whole world; in
     /// portrait the world fills the height, so the name doesn't promise all
     /// of it.
@@ -382,6 +382,12 @@ struct WorldMapView: View {
                     // where the pinch left the map, without snapping back.
                     base = GestureBaseline(camera: camera,
                                            translation: value.first?.translation ?? .zero)
+                } else if !base.pinching && pinching, let moved = value.first?.translation,
+                          hypot(moved.width, moved.height) > Self.pinchSlack {
+                    // A second finger joined a drag: a pinch never spins, so
+                    // carry on from where the drag has turned the world to.
+                    // (Less than this was the pinch's own start: undo it.)
+                    base = GestureBaseline(camera: camera, translation: moved)
                 }
                 base.pinching = pinching
                 gesture = base
@@ -389,6 +395,10 @@ struct WorldMapView: View {
             }
             .onEnded { _ in gesture = nil }
     }
+
+    /// How far a finger may slide, in points, before the other lands and
+    /// still count as part of the pinch.
+    private static let pinchSlack: CGFloat = 22
 
     private func nextCamera(
         from base: GestureBaseline,
@@ -402,7 +412,8 @@ struct WorldMapView: View {
         }
         if let drag = value.first {
             next = layout.panned(next, by: CGSize(width: drag.translation.width - base.translation.width,
-                                                 height: drag.translation.height - base.translation.height))
+                                                 height: drag.translation.height - base.translation.height),
+                                 spinning: value.second == nil)
         }
         // zoomed and panned already clamp; this covers a frame with neither.
         return value.first == nil && value.second == nil ? layout.clamped(next) : next
@@ -427,8 +438,16 @@ struct WorldMapView: View {
         // ~22 pt of fingertip slack, in map units.
         let hit = nearbyTarget(at: location, layout: layout)
             ?? atlas.country(at: point, meridian: camera.meridian, tolerance: 22 / layout.pointsPerUnit(camera))
-        let box = hit.map { shownAtlas.countries[Int($0.id)].bounds.applying(layout.mapToScreen(camera)) }
-        choose(hit, at: box, size: size)
+        choose(hit, at: hit.map { cardBox(for: $0, tappedAt: location, layout: layout) }, size: size)
+    }
+
+    /// What the card should stay clear of. On a turned map a country can be
+    /// cut in two by any edge, so it's the place tapped, not a box around
+    /// both halves.
+    private func cardBox(for country: AtlasCountry, tappedAt location: CGPoint, layout: MapLayout) -> CGRect {
+        shownAtlas.meridian == 0
+            ? country.bounds.applying(layout.mapToScreen(camera))
+            : CGRect(origin: location, size: .zero)
     }
 
     /// What a tap on `hit` (nil: the sea) does. `box` is where it is on
@@ -489,7 +508,13 @@ struct MapLayout {
 
     /// Moves the map with a finger dragged by `translation` points: it pans,
     /// and where it can't pan further sideways it spins (`spin_panned`).
-    func panned(_ camera: MapCamera, by translation: CGSize) -> MapCamera {
+    /// Not `spinning` (the drift of a pinch): it only pans.
+    func panned(_ camera: MapCamera, by translation: CGSize, spinning: Bool = true) -> MapCamera {
+        guard spinning else {
+            return MapCamera(cameraPanned(view: viewport, camera: camera.state,
+                                          dx: Double(translation.width), dy: Double(translation.height)),
+                             meridian: camera.meridian)
+        }
         let next = spinPanned(view: viewport, camera: camera.state, meridian: camera.meridian,
                               dx: Double(translation.width), dy: Double(translation.height))
         return MapCamera(next.camera, meridian: next.meridian)
@@ -662,7 +687,7 @@ struct MapCanvas: View, Animatable {
             case .mastery(let mastery):
                 map.fill(path, with: .color(mastery.fill), style: FillStyle(eoFill: true))
                 // Thinner on a country so small its outline would hide the fill.
-                let tiny = max(country.bounds.width, country.bounds.height) < 24 * hairline
+                let tiny = max(country.ringBounds.width, country.ringBounds.height) < 24 * hairline
                 map.stroke(path, with: .color(.white), lineWidth: (tiny ? 0.4 : 1.2) * hairline)
             case .picked:
                 map.stroke(path, with: .color(Self.pickedEdge),
@@ -677,7 +702,7 @@ struct MapCanvas: View, Animatable {
             map.stroke(path, with: .color(Self.todoEdge),
                        style: StrokeStyle(lineWidth: 3 * hairline, lineJoin: .round))
             // Tiny targets (islands, city states) get a ring to aim at.
-            let box = country.bounds.applying(toScreen)
+            let box = country.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 18 {
                 let ring = CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34)
                 context.stroke(Path(ellipseIn: ring), with: .color(.white), lineWidth: 5)
@@ -690,7 +715,7 @@ struct MapCanvas: View, Animatable {
             let path = fine ? country.fine : country.coarse
             map.fill(path, with: .color(Self.chosenFill), style: FillStyle(eoFill: true))
             map.stroke(path, with: .color(Self.chosenEdge), lineWidth: 2 * hairline)
-            let box = country.bounds.applying(toScreen)
+            let box = country.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 16, y: box.midY - 16, width: 32, height: 32)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.chosenEdge), lineWidth: 3)
@@ -704,7 +729,7 @@ struct MapCanvas: View, Animatable {
                        lineWidth: 3 * hairline)
             // Tiny countries (a few points across): add a ring so the
             // selection is visible at all.
-            let box = selection.bounds.applying(toScreen)
+            let box = selection.ringBounds.applying(toScreen)
             if max(box.width, box.height) < 14 {
                 let ring = CGRect(x: box.midX - 18, y: box.midY - 18, width: 36, height: 36)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.highlightEdge), lineWidth: 3)
