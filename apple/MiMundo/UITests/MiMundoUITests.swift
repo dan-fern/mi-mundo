@@ -215,11 +215,12 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
         tap(app.buttons["Back"].firstMatch)
 
-        // On the quiz's map (the last match; the home map is under it): asks
-        // its flag question afresh.
-        let onMap = app.buttons.matching(identifier: "France")
-        XCTAssertTrue(onMap.firstMatch.waitForExistence(timeout: patient))
-        onMap.element(boundBy: onMap.count - 1).tap()
+        // On the quiz's map, not the home map under it: asks its flag
+        // question afresh.
+        XCTAssertTrue(app.buttons["Start drawing"].waitForExistence(timeout: patient))
+        let onMap = app.buttons.matching(identifier: "France").allElementsBoundByIndex.first { $0.isHittable }
+        guard let onMap else { return XCTFail("France isn't on the quiz's map") }
+        onMap.tap()
         tap(app.buttons["Start drawing"])
         XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
         XCTAssertFalse(app.buttons["Show colours"].exists)

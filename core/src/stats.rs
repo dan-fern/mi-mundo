@@ -1176,6 +1176,15 @@ mod tests {
     }
 
     #[test]
+    fn a_stuck_question_keeps_the_rounds_before_it_was_picked_up() {
+        let mut answers = tries("FR", "first", "✗", 9);
+        answers.extend(tries("FR", "learned", "✗✓", 6));
+        answers.extend(tries("FR", "again", "✓", 1));
+        let got = stats(answers).learning;
+        assert_eq!(got.stuck[0].rounds.len(), 3);
+    }
+
+    #[test]
     fn a_comeback_before_the_window_is_left_out() {
         let mut answers = tries("FR", "learned", "✗✓", 50);
         answers.extend(tries("FR", "again", "✗", 40));
