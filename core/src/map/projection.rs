@@ -40,14 +40,17 @@ pub fn equal_earth(lon_deg: f64, lat_deg: f64) -> (f64, f64) {
 /// `y` past a pole counts as the pole.
 pub fn world_width_at(y: f64) -> f64 {
     // y(θ) is smooth and always rising, so Newton's method lands in a few
-    // steps from θ ≈ y / A1.
+    // steps from θ = 0 (the first one goes to y / A1).
     let y = y.abs().min(-equal_earth(0.0, 90.0).1);
-    let mut theta = y / A1;
-    for _ in 0..6 {
+    let mut theta = 0.0;
+    for _ in 0..7 {
         let t2 = theta * theta;
         let t6 = t2 * t2 * t2;
-        let off = theta * (A1 + A2 * t2 + t6 * (A3 + A4 * t2)) - y;
-        theta -= off / (A1 + 3.0 * A2 * t2 + t6 * (7.0 * A3 + 9.0 * A4 * t2));
+        // How far y(θ) still falls short. Keep it this way round: the width
+        // is the same for ±θ, so a test couldn't tell a flipped sign in
+        // y(θ) − y, and the mutation run would report it.
+        let short = y - theta * (A1 + A2 * t2 + t6 * (A3 + A4 * t2));
+        theta += short / (A1 + 3.0 * A2 * t2 + t6 * (7.0 * A3 + 9.0 * A4 * t2));
     }
     let t2 = theta * theta;
     let t6 = t2 * t2 * t2;
@@ -223,6 +226,25 @@ mod tests {
         for lat in [30.0, 60.0, -50.0] {
             let ratio = cell_area(40.0, lat, 10.0) / band(lat) / base;
             assert!((ratio - 1.0).abs() < 1e-3, "lat {lat}: {ratio}");
+        }
+    }
+
+    #[test]
+    fn world_width_is_the_projection_across_all_longitudes() {
+        // Both hemispheres, every half degree, the equator and poles included.
+        for half_degrees in -180..=180 {
+            let lat = f64::from(half_degrees) / 2.0;
+            let (x, y) = equal_earth(180.0, lat);
+            let width = world_width_at(y);
+            assert!((width - 2.0 * x).abs() < 1e-9, "lat {lat}: {width}");
+        }
+    }
+
+    #[test]
+    fn world_width_past_a_pole_is_the_poles() {
+        let (x, y) = equal_earth(180.0, 90.0);
+        for past in [y * 1.001, -y * 1.001, 5.0, -5.0] {
+            assert!((world_width_at(past) - 2.0 * x).abs() < 1e-9, "y {past}");
         }
     }
 
