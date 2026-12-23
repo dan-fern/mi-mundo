@@ -147,4 +147,9 @@ fn only_quizzes_across_the_line_move_the_map() {
             spin.rect
         );
     }
+    // Only on opposite sides of the Pacific: today these turn it too. Whether
+    // they should is an open question for the owner (MAX_QUIZ_SPAN).
+    for quiz in [["JPN", "USA"], ["AUS", "CHL"]] {
+        assert!(w.quiz_spin(ids(&w, &quiz)).is_some(), "{quiz:?}");
+    }
 }

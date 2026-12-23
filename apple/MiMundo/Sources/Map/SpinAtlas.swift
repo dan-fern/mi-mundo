@@ -295,6 +295,11 @@ extension WorldSide {
         }
     }
 
+    /// "the Americas", "Asia"…
+    var titleInSentence: String {
+        title.replacingOccurrences(of: "The ", with: "the ")
+    }
+
     var symbol: String {
         switch self {
         case .americas: "globe.americas.fill"

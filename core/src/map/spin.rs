@@ -36,19 +36,14 @@ const SPLIT_LAND: f64 = 0.02;
 /// quiz of (nearly) the whole world is cut somewhere whatever we do.
 const MAX_QUIZ_SPAN: f64 = 180.0;
 
-/// A meridian as −180 ≤ m < 180. Nonsense (NaN, infinity) is 0.
+/// A meridian as −180 ≤ m < 180, give or take rounding; one already in that
+/// range comes back exactly. Nonsense (NaN, infinity) is 0.
 #[uniffi::export]
 pub fn meridian_wrapped(meridian: f64) -> f64 {
     if !meridian.is_finite() {
         return 0.0;
     }
-    let m = (meridian + 180.0).rem_euclid(360.0) - 180.0;
-    // Adding 180 loses the last digits of a tiny meridian; -0.0 is 0.
-    if (-180.0..180.0).contains(&meridian) {
-        meridian + 0.0
-    } else {
-        m
-    }
+    meridian - 360.0 * (meridian / 360.0 + 0.5).floor()
 }
 
 /// `to`, plus whole turns so that it's the short way round from `from`:
@@ -80,6 +75,23 @@ pub fn meridian_of_side(side: WorldSide) -> f64 {
         WorldSide::Asia => 95.0,
         WorldSide::Pacific => -170.0,
     }
+}
+
+/// Which of those parts a turned map faces: the one whose button is the
+/// shortest spin away. None on the usual view, which needs no words.
+#[uniffi::export]
+pub fn side_facing(meridian: f64) -> Option<WorldSide> {
+    let m = meridian_wrapped(meridian);
+    let away = |side: WorldSide| (meridian_towards(m, meridian_of_side(side)) - m).abs();
+    [
+        WorldSide::Americas,
+        WorldSide::EuropeAfrica,
+        WorldSide::Asia,
+        WorldSide::Pacific,
+    ]
+    .into_iter()
+    .min_by(|&a, &b| away(a).total_cmp(&away(b)))
+    .filter(|_| m != 0.0)
 }
 
 /// An outline (or line) that can be drawn around any meridian.
@@ -122,10 +134,11 @@ pub fn spin_copies(spans: Vec<LonSpan>, meridian: f64) -> Vec<SpinCopy> {
         let seen = |k: f64| (east + 360.0 * k).min(180.0) - (west + 360.0 * k).max(-180.0);
         let first = ((-180.0 - east) / 360.0).ceil();
         let last = ((180.0 - west) / 360.0).floor();
-        if !(first.is_finite() && last.is_finite()) {
+        let more = last - first;
+        if !more.is_finite() {
             continue;
         }
-        let mut shown: Vec<f64> = (0..=(last - first).max(-1.0) as i64)
+        let mut shown: Vec<f64> = (0..=more.max(-1.0) as i64)
             .map(|i| first + i as f64)
             .filter(|&k| seen(k) > 0.0 || span.west == span.east)
             .collect();
@@ -162,7 +175,7 @@ pub fn spin_points(points: Vec<MapPoint>, meridian: f64) -> Vec<MapPoint> {
 pub fn spin_back(point: MapPoint, meridian: f64) -> Option<MapPoint> {
     let m = meridian_wrapped(meridian);
     let half = world_width_at(point.y as f64) / 2.0;
-    if m != 0.0 && (point.x as f64).abs() > half {
+    if m != 0.0 && !(-half..=half).contains(&(point.x as f64)) {
         return None;
     }
     Some(slide(point, m))
@@ -262,12 +275,11 @@ impl Turned {
     }
     /// −1 on the west side of the cut, 1 on the east side, 0 off it.
     fn side(&self) -> i8 {
-        if (self.turn.abs() - 0.5).abs() > SEAM_SLACK / 360.0 {
-            0
-        } else if self.turn < 0.0 {
-            -1
+        let off = (self.turn.abs() * 360.0 - 180.0).abs();
+        if (0.0..=SEAM_SLACK).contains(&off) {
+            self.turn.signum() as i8
         } else {
-            1
+            0
         }
     }
 }
@@ -304,7 +316,7 @@ fn from_turns(points: &[Turned]) -> SpinRing {
 /// and end on that line. None if no edge runs along it.
 fn cut_at_seam(ring: &[Turned]) -> Option<Vec<Vec<Turned>>> {
     let mut ring = ring.to_vec();
-    if ring.len() > 1 && ring.first() == ring.last() {
+    if ring.first() == ring.last() {
         ring.pop();
     }
     let n = ring.len();
@@ -337,14 +349,14 @@ fn join(chains: Vec<Vec<Turned>>) -> Vec<Vec<Turned>> {
     // map back. Two turns of each make a band.
     let (across, mut loose): (Vec<_>, Vec<_>) =
         chains.into_iter().partition(|c| ends(c).0 != ends(c).1);
-    let (east, west): (Vec<_>, Vec<_>) = across.into_iter().partition(|c| ends(c).0 < 0);
+    let (east, west): (Vec<_>, Vec<_>) = across.into_iter().partition(|c| ends(c).0 == -1);
     for (there, back) in east.into_iter().zip(west) {
         let turned = |c: &[Turned]| c.iter().map(|p| p.over(1.0)).collect::<Vec<_>>();
         rings.push([there.clone(), turned(&there), turned(&back), back].concat());
     }
     // The rest: put the western pieces on past the eastern edge.
     for chain in &mut loose {
-        if chain[0].side() < 0 {
+        if chain[0].side() == -1 {
             chain.iter_mut().for_each(|p| *p = p.over(1.0));
         }
     }
@@ -396,28 +408,28 @@ pub fn quiz_meridian(spans: &[LonSpan]) -> Option<f64> {
     // The widest gap between them, going round once; the rest holds them.
     let mut reach = first.east;
     let mut gap = 0.0;
-    let mut held = LonSpan {
-        west: first.west,
-        east: first.west + 360.0,
-    };
+    let mut held = None;
     let again = LonSpan {
         west: first.west + 360.0,
-        east: first.east + 360.0,
+        ..first
     };
     for s in spans[1..].iter().chain([&again]) {
-        if s.west - reach > gap {
+        // Of two equal gaps the last wins: it's the usual view's edge.
+        if s.west - reach >= gap {
             gap = s.west - reach;
-            held = LonSpan {
+            held = Some(LonSpan {
                 west: s.west,
                 east: reach + 360.0,
-            };
+            });
         }
         reach = reach.max(s.east);
     }
+    // None: they go all the way round.
+    let held = held?;
     let west = meridian_wrapped(held.west);
     let east = west + (held.east - held.west);
-    (east > 180.0 + SEAM_SLACK && east - west <= MAX_QUIZ_SPAN)
-        .then(|| meridian_wrapped((west + east) / 2.0))
+    let split = !(west..=180.0 + SEAM_SLACK).contains(&east);
+    (split && east - west <= MAX_QUIZ_SPAN).then(|| meridian_wrapped((west + east) / 2.0))
 }
 
 #[uniffi::export]
@@ -477,7 +489,7 @@ impl World {
 
 /// The landmasses that count ([`COUNTED_LAND`]).
 fn main_land(rings: Vec<SpinRing>) -> Vec<SpinRing> {
-    let areas: Vec<f64> = rings.iter().map(|r| area(&r.points)).collect();
+    let areas: Vec<f64> = rings.iter().map(|r| twice_area(&r.points)).collect();
     let largest = areas.iter().copied().fold(0.0, f64::max);
     rings
         .into_iter()
@@ -491,7 +503,7 @@ fn main_land(rings: Vec<SpinRing>) -> Vec<SpinRing> {
 fn share_past_the_line(rings: &[SpinRing]) -> f64 {
     let (mut past, mut all) = (0.0, 0.0);
     for ring in rings {
-        let land = area(&ring.points);
+        let land = twice_area(&ring.points);
         all += land;
         past += if ring.span.east < 0.0 {
             land
@@ -504,22 +516,23 @@ fn share_past_the_line(rings: &[SpinRing]) -> f64 {
                 .zip(&ring.widths)
                 .flat_map(|(p, w)| [(p[0] - w / 2.0).max(0.0), p[1]])
                 .collect();
-            area(&beyond)
+            twice_area(&beyond)
         };
     }
     past / all
 }
 
-fn area(flat: &[f32]) -> f64 {
+/// Twice an outline's area: areas are only ever compared with each other.
+fn twice_area(flat: &[f32]) -> f64 {
     let n = flat.len() / 2;
     let at = |i: usize| (flat[2 * (i % n)] as f64, flat[2 * (i % n) + 1] as f64);
-    let twice: f64 = (0..n)
+    let sum: f64 = (0..n)
         .map(|i| {
             let ((x0, y0), (x1, y1)) = (at(i), at(i + 1));
             x0 * y1 - x1 * y0
         })
         .sum();
-    twice.abs() / 2.0
+    sum.abs()
 }
 
 #[cfg(test)]
@@ -595,6 +608,8 @@ mod tests {
             (-180.0, -180.0),
             (-190.0, 170.0),
             (720.0, 0.0),
+            (-1e-20, -1e-20),
+            (179.9, 179.9),
             (f64::NAN, 0.0),
             (f64::INFINITY, 0.0),
         ] {
@@ -618,10 +633,37 @@ mod tests {
             (WorldSide::Americas, -80.0),
             (WorldSide::EuropeAfrica, 15.0),
             (WorldSide::Asia, 100.0),
-            (WorldSide::Pacific, 180.0),
+            (WorldSide::Pacific, -165.0),
         ] {
             let shown = spin_point(at(lon, 0.0), meridian_of_side(side));
             assert!(shown.x.abs() < 0.2, "{side:?}: {}", shown.x);
+        }
+    }
+
+    #[test]
+    fn a_turned_map_faces_the_side_nearest_its_middle() {
+        use WorldSide::*;
+        for (m, side) in [
+            (-90.0, Americas),
+            (20.0, EuropeAfrica),
+            (95.0, Asia),
+            (-170.0, Pacific),
+            // Either side of each halfway line, and past ±180.
+            (-129.0, Americas),
+            (-36.0, Americas),
+            (-34.0, EuropeAfrica),
+            (57.0, EuropeAfrica),
+            (58.0, Asia),
+            (142.0, Asia),
+            (143.0, Pacific),
+            (-131.0, Pacific),
+            (190.0, Pacific),
+            (455.0, Asia),
+        ] {
+            assert_eq!(side_facing(m), Some(side), "{m}");
+        }
+        for usual in [0.0, 360.0, -360.0, f64::NAN] {
+            assert_eq!(side_facing(usual), None, "{usual}");
         }
     }
 
@@ -661,7 +703,9 @@ mod tests {
         assert_degrees(&copies(-180.0, -170.0, 0.0), &[0.0]);
         // A line along a meridian has no width but still draws.
         assert_degrees(&copies(30.0, 30.0, 90.0), &[-90.0]);
-        assert!(copies(f64::NAN, 1.0, 0.0).is_empty());
+        for nonsense in [(f64::NAN, 1.0), (1.0, f64::NAN), (f64::NEG_INFINITY, 1.0)] {
+            assert!(copies(nonsense.0, nonsense.1, 0.0).is_empty());
+        }
     }
 
     #[test]
@@ -705,9 +749,53 @@ mod tests {
                     .all(|p| p[1] != at(0.0, 5.0).y && p[1] != at(0.0, 7.0).y)
             );
             // Same land: 15° by 10°, however the corners are joined.
-            let whole = area(&ring(&[(0.0, 0.0), (15.0, 0.0), (15.0, 10.0), (0.0, 10.0)]));
-            assert!((area(&island.points) - whole).abs() < 1e-4);
+            let whole = twice_area(&ring(&[(0.0, 0.0), (15.0, 0.0), (15.0, 10.0), (0.0, 10.0)]));
+            assert!((twice_area(&island.points) - whole).abs() < 1e-4);
         }
+    }
+
+    /// The coarse outlines are simplified on each side alone, so the two
+    /// halves can end at slightly different places on the line.
+    #[test]
+    fn halves_that_do_not_quite_meet_join_without_the_points_between() {
+        let east = ring(&[(180.0, 0.0), (175.0, 0.0), (175.0, 10.0), (180.0, 9.9)]);
+        let west = ring(&[
+            (-180.0, 0.0),
+            (-180.0, 9.9),
+            (-180.0, 10.0),
+            (-170.0, 10.0),
+            (-170.0, 0.0),
+        ]);
+        for rings in [vec![east.clone(), west.clone()], vec![west, east]] {
+            let joined = spin_rings(rings);
+            assert_eq!(joined.len(), 1);
+            // Four corners from each half, not the west's (-180, 9.9).
+            assert_eq!(joined[0].widths.len(), 8);
+        }
+    }
+
+    /// An islet's own two ends, 0.1° apart, are nearer than (or as near as)
+    /// the island across the line.
+    #[test]
+    fn a_piece_closes_on_itself_before_a_neighbour() {
+        let islet = ring(&[(180.0, 5.0), (179.0, 5.0), (179.0, 5.1), (180.0, 5.1)]);
+        for start in [5.25, 5.0] {
+            let island = ring(&[
+                (-180.0, start),
+                (-179.0, start),
+                (-179.0, 9.0),
+                (-180.0, 9.0),
+            ]);
+            let got = spin_rings(vec![island, islet.clone()]);
+            assert_eq!(got.len(), 2, "{start}");
+        }
+    }
+
+    #[test]
+    fn an_edge_just_short_of_the_line_is_no_cut() {
+        let east = ring(&[(175.0, 10.0), (179.9, 10.0), (179.9, 0.0), (175.0, 0.0)]);
+        let west = ring(&[(-179.9, 0.0), (-179.9, 10.0), (-170.0, 10.0)]);
+        assert_eq!(spin_rings(vec![east, west]).len(), 2);
     }
 
     #[test]
@@ -724,7 +812,7 @@ mod tests {
         assert!(
             rings
                 .iter()
-                .any(|r| (area(&r.points) - area(&lone)).abs() < 1e-5)
+                .any(|r| (twice_area(&r.points) - twice_area(&lone)).abs() < 1e-5)
         );
     }
 
@@ -734,6 +822,10 @@ mod tests {
         let got = spin_rings(vec![tip.clone()]);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].points.len(), tip.len());
+        // Even when it starts and ends there: it stays on its own side.
+        let west = ring(&[(-180.0, 5.0), (-175.0, 0.0), (-175.0, 10.0)]);
+        let got = spin_rings(vec![west]);
+        assert!((got[0].span.west + 180.0).abs() < 1e-3);
     }
 
     #[test]
@@ -749,6 +841,11 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert!((got[0].span.west + 180.0).abs() < 1e-3);
         assert!((got[0].span.east - 540.0).abs() < 1e-3);
+        // One line there and back: no step is longer than the bottom edge
+        // of the map, which goes right round.
+        let turn = |i: usize| (got[0].points[2 * i] / got[0].widths[i]) as f64;
+        let n = got[0].widths.len();
+        assert!((0..n).all(|i| (turn((i + 1) % n) - turn(i)).abs() < 1.001));
         for m in [-180.0, -100.0, 0.0, 77.0, 179.0] {
             assert_eq!(spin_copies(vec![got[0].span], m).len(), 1, "{m}");
         }
@@ -814,6 +911,10 @@ mod tests {
         assert_eq!(quiz_meridian(&[span(170.0, 180.0)]), None);
         assert_eq!(quiz_meridian(&[span(-10.0, 5.0), span(2.0, 30.0)]), None);
         assert_eq!(quiz_meridian(&[]), None);
+        // Exactly opposite each other: as wide either way, so left alone.
+        assert_eq!(quiz_meridian(&[span(-90.0, -90.0), span(90.0, 90.0)]), None);
+        // All the way round.
+        assert_eq!(quiz_meridian(&[span(-180.0, 180.0)]), None);
         // Up to half the world, and no more.
         assert_eq!(
             quiz_meridian(&[span(100.0, 110.0), span(270.0, 280.0)]),
@@ -905,6 +1006,9 @@ mod tests {
             ring(&[(-179.0, 0.0), (-179.0, 10.0), (-178.0, 10.0), (-178.0, 0.0)]),
         ]);
         assert!((share_past_the_line(&rings) - 0.1).abs() < 1e-3);
+        // Up to 0° is still the near side.
+        let near = ring(&[(-10.0, 0.0), (-10.0, 10.0), (0.0, 10.0), (0.0, 0.0)]);
+        assert_eq!(share_past_the_line(&spin_rings(vec![near])), 0.0);
     }
 
     #[test]

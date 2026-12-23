@@ -17,7 +17,7 @@ pub use features::{FeatureKind, PhysicalFeature, load_features};
 pub use projection::{MapPoint, equal_earth, project, world_outline, world_width_at};
 pub use spin::{
     LonSpan, QuizSpin, SpinCopy, SpinRing, SpunCamera, WorldSide, meridian_of_side,
-    meridian_towards, meridian_wrapped, quiz_meridian, spin_back, spin_copies, spin_lines,
-    spin_panned, spin_point, spin_points, spin_rings,
+    meridian_towards, meridian_wrapped, quiz_meridian, side_facing, spin_back, spin_copies,
+    spin_lines, spin_panned, spin_point, spin_points, spin_rings,
 };
 pub use world::{CountryData, CountryMeta, CountryShape, Detail, MapError, World};

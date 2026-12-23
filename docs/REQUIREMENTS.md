@@ -64,7 +64,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
   countries would be split by the edge and fit in half the world; a sliver
   of one country (Russia's tip) doesn't count. Turning
   draws simpler outlines, then the detailed ones once it stops; with Reduce
-  Motion the buttons jump instead of turning.
+  Motion the buttons jump instead of turning. VoiceOver says which side of
+  the world a turned map is centred on.
 - When zoomed in far enough, show major rivers, lakes, mountain ranges,
   peaks and deserts, with their names. Bigger features appear first
   (Natural Earth's own zoom hints).

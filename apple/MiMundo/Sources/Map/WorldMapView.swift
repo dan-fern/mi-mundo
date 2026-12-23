@@ -831,7 +831,7 @@ struct MapCanvas: View, Animatable {
         // Country names (parents' map only), before every other label: the
         // country is what they're choosing. Biggest countries win space.
         if showsCountryNames || namedCountries != nil {
-            let toScreenRect = { (c: AtlasCountry) in c.bounds.applying(toScreen) }
+            let toScreenRect = { (c: AtlasCountry) in c.ringBounds.applying(toScreen) }
             let named = atlas.countriesByArea
                 .filter { $0.bounds.intersects(visible) && countryNameShown($0.id, showsAll: showsCountryNames, named: namedCountries) }
             for country in named {
