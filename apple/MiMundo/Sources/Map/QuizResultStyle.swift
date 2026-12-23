@@ -78,6 +78,10 @@ extension QuizMark {
         if case .done(let result) = self { result } else { nil }
     }
 
+    var isMastery: Bool {
+        if case .mastery = self { true } else { false }
+    }
+
     /// The badge drawn on the country, if it gets one.
     var badge: (symbol: String, color: Color, halo: Color)? {
         switch self {

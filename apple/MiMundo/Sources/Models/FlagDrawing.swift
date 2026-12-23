@@ -64,8 +64,9 @@ extension SchemaV6 {
         /// The verdict that counts: the parent's if they gave one.
         var isCorrect: Bool { creditPercent == 100 }
         /// The kid asked to see the flag's colours (a quarter off the top).
+        /// Reads only that, as decoding every stroke is several times slower.
         var usedColourHint: Bool {
-            if case .freehand(let sketch) = decoded { sketch.colourHint } else { false }
+            (try? JSONDecoder().decode(ColourHintOnly.self, from: content))?.freehand?._0.colourHint ?? false
         }
     }
 }
@@ -81,6 +82,13 @@ enum FlagDrawingContent: Codable, Equatable {
         case .outline: "outline"
         }
     }
+}
+
+/// The colour hint alone, out of a saved `FlagDrawingContent.freehand`.
+private struct ColourHintOnly: Decodable {
+    struct Freehand: Decodable { let _0: Sketch }
+    struct Sketch: Decodable { let colourHint: Bool? }
+    let freehand: Freehand?
 }
 
 enum DrawingReview {

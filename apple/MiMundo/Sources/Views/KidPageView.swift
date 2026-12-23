@@ -14,6 +14,7 @@ struct KidPageView: View {
     @Environment(AtlasStore.self) private var atlasStore
     @Environment(GameDayClock.self) private var clock
     @State private var data: KidStatsData?
+    @State private var setup: StatsSetup?
     @State private var loadFailed = false
     @State private var editing = false
     @State private var confirmingArchive = false
@@ -21,8 +22,8 @@ struct KidPageView: View {
 
     var body: some View {
         Group {
-            if let atlas = atlasStore.atlas, let data {
-                KidStatsView(data: data, atlas: atlas, today: clock.today) { actions }
+            if let atlas = atlasStore.atlas, let data, let setup {
+                KidStatsView(data: data, atlas: atlas, setup: setup, today: clock.today) { actions }
             } else {
                 List {
                     if loadFailed || atlasStore.failed {
@@ -38,6 +39,7 @@ struct KidPageView: View {
         .navigationBarTitleDisplayMode(.inline)
         // Also when coming back from a country, or after a verdict changed.
         .onAppear(perform: load)
+        .onChange(of: atlasStore.atlas != nil) { prepare() }
         .sheet(isPresented: $editing) { editor }
         .alert("That change didn't save", isPresented: $archiveFailed) {
             Button("OK", role: .cancel) {}
@@ -48,10 +50,17 @@ struct KidPageView: View {
         do {
             data = try KidStatsData.load(kidID: kid.id, in: context)
             loadFailed = false
+            prepare()
         } catch {
             dataLog.error("Couldn't load a kid's stats: \(error, privacy: .public)")
             loadFailed = true
         }
+    }
+
+    /// Once, when both the answers and the map are here.
+    private func prepare() {
+        guard setup == nil, let data, let atlas = atlasStore.atlas else { return }
+        setup = StatsSetup(data: data, atlas: atlas)
     }
 
     private var actions: some View {
@@ -80,6 +89,20 @@ struct KidPageView: View {
     private func archive() {
         kid.archivedAt = .now
         if context.saveOrRollback("archive kid") { dismiss() } else { archiveFailed = true }
+    }
+}
+
+/// What the page looks up, and the place it opens on: worked out once, as
+/// it goes through the whole map and every answer.
+private struct StatsSetup {
+    let places: StatsPlaces
+    let names: CountryNames
+    let opensOn: StatsPlace
+
+    init(data: KidStatsData, atlas: Atlas) {
+        places = StatsPlaces(atlas: atlas)
+        names = CountryNames(atlas: atlas)
+        opensOn = places.latest(for: data.answers)
     }
 }
 
@@ -119,15 +142,14 @@ private struct KidStatsView<Actions: View>: View {
     @State private var stats: KidStats?
     @State private var openCountry: String?
 
-    init(data: KidStatsData, atlas: Atlas, today: Int32, @ViewBuilder actions: () -> Actions) {
+    init(data: KidStatsData, atlas: Atlas, setup: StatsSetup, today: Int32, @ViewBuilder actions: () -> Actions) {
         self.data = data
         self.atlas = atlas
         self.today = today
         self.actions = actions()
-        let places = StatsPlaces(atlas: atlas)
-        self.places = places
-        names = CountryNames(atlas: atlas)
-        _place = State(initialValue: places.latest(for: data.answers))
+        places = setup.places
+        names = setup.names
+        _place = State(initialValue: setup.opensOn)
     }
 
     var body: some View {
@@ -265,30 +287,44 @@ private struct StatsMap: View {
                 accessibilityHintText: "The list has the same results in words."
             )
             .clipped()
-            MasteryKey(masteries: Mastery.inOrder.filter(Set(shown.values).contains), window: window)
+            MasteryKey(masteries: Mastery.inOrder.filter { $0 != .notAsked && shown.values.contains($0) }, window: window)
         }
     }
 }
 
-/// The map's key: only what's on it.
+/// The map's key: only what's on it. A country not asked yet keeps its plain
+/// land colour, so it has no mark to explain.
 private struct MasteryKey: View {
     let masteries: [Mastery]
     let window: StatsWindow
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 16) {
-                ForEach(masteries, id: \.self) { MasteryLabel(mastery: $0, window: window) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { labels(masteries[...]) }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 16) { labels(masteries.prefix(2)) }
+                HStack(spacing: 16) { labels(masteries.dropFirst(2)) }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            VStack(alignment: .leading, spacing: 6) { labels(masteries[...]) }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .font(.footnote.weight(.semibold))
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Key: " + masteries.map { KidStatsWords.mastery($0, window: window) }
-            .joined(separator: ", "))
+        .accessibilityLabel(masteries.isEmpty ? nothingAsked : "Key: " + words.joined(separator: ", "))
+    }
+
+    private var words: [String] { masteries.map { KidStatsWords.mastery($0, window: window) } }
+    private var nothingAsked: String { KidStatsWords.mastery(.notAsked, window: window) }
+
+    @ViewBuilder private func labels(_ part: ArraySlice<Mastery>) -> some View {
+        if masteries.isEmpty {
+            Text(nothingAsked)
+        } else {
+            ForEach(part, id: \.self) { MasteryLabel(mastery: $0, window: window) }
+        }
     }
 }
 

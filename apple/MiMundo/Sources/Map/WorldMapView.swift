@@ -108,6 +108,9 @@ struct WorldMapView: View {
 
     /// Baseline for the gesture in progress.
     @State private var gesture: GestureBaseline?
+    /// The last `fit` applied, so coming back to the map (from a page
+    /// opened on it) keeps where the player had moved it.
+    @State private var fitted: MapFit?
     /// True only while a pan/pinch is in progress. `@GestureState` resets on
     /// both end *and* cancellation (Control Center, a notification), which
     /// clears the baseline so the next gesture can never jump.
@@ -168,10 +171,17 @@ struct WorldMapView: View {
                 // size's home view (portrait and landscape differ).
                 // Whichever side of the world it shows, it stays there.
                 let atHome = camera == MapCamera() || camera == layout(oldSize).home(meridian: camera.meridian)
-                camera = atHome ? layout(newSize).home(meridian: camera.meridian) : layout(newSize).clamped(camera)
+                if let fit, camera == layout(oldSize).camera(for: fit, from: camera) {
+                    // Not moved since it was fitted: fit the new size too.
+                    camera = layout(newSize).camera(for: fit, from: camera)
+                } else {
+                    camera = atHome ? layout(newSize).home(meridian: camera.meridian) : layout(newSize).clamped(camera)
+                }
             }
             .onAppear {
                 if let fit {
+                    guard fit != fitted else { return }
+                    fitted = fit
                     camera = layout(size).camera(for: fit, from: camera)
                 } else if camera == MapCamera() {
                     // Never moved yet: start at the home view.
@@ -180,6 +190,7 @@ struct WorldMapView: View {
             }
             .onChange(of: fit) { _, fit in
                 guard let fit else { return }
+                fitted = fit
                 let target = layout(size).camera(for: fit, from: camera)
                 if reduceMotion {
                     camera = target
@@ -842,7 +853,8 @@ struct MapCanvas: View, Animatable {
                 let isChosen = chosen.contains(country.id)
                 let text = Text(country.name)
                     .font(.subheadline.weight(isChosen ? .heavy : .semibold))
-                    .foregroundStyle(isChosen ? Self.chosenEdge : .black.opacity(0.75))
+                    // Solid black where the stats fill the country darker.
+                    .foregroundStyle(isChosen ? Self.chosenEdge : .black.opacity(marks[country.id]?.isMastery == true ? 1 : 0.75))
                 _ = place(text, at: at)
             }
         }
@@ -857,7 +869,7 @@ struct MapCanvas: View, Animatable {
             let p = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
             let box = CGRect(x: p.x - 11, y: p.y - 30, width: 22, height: 22)
             guard screen.contains(box) else { continue }
-            if case .mastery = mark, badges.contains(where: { $0.intersects(box) }) { continue }
+            if mark.isMastery, badges.contains(where: { $0.intersects(box) }) { continue }
             badges.append(box)
             var glyph = context.resolve(Image(systemName: badge.symbol))
             glyph.shading = .color(badge.color)

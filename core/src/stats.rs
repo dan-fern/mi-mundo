@@ -37,6 +37,8 @@ pub const TREND_MIN_CHANGE: u32 = 5;
 pub const MIXUP_MIN_TIMES: u32 = 2;
 /// Missed tries that put a question under "takes longest".
 pub const SLOW_MIN_MISSES: u32 = 2;
+/// Rounds shown in a learning list's row.
+const SHOWN_ROUNDS: usize = 3;
 
 /// Which answers to look at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -185,8 +187,12 @@ pub struct LearningQuestion {
     pub kind: AskedAbout,
     /// Tries that weren't right, over every round.
     pub misses: u32,
-    /// Every round, oldest first.
+    /// The window's rounds, oldest first; for `stuck` and `slipped`, from
+    /// the one where it was picked up.
     pub rounds: Vec<QuestionRound>,
+    /// The few of `rounds` (places in it, oldest first) for a short row:
+    /// always the ones that put the question on this list.
+    pub shown: Vec<u32>,
 }
 
 /// How many questions went each way, by each one's latest round.
@@ -206,9 +212,10 @@ pub struct Learning {
     pub quick: Vec<LearningQuestion>,
     /// Missed on at least [`SLOW_MIN_MISSES`] tries. Most misses first.
     pub slow: Vec<LearningQuestion>,
-    /// Picked up, and still right the next time it came up. Newest first.
+    /// Picked up, and right on the first try the last time it came back on
+    /// a later day. Newest first.
     pub stuck: Vec<LearningQuestion>,
-    /// Picked up, but missed the next time it came up. Newest first.
+    /// Picked up, but missed on that first try. Newest first.
     pub slipped: Vec<LearningQuestion>,
 }
 
@@ -302,7 +309,7 @@ pub fn kid_stats(
         after_practice: place_score(&windowed, Round::last),
         trend: trend(&every_question, today),
         countries: country_stats(&answers, &countries, &windowed),
-        learning: learning(&windowed),
+        learning: learning(&windowed, &every_question, days),
         mix_ups: mix_ups(&answers, &here, days),
         flag_help: flag_help(
             answers
@@ -542,13 +549,42 @@ fn settle(rounds: &mut [Round]) {
             continue;
         }
         let learned_on = rounds[i].last_day();
-        let next = rounds[i..].iter().find(|r| r.day() > learned_on);
+        let next = rounds[i + 1..].iter().find(|r| r.day() > learned_on);
         rounds[i].stick = match next.map(Round::first) {
             None => Stick::NotYet,
             Some(TryMark::Right) => Stick::Stuck,
             Some(_) => Stick::Slipped,
         };
     }
+}
+
+/// The latest round in the window that came on a later game day than one
+/// where the question was picked up, with that earlier round: (picked up,
+/// came back). Its first try says how well the question is remembered now.
+fn latest_comeback(rounds: &[Round], days: Days) -> Option<(usize, usize)> {
+    (0..rounds.len()).rev().find_map(|back| {
+        let day = rounds[back].day();
+        let learned = rounds[..back]
+            .iter()
+            .rposition(|r| r.picked_up() && r.last_day() < day)?;
+        days.contain(day).then_some((learned, back))
+    })
+}
+
+/// The rounds a row has room for, as places in `rounds`, oldest first: the
+/// ones that put the question on its list, then the latest others.
+fn shown_rounds(rounds: usize, why: &[usize]) -> Vec<u32> {
+    let mut shown: BTreeSet<usize> = why.iter().copied().collect();
+    for i in (0..rounds).rev() {
+        if shown.len() >= SHOWN_ROUNDS {
+            break;
+        }
+        shown.insert(i);
+    }
+    shown
+        .into_iter()
+        .filter_map(|i| u32::try_from(i).ok())
+        .collect()
 }
 
 // MARK: Scores
@@ -667,11 +703,18 @@ fn trend(questions: &BTreeMap<QuestionKey, Vec<Round>>, today: i32) -> Trend {
     let before = first_tries(Days::thirty_ending(
         today - i64::from(IMPROVEMENT_WINDOW_DAYS),
     ));
+    // Whether `b` is at least TREND_MIN_CHANGE points above `a`, from the
+    // counts: the rounded percentages can be off by most of a point.
+    let above = |b: StatsTally, a: StatsTally| {
+        let share = |x: StatsTally, y: StatsTally| u128::from(x.right) * u128::from(y.answered);
+        let all = u128::from(a.answered) * u128::from(b.answered);
+        100 * share(b, a) >= 100 * share(a, b) + u128::from(TREND_MIN_CHANGE) * all
+    };
     let direction = if recent.answered < TREND_MIN_ANSWERS || before.answered < TREND_MIN_ANSWERS {
         TrendDirection::NotEnough
-    } else if recent.percent >= before.percent + TREND_MIN_CHANGE {
+    } else if above(recent, before) {
         TrendDirection::Up
-    } else if before.percent >= recent.percent + TREND_MIN_CHANGE {
+    } else if above(before, recent) {
         TrendDirection::Down
     } else {
         TrendDirection::AboutTheSame
@@ -685,7 +728,13 @@ fn trend(questions: &BTreeMap<QuestionKey, Vec<Round>>, today: i32) -> Trend {
 
 // MARK: Learning
 
-fn learning(questions: &BTreeMap<QuestionKey, Vec<Round>>) -> Learning {
+/// `questions` has the window's rounds; `every_question` all of them, as a
+/// question that came back in the window may have been picked up before it.
+fn learning(
+    questions: &BTreeMap<QuestionKey, Vec<Round>>,
+    every_question: &BTreeMap<QuestionKey, Vec<Round>>,
+    days: Days,
+) -> Learning {
     let mut out = Learning::default();
     // Each question with when it was last tried, newest first (then by
     // country and kind, so the order is stable).
@@ -708,30 +757,47 @@ fn learning(questions: &BTreeMap<QuestionKey, Vec<Round>>) -> Learning {
         *counter += 1;
 
         let misses: u32 = rounds.iter().map(Round::misses).sum();
-        let question = LearningQuestion {
+        let question = |rounds: Vec<&Round>, why: &[usize]| LearningQuestion {
             country_id: country.to_string(),
             kind: KINDS[kind],
             misses,
-            rounds: rounds.iter().map(Round::record).collect(),
+            shown: shown_rounds(rounds.len(), why),
+            rounds: rounds.into_iter().map(Round::record).collect(),
         };
-        // The latest time it was picked up and then came back.
-        match rounds
-            .iter()
-            .rev()
-            .map(|r| r.stick)
-            .find(|s| *s != Stick::NotYet)
-        {
-            Some(Stick::Stuck) => out.stuck.push(question.clone()),
-            Some(Stick::Slipped) => out.slipped.push(question.clone()),
-            _ => {}
+        // How it went the last time it came back after being picked up. Its
+        // rounds go back to that one, even if it's before the window.
+        let all = &every_question[&(country, kind)];
+        if let Some((learned, back)) = latest_comeback(all, days) {
+            let kept: Vec<usize> = (0..all.len())
+                .filter(|i| (learned..=back).contains(i) || days.contain(all[*i].day()))
+                .collect();
+            let why: Vec<usize> = (0..kept.len())
+                .filter(|k| kept[*k] == learned || kept[*k] == back)
+                .collect();
+            let came_back = question(kept.iter().map(|i| &all[*i]).collect(), &why);
+            match all[back].first() {
+                TryMark::Right => out.stuck.push(came_back),
+                _ => out.slipped.push(came_back),
+            }
         }
         if misses >= SLOW_MIN_MISSES {
-            out.slow.push(question);
-        } else if rounds
+            // The latest rounds that make up enough misses.
+            let mut seen = 0;
+            let why: Vec<usize> = (0..rounds.len())
+                .rev()
+                .filter(|i| rounds[*i].misses() > 0)
+                .take_while(|i| {
+                    let more = seen < SLOW_MIN_MISSES;
+                    seen += rounds[*i].misses();
+                    more
+                })
+                .collect();
+            out.slow.push(question(rounds.iter().collect(), &why));
+        } else if let Some(i) = rounds
             .iter()
-            .any(|r| r.label() == RoundLabel::PickedUp { on_try: 2 })
+            .rposition(|r| r.label() == RoundLabel::PickedUp { on_try: 2 })
         {
-            out.quick.push(question);
+            out.quick.push(question(rounds.iter().collect(), &[i]));
         }
     }
     // Stable, so equal ones stay newest first.
@@ -1043,6 +1109,13 @@ mod tests {
         assert_eq!(rounds(answers)[0].stick, Stick::Stuck);
     }
 
+    #[test]
+    fn a_round_is_never_its_own_comeback_even_if_the_clock_moved_back() {
+        let mut answers = tries("FR", "q", "✗✓", 0);
+        answers[1].answered_at -= DAY;
+        assert_eq!(rounds(answers)[0].stick, Stick::NotYet);
+    }
+
     // Mastery
 
     #[test]
@@ -1126,6 +1199,106 @@ mod tests {
         let got = &country(&s, "FR").kinds[0].rounds;
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].stick, Stick::Stuck);
+    }
+
+    #[test]
+    fn a_comeback_in_the_window_counts_even_if_it_was_learned_before() {
+        for (again, stuck, slipped) in [("✓", vec!["FR"], vec![]), ("✗", vec![], vec!["FR"])] {
+            let mut answers = tries("FR", "learned", "✗✓", 40);
+            answers.extend(tries("FR", "again", again, 1));
+            let got = windowed(answers, StatsWindow::Last30Days).learning;
+            assert_eq!(ids(&got.stuck), stuck);
+            assert_eq!(ids(&got.slipped), slipped);
+            // It shows where it was picked up, but only the window is counted.
+            let q = got.stuck.iter().chain(&got.slipped).next().unwrap();
+            assert_eq!(q.rounds.len(), 2);
+            assert_eq!(q.misses, u32::from(again == "✗"));
+        }
+    }
+
+    #[test]
+    fn a_stuck_question_keeps_the_rounds_before_it_was_picked_up() {
+        let mut answers = tries("FR", "first", "✗", 9);
+        answers.extend(tries("FR", "learned", "✗✓", 6));
+        answers.extend(tries("FR", "again", "✓", 1));
+        let got = stats(answers).learning;
+        assert_eq!(got.stuck[0].rounds.len(), 3);
+    }
+
+    /// One question's history, a round every other day up to today.
+    fn history(rounds: &[&str]) -> Learning {
+        let answers = rounds.iter().rev().enumerate().flat_map(|(i, marks)| {
+            tries("FR", &format!("r{i}"), marks, 2 * i64::try_from(i).unwrap())
+        });
+        stats(answers.collect()).learning
+    }
+
+    #[test]
+    fn stuck_and_slipped_go_by_the_last_time_it_came_back() {
+        // Missed once after being picked up, but known ever since.
+        let got = history(&["✗✓", "✗", "✓", "✓", "✓"]);
+        assert_eq!((got.stuck.len(), got.slipped.len()), (1, 0));
+        // The row shows where it was picked up and the last time.
+        assert_eq!(got.stuck[0].shown, vec![0, 3, 4]);
+
+        // Known once after being picked up, but missed since.
+        let got = history(&["✗✓", "✓", "✗", "✗"]);
+        assert_eq!((got.stuck.len(), got.slipped.len()), (0, 1));
+        assert_eq!(got.slipped[0].shown, vec![0, 2, 3]);
+
+        // Picked up again after slipping: it hasn't come back since.
+        let got = history(&["✗✓", "✗✓"]);
+        assert_eq!((got.stuck.len(), got.slipped.len()), (0, 1));
+    }
+
+    #[test]
+    fn a_row_shows_the_rounds_that_put_the_question_on_its_list() {
+        let got = history(&["✗✓", "✓", "✓", "✓", "✓"]);
+        assert_eq!(got.quick[0].shown, vec![0, 3, 4]);
+        let got = history(&["✗", "✗", "✓", "✓", "✓"]);
+        assert_eq!(got.slow[0].shown, vec![0, 1, 4]);
+        // The latest that make up two misses, not every round with one.
+        let got = history(&["✗✗", "✗✗", "✓", "✓", "✓"]);
+        assert_eq!(got.slow[0].shown, vec![1, 3, 4]);
+        let got = history(&["✗✗"]);
+        assert_eq!(got.slow[0].shown, vec![0]);
+    }
+
+    #[test]
+    fn a_round_dated_after_today_neither_joins_nor_pushes_out_a_row() {
+        let mut answers = tries("FR", "learned", "✗✓", 40);
+        answers.extend(tries("FR", "older", "✓", 35));
+        answers.extend(tries("FR", "in", "✓", 5));
+        answers.extend(tries("FR", "again", "✓", 1));
+        answers.extend(tries("FR", "future", "✗", -3));
+        let got = windowed(answers, StatsWindow::Last30Days).learning;
+        assert!(got.slipped.is_empty());
+        let marks: Vec<i32> = got.stuck[0].rounds.iter().map(|r| r.day).collect();
+        let t = today();
+        assert_eq!(marks, vec![t - 40, t - 35, t - 5, t - 1]);
+    }
+
+    #[test]
+    fn an_older_slip_gives_way_to_a_right_first_try_in_the_window() {
+        let mut answers = tries("FR", "learned", "✗✓", 50);
+        answers.extend(tries("FR", "again", "✗", 40));
+        answers.extend(tries("FR", "now", "✓", 1));
+        let got = windowed(answers, StatsWindow::Last30Days).learning;
+        assert_eq!(ids(&got.stuck), vec!["FR"]);
+        assert!(got.slipped.is_empty());
+    }
+
+    #[test]
+    fn the_trend_compares_exact_shares_not_rounded_percentages() {
+        // 66.7% to 71.4% is 4.8 points, though it shows as 66% and 71%.
+        assert_eq!(
+            trend_of((4, 2), (5, 2)).direction,
+            TrendDirection::AboutTheSame
+        );
+        assert_eq!(
+            trend_of((5, 2), (4, 2)).direction,
+            TrendDirection::AboutTheSame
+        );
     }
 
     fn trend_of(before: (u32, u32), recent: (u32, u32)) -> Trend {

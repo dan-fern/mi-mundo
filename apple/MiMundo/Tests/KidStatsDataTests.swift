@@ -72,7 +72,7 @@ final class KidStatsDataTests: XCTestCase {
     func testNameAndCapitalRecordsHaveNoFlagHelp() {
         let attempt = sitting()
         let answers = [answer(attempt), answer(attempt, kind: .capital)]
-        let drawn = KidStatsData.Drawn(creditPercent: 100, coloursShown: true, onOutline: true)
+        let drawn = KidStatsData.Drawn(creditPercent: 100, coloursShown: true)
         let byAnswer = [answers[0].id: drawn, answers[1].id: drawn]
         let records = KidStatsData.records(answers: answers, attempts: [attempt], drawn: byAnswer)
         XCTAssertEqual(records.map(\.kind), [.name, .capital])
@@ -114,8 +114,8 @@ final class KidStatsDataTests: XCTestCase {
         let part = answer(attempt, "FRA", kind: .flag, credit: 75)
         let none = answer(attempt, "ESP", kind: .flag, credit: 0)
         let right = answer(attempt, "DEU", kind: .flag)
-        let partly = KidStatsData.Drawn(creditPercent: 75, coloursShown: false, onOutline: false)
-        let wrong = KidStatsData.Drawn(creditPercent: 0, coloursShown: false, onOutline: false)
+        let partly = KidStatsData.Drawn(creditPercent: 75, coloursShown: false)
+        let wrong = KidStatsData.Drawn(creditPercent: 0, coloursShown: false)
         let drawn = [part.id: partly, none.id: wrong, right.id: partly]
         let records = KidStatsData.records(answers: [part, none, right], attempts: [attempt], drawn: drawn)
         XCTAssertEqual(records.map(\.soClose), [true, false, false])
@@ -125,7 +125,7 @@ final class KidStatsDataTests: XCTestCase {
     func testRecordedHelpWinsOverTheDrawings() {
         let attempt = sitting()
         let flag = answer(attempt, kind: .flag)
-        let drawn = KidStatsData.Drawn(creditPercent: 100, coloursShown: true, onOutline: true)
+        let drawn = KidStatsData.Drawn(creditPercent: 100, coloursShown: true)
         let records = KidStatsData.records(answers: [flag], attempts: [attempt], drawn: [flag.id: drawn])
         XCTAssertEqual(records.map(\.coloursShown), [false])
         XCTAssertEqual(records.map(\.outlineShown), [false])
@@ -191,7 +191,9 @@ final class KidStatsDataTests: XCTestCase {
         XCTAssertFalse(record.soClose)
     }
 
-    /// Answers from before version 8: the drawing is the only record.
+    /// Answers from before version 8: the drawing is the only record of the
+    /// colour hint, and nothing says when the outline wasn't used, so it's
+    /// never counted (one "yes" alone would read as "always").
     func testOldDrawingsSayWhatHelpWasShown() throws {
         let attempt = sitting()
         let hinted = answer(attempt, "FRA", kind: .flag)
@@ -209,7 +211,30 @@ final class KidStatsDataTests: XCTestCase {
 
         XCTAssertEqual(records.map(\.countryId), ["ESP", "FRA"])
         XCTAssertEqual(records.map(\.coloursShown), [false, true])
-        XCTAssertEqual(records.map(\.outlineShown), [true, nil])
+        XCTAssertEqual(records.map(\.outlineShown), [nil, nil])
+    }
+
+    /// The quick look at the colour hint agrees with decoding the drawing.
+    func testTheColourHintIsReadFromTheSavedDrawing() throws {
+        let attempt = sitting()
+        var hinted = FlagSketch(strokes: [FlagStroke(color: "red", points: [.zero])], widths: [0.03])
+        hinted.colourHint = true
+        let contents: [(FlagDrawingContent, Bool)] = [
+            (.freehand(hinted), true), (.freehand(FlagSketch()), false),
+            (.outline(layout: "v3", painted: [], strokes: []), false),
+        ]
+        for (content, shown) in contents {
+            let drawing = addDrawing(for: answer(attempt, kind: .flag), content)
+            XCTAssertEqual(drawing.decoded, content)
+            XCTAssertEqual(drawing.usedColourHint, shown)
+        }
+        // From before the colour hint, and one that can't be read.
+        let old = addDrawing(for: answer(attempt, kind: .flag))
+        old.content = Data(#"{"freehand":{"_0":{"strokes":[]}}}"#.utf8)
+        XCTAssertNotNil(old.decoded)
+        XCTAssertFalse(old.usedColourHint)
+        old.content = Data()
+        XCTAssertFalse(old.usedColourHint)
     }
 
     // MARK: - Playing

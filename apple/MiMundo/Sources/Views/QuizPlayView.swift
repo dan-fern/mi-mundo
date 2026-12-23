@@ -32,6 +32,9 @@ struct QuizPlayView: View {
     /// right drawing, 0 to learn).
     @State private var answered: [UInt32: [QuestionKind: Int]] = [:]
     @State private var points = 0
+    /// Help shown for each country's flag this sitting, so leaving the
+    /// question and coming back doesn't forget it.
+    @State private var flagHelp: [UInt32: FlagHelpShown] = [:]
     @State private var question: ActiveQuestion?
     /// After a wrong name answer: the country that was picked, shown on the
     /// map until Next, so the kid sees where it really is.
@@ -64,6 +67,11 @@ struct QuizPlayView: View {
     @State private var readingAloud = false
     @State private var speaker = CardSpeaker()
     @AccessibilityFocusState private var promptFocused: Bool
+
+    struct FlagHelpShown: Equatable {
+        var colours = false
+        var outline = false
+    }
 
     /// A question on screen: its buttons, and the pick once made.
     struct ActiveQuestion: Equatable {
@@ -189,11 +197,11 @@ struct QuizPlayView: View {
                 FreehandPad(country: target.country, spec: asked.outline,
                             colourHint: Binding(get: { question?.colourHint ?? false },
                                                 set: { shown in
-                                                    if shown, question?.picked == nil { question?.colourHint = true }
+                                                    if shown { helpShown(\.colours) }
                                                 }),
                             outlineShown: Binding(get: { question?.outlineShown ?? false },
                                                   set: { shown in
-                                                      if shown, question?.picked == nil { question?.outlineShown = true }
+                                                      if shown { helpShown(\.outline) }
                                                   }),
                             onCheck: drew,
                             onCancel: { drawingPad = false })
@@ -410,9 +418,22 @@ struct QuizPlayView: View {
                                    leading: cardOnLeadingSide)
         if kind == .flag {
             asked.outline = FlagOutlines.spec(for: target.country)
+            asked.colourHint = flagHelp[target.id]?.colours ?? false
+            asked.outlineShown = flagHelp[target.id]?.outline ?? false
         }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { question = asked }
         promptFocused = true
+    }
+
+    /// The drawing pad showed the flag's colours or its outline.
+    private func helpShown(_ help: WritableKeyPath<FlagHelpShown, Bool>) {
+        guard var asked = question, asked.picked == nil else { return }
+        var shown = flagHelp[asked.target] ?? FlagHelpShown()
+        shown[keyPath: help] = true
+        flagHelp[asked.target] = shown
+        asked.colourHint = shown.colours
+        asked.outlineShown = shown.outline
+        question = asked
     }
 
     /// Help: the same question, picked from four (half points).
