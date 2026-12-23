@@ -37,14 +37,14 @@ struct MapFeature: Sendable {
     let name: String
     let minZoom: CGFloat
     let labelMinZoom: CGFloat
-    let label: CGPoint
+    var label: CGPoint
     let labelAngle: Angle
     let elevation: Int
-    let path: Path
-    let bounds: CGRect
+    var path: Path
+    var bounds: CGRect
     /// Rivers only: the course cut into short runs with their own bounds,
     /// so a zoomed-in view strokes only the bit of the Amazon on screen.
-    let pieces: [(path: Path, bounds: CGRect)]
+    var pieces: [(path: Path, bounds: CGRect)]
     /// Text drawn for the label (peaks add their height), built once.
     let labelText: String
     /// Quiz reveal rule: who owns the name, and which countries it names.
@@ -54,7 +54,7 @@ struct MapFeature: Sendable {
 /// A landmark pin on the map.
 struct LandmarkPin: Sendable {
     let name: String
-    let point: CGPoint
+    var point: CGPoint
     /// Position in its country's own list (0 = most famous): pins are placed
     /// in this order so famous sites win label space, not alphabetical ones.
     let rank: Int
@@ -99,17 +99,17 @@ final class LabelMemory: @unchecked Sendable {
 /// One country, ready to draw: metadata from the Rust map plus pre-built
 /// SwiftUI paths in map coordinates (Equal Earth, y grows south).
 struct AtlasCountry: Identifiable, Sendable {
-    let meta: CountryMeta
-    let coarse: Path
-    let fine: Path
+    var meta: CountryMeta
+    var coarse: Path
+    var fine: Path
     let facts: CountryFacts?
     /// Capitals in map coordinates; starred when the country is selected.
-    let capitals: [CGPoint]
+    var capitals: [CGPoint]
     /// Box around the largest ring only (the main landmass): France without
     /// French Guiana and Réunion, the Netherlands without the Caribbean,
     /// Russia without the bit of Chukotka across the ±180° line. Used to
     /// fit the map to a quiz and to aim taps at tiny targets.
-    let mainBounds: CGRect
+    var mainBounds: CGRect
     /// This country's famous places, most famous first; pinned on the map
     /// while the country is selected. A site shared with a neighbour
     /// (Victoria Falls) is in both countries' lists.
@@ -150,13 +150,20 @@ final class Atlas: Sendable {
     /// #2, …). Quiz mode pins these on guessed countries; explore mode pins
     /// only the selected country's own list (`AtlasCountry.landmarks`).
     let landmarks: [LandmarkPin]
-    let labelMemory = LabelMemory()
+    let labelMemory: LabelMemory
+    /// The meridian in the middle of this map (0: the usual one), and what
+    /// `spun` (SpinAtlas.swift) needs to draw it around another.
+    let meridian: Double
+    let spin: SpinSource
     /// Biggest first, for placing country names (sorted once, not per frame).
     let countriesByArea: [AtlasCountry]
 
     private init(world: World, countries: [AtlasCountry], outline: Path, graticule: Path,
-                 features: [MapFeature], landmarks: [LandmarkPin]) {
+                 features: [MapFeature], landmarks: [LandmarkPin], spin: SpinSource) {
         self.world = world
+        self.labelMemory = LabelMemory()
+        self.meridian = 0
+        self.spin = spin
         self.countries = countries
         self.countriesByArea = countries.sorted {
             $0.mainBounds.width * $0.mainBounds.height > $1.mainBounds.width * $1.mainBounds.height
@@ -168,10 +175,27 @@ final class Atlas: Sendable {
         self.landmarks = landmarks
     }
 
-    /// Country under a map point. `tolerance` (map units) lets a fingertip
-    /// that just misses a tiny island still select it.
-    func country(at point: CGPoint, tolerance: CGFloat) -> AtlasCountry? {
-        world.countryAt(x: Float(point.x), y: Float(point.y), tolerance: Float(tolerance))
+    /// `base` turned to another meridian: the same places, slid sideways.
+    init(_ base: Atlas, meridian: Double, countries: [AtlasCountry], graticule: Path,
+         features: [MapFeature], landmarks: [LandmarkPin]) {
+        self.world = base.world
+        self.labelMemory = base.labelMemory
+        self.meridian = meridian
+        self.spin = base.spin
+        self.countries = countries
+        self.countriesByArea = base.countriesByArea.map { countries[Int($0.id)] }
+        self.outline = base.outline
+        self.graticule = graticule
+        self.bounds = base.bounds
+        self.features = features
+        self.landmarks = landmarks
+    }
+
+    /// Country under a point of the map centred on `meridian` (the core's
+    /// `country_at_spun`). `tolerance` (map units) lets a fingertip that
+    /// just misses a tiny island still select it.
+    func country(at point: CGPoint, meridian: Double = 0, tolerance: CGFloat) -> AtlasCountry? {
+        world.countryAtSpun(x: Float(point.x), y: Float(point.y), meridian: meridian, tolerance: Float(tolerance))
             .map { countries[Int($0)] }
     }
 
@@ -205,7 +229,8 @@ final class Atlas: Sendable {
             let mentions = MentionIndex(countries: countries)
             // Each feature belongs to the country under its label (for
             // quiz-mode reveals); a little tolerance catches coastal labels.
-            let features = try loadFeatures(bytes: try Data(contentsOf: featuresURL)).enumerated()
+            let physical = try loadFeatures(bytes: try Data(contentsOf: featuresURL))
+            let features = physical.enumerated()
                 .map { i, f in
                     var feature = mapFeature(f, index: i)
                     feature.reveal = NameReveal(
@@ -249,7 +274,8 @@ final class Atlas: Sendable {
                 outline: path(rings: [worldOutline()]),
                 graticule: graticulePath(),
                 features: features,
-                landmarks: landmarks
+                landmarks: landmarks,
+                spin: SpinSource(coarse: coarse, fine: fine, features: features.map { physical[$0.index] })
             )
             mapLog.info("Atlas loaded: \(countries.count) countries in \(Date.now.timeIntervalSince(start), format: .fixed(precision: 2)) s")
             return atlas
