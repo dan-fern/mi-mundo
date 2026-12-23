@@ -119,6 +119,8 @@ struct QuizResultLegend: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.regularMaterial, in: .rect(cornerRadius: 20))
+        // Bigger than this, a column of five would hide the country asked.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Key: " + results.map(\.word).joined(separator: ", "))
     }

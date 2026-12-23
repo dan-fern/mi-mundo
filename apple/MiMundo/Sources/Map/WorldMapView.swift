@@ -738,7 +738,7 @@ struct MapCanvas: View, Animatable {
             map.fill(path, with: .color(quizHighlight ? Self.quizHighlightFill : Self.highlight),
                      style: FillStyle(eoFill: true))
             map.stroke(path, with: .color(quizHighlight ? Self.quizHighlightEdge : Self.highlightEdge),
-                       lineWidth: (quizHighlight ? 6 : 3) * hairline)
+                       style: StrokeStyle(lineWidth: (quizHighlight ? 5 : 3) * hairline, lineJoin: .round))
             // Tiny countries (a few points across): add a ring so the
             // selection is visible at all.
             let box = selection.ringBounds.applying(toScreen)
