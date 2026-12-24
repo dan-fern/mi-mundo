@@ -11,6 +11,8 @@ import SwiftData
 ///   and a one-country quiz about France asking name, capital and flag.
 /// - `-uiTestTwoCountries` (with `-uiTestSeed`): the quiz is about France
 ///   and Spain, so two countries are still to find.
+/// - `-uiTestLongTitle` (with `-uiTestSeed`): the quiz has a long title, so
+///   kid home's button gets wider once the quiz is started.
 /// - `-uiTestVoiceOver`: the map lists its countries as if VoiceOver were on
 ///   (off otherwise, so other tests don't see the extra elements).
 /// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
@@ -19,14 +21,20 @@ import SwiftData
 ///   quiz too, and scored 0, so Kit's board has a kid vs. grown-ups tile.
 /// - `-uiTestStats` (with `-uiTestSeed`): Kit has played a Balkans quiz three
 ///   times on each of two days, with misses, retakes and a mix-up.
+/// - `-uiTestLongNames` (with `-uiTestSeed`): the quiz is about the Democratic
+///   Republic of the Congo and asks for a language too, for cards that need
+///   a lot of room. With `-uiTestTwoCountries` it's about the Central
+///   African Republic as well.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
     static let rewardsFlag = "-uiTestRewards"
     static let voiceOverFlag = "-uiTestVoiceOver"
     static let twoCountriesFlag = "-uiTestTwoCountries"
+    static let longTitleFlag = "-uiTestLongTitle"
     static let versusFlag = "-uiTestVersus"
     static let statsFlag = "-uiTestStats"
+    static let longNamesFlag = "-uiTestLongNames"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
@@ -94,11 +102,16 @@ enum UITestLaunch {
         context.saveOrRollback("seed profiles")
 
         var draft = QuizDraft()
-        draft.title = "France test"
+        draft.title = CommandLine.arguments.contains(longTitleFlag)
+            ? "Countries of western Europe and the islands" : "France test"
         draft.countryIDs = two ? ["FRA", "ESP"] : ["FRA"]
         draft.asksName = true
         draft.asksCapital = true
         draft.asksFlag = true
+        if CommandLine.arguments.contains(longNamesFlag) {
+            draft.countryIDs = two ? ["COD", "CAF"] : ["COD"]
+            draft.asksLanguage = true
+        }
         QuizQueue.add(draft, by: parent, in: context)
     }
 

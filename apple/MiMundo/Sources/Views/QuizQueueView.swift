@@ -11,6 +11,7 @@ private let queuedQuizzes = FetchDescriptor<QuizSet>(
 /// "Quiz of the day" on the parent home: today's quiz and a way into the queue.
 struct QuizOfTheDaySection: View {
     let parent: Profile
+    let onPlay: (QuizSet) -> Void
 
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
@@ -27,7 +28,7 @@ struct QuizOfTheDaySection: View {
                 QuizRow(quiz: today, badge: .today)
                 // Parents take the same quiz as the kids (§3.8); their
                 // sittings never move the queue on.
-                TodayQuizButton(profile: parent, prominent: false)
+                TodayQuizButton(profile: parent, prominent: false, onPlay: onPlay)
             } else {
                 Text("No quiz today. Add one to the queue.")
                     .foregroundStyle(.secondary)
