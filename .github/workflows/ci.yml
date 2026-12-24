@@ -312,8 +312,9 @@ jobs:
       # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
       # that fails twice still fails the job.
       # The test tool sometimes stops for good in the middle of a test: past
-      # four minutes the test is ended and retried instead of using up the
-      # job's time. All of them together take 8 to 12.
+      # four minutes the test is ended, so the job fails with that test's name
+      # instead of using up its time. (Tried locally, a test ended this way did
+      # not get the retry.) All of them together take 8 to 12.
       - name: UI smoke tests on iPad simulator (flag pad)
         if: github.event_name == 'pull_request' && steps.ui.outputs.all != 'true'
         run: |

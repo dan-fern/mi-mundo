@@ -23,7 +23,8 @@ import SwiftData
 ///   times on each of two days, with misses, retakes and a mix-up.
 /// - `-uiTestLongNames` (with `-uiTestSeed`): the quiz is about the Democratic
 ///   Republic of the Congo and asks for a language too, for cards that need
-///   a lot of room.
+///   a lot of room. With `-uiTestTwoCountries` it's about the Central
+///   African Republic as well.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
@@ -108,7 +109,7 @@ enum UITestLaunch {
         draft.asksCapital = true
         draft.asksFlag = true
         if CommandLine.arguments.contains(longNamesFlag) {
-            draft.countryIDs = ["COD"]
+            draft.countryIDs = two ? ["COD", "CAF"] : ["COD"]
             draft.asksLanguage = true
         }
         QuizQueue.add(draft, by: parent, in: context)
