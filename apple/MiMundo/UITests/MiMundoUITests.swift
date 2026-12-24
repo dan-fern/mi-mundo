@@ -39,6 +39,22 @@ final class MiMundoUITests: XCTestCase {
         element.tap()
     }
 
+    /// Taps an element that may be moving, once it has stayed put for a second.
+    private func tapOnceStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: patient), "Missing: \(element)", file: file, line: line)
+        let deadline = Date.now.addingTimeInterval(patient)
+        var frame = element.frame
+        var still = Date.now
+        while Date.now.timeIntervalSince(still) < 1, Date.now < deadline {
+            let now = element.frame
+            if now != frame {
+                frame = now
+                still = .now
+            }
+        }
+        element.tap()
+    }
+
     private func enterPIN(_ pin: String, in app: XCUIApplication) {
         for digit in pin { tap(app.buttons[String(digit)]) }
     }
@@ -106,7 +122,9 @@ final class MiMundoUITests: XCTestCase {
         let kidName = app.textFields["Kid's name"]
         tap(kidName)
         kidName.typeText("Kit")
-        tap(app.buttons["Add"])
+        // The keyboard sometimes hides and comes back here, moving the sheet,
+        // and a tap on Add as it moves is lost.
+        tapOnceStill(app.buttons["Add"])
         XCTAssertTrue(app.staticTexts["Kit"].waitForExistence(timeout: patient))
 
         tap(app.buttons["Switch player"])
@@ -458,5 +476,169 @@ final class MiMundoUITests: XCTestCase {
         let archived = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Archived'")).firstMatch
         XCTAssertTrue(archived.waitForExistence(timeout: patient), "No Archived section")
         XCTAssertTrue(app.buttons["Restore"].waitForExistence(timeout: patient), "Kit isn't listed as archived")
+    }
+
+    // Main and nightly only, with the next two: at the largest text size the
+    // question card's buttons are in view on every kind of question, long
+    // names included, and so is the verdict after an answer.
+    func testQuizButtonStaysInViewAtTheLargestTextInLandscape() {
+        let app = startLongNamesQuiz(.landscapeLeft, twoCountries: true)
+        for _ in ["name", "capital", "language"] { answerCheckingTheCard(app) }
+
+        // The flag, drawn.
+        assertInView(app.buttons["Start drawing"], in: app)
+        tap(app.buttons["Start drawing"])
+        let canvas = app.otherElements["Drawing canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: patient))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        tap(app.buttons["Check my flag"])
+        assertVerdictIsAbove(app.buttons["Done"], in: app)
+        assertRightFlagIsAbove(app.buttons["Done"], in: app)
+        app.buttons["Done"].tap()
+
+        // The second country has less room: the key to the results is on
+        // screen now, under the top bar.
+        tap(app.buttons["Find one for me"])
+        for _ in ["name", "capital", "language"] { answerCheckingTheCard(app) }
+        pickAFlagFromFour(app)
+        app.buttons["Done"].tap()
+        assertEndScreenButtonsInView(app)
+    }
+
+    func testQuizButtonStaysInViewAtTheLargestTextInPortrait() {
+        let app = startLongNamesQuiz(.portrait)
+        for _ in ["name", "capital", "language"] { answerCheckingTheCard(app) }
+        pickAFlagFromFour(app)
+        app.buttons["Done"].tap()
+        assertEndScreenButtonsInView(app)
+    }
+
+    // A card that fits in portrait is too tall for landscape: after a turn it
+    // has to shrink, and show the verdict again.
+    func testQuizButtonStaysInViewWhenTheIPadTurnsAfterAnAnswer() {
+        let app = startLongNamesQuiz(.portrait)
+        for _ in ["name", "capital", "language"] {
+            answerCheckingTheCard(app, thenNext: false)
+            let next = app.buttons["Next question"]
+            for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+                turn(app, to: orientation)
+                assertInView(app.buttons["Stop the quiz"], in: app)
+                assertVerdictIsAbove(next, in: app)
+            }
+            next.tap()
+        }
+    }
+
+    /// The flag question, picked from four. It ignores taps for a moment at first.
+    private func pickAFlagFromFour(_ app: XCUIApplication) {
+        let pickFromFour = app.buttons["Pick it from four instead, half points"]
+        assertInView(pickFromFour, in: app)
+        assertInView(app.buttons["Start drawing"], in: app)
+        Thread.sleep(forTimeInterval: 1)
+        pickFromFour.tap()
+        assertInView(app.buttons["Pick an answer"], in: app)
+        tap(app.buttons["Flag 1"])
+        tap(app.buttons["Check my answer"])
+        assertVerdictIsAbove(app.buttons["Done"], in: app)
+        assertRightFlagIsAbove(app.buttons["Done"], in: app)
+    }
+
+    /// Its own launch: the largest text size, and a quiz with long names.
+    private func startLongNamesQuiz(_ orientation: UIDeviceOrientation, twoCountries: Bool = false) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-uiTestSeed", "-uiTestLongNames",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        if twoCountries { app.launchArguments.append("-uiTestTwoCountries") }
+        app.launch()
+        tap(app.buttons["Kit"])
+        XCTAssertTrue(app.buttons["boardButton"].waitForExistence(timeout: patient))
+        turn(app, to: orientation)
+        tap(app.buttons["Play today's quiz"])
+        tap(app.buttons["Find one for me"])
+        return app
+    }
+
+    private func turn(_ app: XCUIApplication, to orientation: UIDeviceOrientation,
+                      file: StaticString = #filePath, line: UInt = #line) {
+        XCUIDevice.shared.orientation = orientation
+        let deadline = Date.now.addingTimeInterval(patient)
+        var turned = false
+        while !turned, Date.now < deadline {
+            let window = app.windows.firstMatch.frame
+            turned = (window.width > window.height) == orientation.isLandscape
+        }
+        XCTAssertTrue(turned, "The iPad didn't turn", file: file, line: line)
+    }
+
+    /// Answers a question in words with its first answer, right or wrong.
+    private func answerCheckingTheCard(_ app: XCUIApplication, thenNext: Bool = true) {
+        assertInView(app.buttons["Pick an answer"], in: app)
+        let answers = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Read ' AND label != 'Read the question'"))
+        let first = String(answers.element(boundBy: 0).label.dropFirst("Read ".count))
+        tap(app.scrollViews.buttons[first])
+        let check = app.buttons["Check my answer"]
+        assertInView(check, in: app)
+        check.tap()
+        let next = app.buttons["Next question"]
+        assertVerdictIsAbove(next, in: app)
+        if thenNext { next.tap() }
+    }
+
+    private func assertInView(_ button: XCUIElement, in app: XCUIApplication,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(button.waitForExistence(timeout: patient), "Missing: \(button)", file: file, line: line)
+        // The card may still be sliding in or growing.
+        let deadline = Date.now.addingTimeInterval(5)
+        let window = app.windows.firstMatch.frame
+        while !window.contains(button.frame), Date.now < deadline {}
+        XCTAssertTrue(window.contains(button.frame), "\(button.frame) isn't inside \(window)", file: file, line: line)
+        XCTAssertTrue(button.isHittable, file: file, line: line)
+    }
+
+    /// The button is in view, and the whole verdict can be read above it,
+    /// without scrolling.
+    private func assertVerdictIsAbove(_ button: XCUIElement, in app: XCUIApplication,
+                                      file: StaticString = #filePath, line: UInt = #line) {
+        assertInView(button, in: app, file: file, line: line)
+        let verdict = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS 'Good try!' OR label CONTAINS 'Yes!'"))
+        assertOneInTheScrollingPart(verdict, "verdict", in: app, file: file, line: line)
+    }
+
+    /// The flag that was asked for is in view too: in the answers or beside
+    /// the drawing, or by the verdict when those have scrolled away.
+    private func assertRightFlagIsAbove(_ button: XCUIElement, in app: XCUIApplication,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        let flags = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS 'the right answer' OR label BEGINSWITH 'The right flag' OR label BEGINSWITH 'The flag of'"))
+        // A flag picked right needs no second look.
+        let right = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Yes!'")).firstMatch
+        if !right.exists { assertOneInTheScrollingPart(flags, "right flag", in: app, file: file, line: line) }
+    }
+
+    /// One of these is wholly inside the card's scrolling part, once the card
+    /// has stopped growing and has moved down.
+    private func assertOneInTheScrollingPart(_ query: XCUIElementQuery, _ what: String, in app: XCUIApplication,
+                                             file: StaticString, line: UInt) {
+        XCTAssertTrue(query.firstMatch.waitForExistence(timeout: patient), "No \(what)", file: file, line: line)
+        let part = app.scrollViews.containing(.button, identifier: "Read the question").firstMatch
+        let deadline = Date.now.addingTimeInterval(5)
+        var seen = false
+        var frames: [CGRect] = []
+        while !seen, Date.now < deadline {
+            let room = part.frame.insetBy(dx: 0, dy: -1)
+            frames = query.allElementsBoundByIndex.map(\.frame)
+            seen = frames.contains { room.contains($0) }
+        }
+        XCTAssertTrue(seen, "The \(what) \(frames) isn't all inside \(part.frame)", file: file, line: line)
+    }
+
+    private func assertEndScreenButtonsInView(_ app: XCUIApplication,
+                                              file: StaticString = #filePath, line: UInt = #line) {
+        assertInView(app.buttons["See my map"], in: app, file: file, line: line)
+        assertInView(app.buttons["Done"], in: app, file: file, line: line)
     }
 }

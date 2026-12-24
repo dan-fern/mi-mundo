@@ -311,6 +311,10 @@ jobs:
       # A failed UI test gets one retry: the simulator sometimes loses the app
       # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
       # that fails twice still fails the job.
+      # The test tool sometimes stops for good in the middle of a test: past
+      # four minutes the test is ended, so the job fails with that test's name
+      # instead of using up its time. (Tried locally, a test ended this way did
+      # not get the retry.) All of them together take 8 to 12.
       - name: UI smoke tests on iPad simulator (flag pad)
         if: github.event_name == 'pull_request' && steps.ui.outputs.all != 'true'
         run: |
@@ -325,6 +329,8 @@ jobs:
             -only-testing:MiMundoUITests/MiMundoUITests/testKidOpensTheirPersonalBoard \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 240 \
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
@@ -339,8 +345,15 @@ jobs:
             -only-testing:MiMundoUITests \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 240 \
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
+
+      # So a UI test that gets near the four-minute limit is noticed in time.
+      - name: Show how long the UI tests took
+        if: ${{ !cancelled() }}
+        run: python3 -I tools/show-test-times.py build/MiMundoUITests.xcresult
 
       # `-quiet` leaves the assertion out of the log, so read it from the
       # result bundles: no 150 MB download to see why a test failed.

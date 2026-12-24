@@ -120,7 +120,8 @@ if [[ $UI == 1 ]]; then
   ONLY=($(ci_script "$SMOKE" | grep -o -- '-only-testing:[^ ]*'))
   printf '    %s\n' "${ONLY[@]##*/}"
   xcodebuild test-without-building "${XCODE[@]}" "${ONLY[@]}" \
-    -retry-tests-on-failure -test-iterations 2
+    -retry-tests-on-failure -test-iterations 2 \
+    -test-timeouts-enabled YES -maximum-test-execution-time-allowance 240
   echo "check.sh: all PR checks passed (${#ONLY[@]} UI tests)"
 else
   echo "check.sh: PR checks passed, UI tests skipped (--no-ui)"

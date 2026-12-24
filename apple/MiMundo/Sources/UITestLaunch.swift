@@ -21,6 +21,10 @@ import SwiftData
 ///   quiz too, and scored 0, so Kit's board has a kid vs. grown-ups tile.
 /// - `-uiTestStats` (with `-uiTestSeed`): Kit has played a Balkans quiz three
 ///   times on each of two days, with misses, retakes and a mix-up.
+/// - `-uiTestLongNames` (with `-uiTestSeed`): the quiz is about the Democratic
+///   Republic of the Congo and asks for a language too, for cards that need
+///   a lot of room. With `-uiTestTwoCountries` it's about the Central
+///   African Republic as well.
 enum UITestLaunch {
     static let flag = "-uiTesting"
     static let seedFlag = "-uiTestSeed"
@@ -30,6 +34,7 @@ enum UITestLaunch {
     static let longTitleFlag = "-uiTestLongTitle"
     static let versusFlag = "-uiTestVersus"
     static let statsFlag = "-uiTestStats"
+    static let longNamesFlag = "-uiTestLongNames"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
@@ -103,6 +108,10 @@ enum UITestLaunch {
         draft.asksName = true
         draft.asksCapital = true
         draft.asksFlag = true
+        if CommandLine.arguments.contains(longNamesFlag) {
+            draft.countryIDs = two ? ["COD", "CAF"] : ["COD"]
+            draft.asksLanguage = true
+        }
         QuizQueue.add(draft, by: parent, in: context)
     }
 

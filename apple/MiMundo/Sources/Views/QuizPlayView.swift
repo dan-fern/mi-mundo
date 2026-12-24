@@ -179,6 +179,10 @@ struct QuizPlayView: View {
                 .padding(.vertical, 20)
                 .padding(.leading, question.leading ? 100 : 20)
                 .padding(.trailing, 20)
+                // A card still sized for portrait must not stretch the screen
+                // as the iPad turns: the top bar would be pushed up, and the
+                // room for the card measured from that, so it stayed too tall.
+                .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
             }
 
             if nothingToAsk {
@@ -617,12 +621,15 @@ struct QuestionCard: View {
     let onNext: () -> Void
     let onUseChoices: () -> Void
     let onStartDrawing: () -> Void
-    /// The most height the card may take; taller content scrolls.
+    /// The most height the card may take; taller content scrolls, above the button.
     let maxHeight: CGFloat
 
     @State private var contentHeight: CGFloat = 0
+    @State private var buttonHeight: CGFloat = 0
+    @State private var moreBelow = false
     @AccessibilityFocusState private var verdictFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Tapping an answer only selects it; "Check my answer" sends it, so a
     /// stray tap can't answer (beta feedback). Reset with each question (the
@@ -690,60 +697,79 @@ struct QuestionCard: View {
 
     private var asksForAPick: Bool { question.picked == nil && !question.isFreehand }
 
+    /// The verdict's id, to scroll to it.
+    private static let verdictID = "verdict"
+
+    /// The content doesn't fit above the button, so it scrolls.
+    private var scrolls: Bool { contentHeight + buttonHeight > maxHeight }
+
+    /// When to move down to the verdict: as it comes in, and when the room
+    /// for the card changes under it (the iPad turned).
+    private struct VerdictMove: Equatable {
+        let picked: String?
+        let maxHeight: CGFloat
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                // Side by side, large text would leave the words a narrow column.
-                if typeSize.isAccessibilitySize {
-                    HStack(alignment: .top, spacing: 12) { promptAids }
-                    promptText
-                } else {
-                    HStack(alignment: .top, spacing: 12) {
-                        promptAids
-                        promptText
-                        Spacer(minLength: 0)
+        // The buttons are under the scrolling part, not in it: at large text
+        // they were below the fold, and a kid couldn't know they were there.
+        VStack(spacing: 0) {
+            ScrollViewReader { scroller in
+                ScrollView {
+                    content
+                        .padding([.horizontal, .top], 24)
+                        .padding(.bottom, 8)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { scroll in
+                    // Not for the last few points, which are only padding.
+                    scroll.contentSize.height - scroll.visibleRect.maxY > 9
+                } action: { _, more in
+                    moreBelow = more
+                }
+                // Fades out, with an arrow, while there is more below: or the
+                // card would look complete with some answers out of sight.
+                .mask {
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: moreBelow ? 48 : 0)
                     }
                 }
-
-                if question.isFreehand {
-                    FreehandPanel(country: country, result: question.freehand,
-                                  onStart: onStartDrawing, onUseChoices: onUseChoices)
-                } else if question.kind == .flag {
-                    flagGrid
-                } else {
-                    wordChoices
-                }
-
-                if asksForAPick {
-                    Button {
-                        if let selected { onPick(selected) }
-                    } label: {
-                        Text(selected == nil ? "Pick an answer" : "Check my answer")
-                            .font(.title3.bold())
-                            .frame(maxWidth: .infinity, minHeight: 52)
+                .overlay(alignment: .bottom) {
+                    if moreBelow {
+                        Image(systemName: "chevron.compact.down")
+                            .font(.largeTitle.bold())
+                            .foregroundStyle(.secondary)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    .disabled(selected == nil)
                 }
-
-                if question.picked != nil {
-                    verdict
-                    Button(action: onNext) {
-                        Text(isLastForCountry ? "Done" : "Next question")
-                            .font(.title3.bold())
-                            .frame(maxWidth: .infinity, minHeight: 52)
+                // The verdict comes in under the answers: if it doesn't fit,
+                // move down to it, or "Next" would skip past it unseen.
+                .task(id: VerdictMove(picked: question.picked, maxHeight: maxHeight)) {
+                    guard question.picked != nil else { return }
+                    // Once the card has stopped growing (`.snappy`, half a
+                    // second): before that the scroll stops short.
+                    try? await Task.sleep(for: .milliseconds(550))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        scroller.scrollTo(Self.verdictID, anchor: .bottom)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
                 }
             }
-            .padding(24)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            buttons
+                // Their words wrap rather than being cut short.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+                .padding([.horizontal, .bottom], 24)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonHeight = $0 }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        // As tall as its content, up to the space there is; then it scrolls.
-        .frame(height: min(contentHeight, maxHeight))
+        // As tall as its content, up to the space there is; then the part
+        // above the button scrolls. The limit is on the whole card: too tall
+        // even for a moment, it would push the quiz's top bar up.
+        .frame(height: min(contentHeight + buttonHeight, maxHeight))
         .frame(maxWidth: 420)
         .onChange(of: question.picked) { _, picked in
             // The confirm button just went away: take VoiceOver to the verdict.
@@ -752,6 +778,96 @@ struct QuestionCard: View {
         .background(.regularMaterial, in: .rect(cornerRadius: 28))
         .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Side by side, large text would leave the words a narrow column.
+            if typeSize.isAccessibilitySize {
+                HStack(alignment: .top, spacing: 12) { promptAids }
+                promptText
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    promptAids
+                    promptText
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if question.isFreehand {
+                // Drawn: the drawing beside the real flag.
+                if question.freehand != nil { freehandPanel }
+            } else if question.kind == .flag {
+                flagGrid
+            } else {
+                wordChoices
+            }
+
+            if question.picked != nil {
+                VStack(alignment: .leading, spacing: 12) {
+                    verdict
+                    // The real flag is further up, out of sight once the card
+                    // has moved down to the verdict.
+                    if scrolls, question.kind == .flag, !question.isRight { rightFlag }
+                }
+                .id(Self.verdictID)
+            }
+        }
+    }
+
+    private var freehandPanel: some View {
+        FreehandPanel(country: country, result: question.freehand,
+                      onStart: onStartDrawing, onUseChoices: onUseChoices)
+    }
+
+    /// The flag that was asked for, small, to go with the verdict.
+    @ViewBuilder
+    private var rightFlag: some View {
+        if let flag = country.flagAsset {
+            HStack(spacing: 12) {
+                Image(flag)
+                    .resizable()
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .frame(width: 96)
+                    .clipShape(.rect(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.black.opacity(0.3)))
+                Text(country.name)
+                    .font(.footnote.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("The right flag, \(country.nameInSentence)")
+        }
+    }
+
+    /// The card's bottom button: check the answer, then go on. A flag still
+    /// to draw has two: draw it, or pick it from four.
+    @ViewBuilder
+    private var buttons: some View {
+        if question.isFreehand, question.picked == nil {
+            freehandPanel
+        } else if asksForAPick {
+            Button {
+                if let selected { onPick(selected) }
+            } label: {
+                buttonLabel(selected == nil ? "Pick an answer" : "Check my answer")
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: 16))
+            .disabled(selected == nil)
+        } else {
+            Button(action: onNext) {
+                buttonLabel(isLastForCountry ? "Done" : "Next question")
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.roundedRectangle(radius: 16))
+        }
+    }
+
+    private func buttonLabel(_ words: String) -> some View {
+        Text(words)
+            .font(.title3.bold())
+            .frame(maxWidth: .infinity, minHeight: 52)
     }
 
     /// Read-aloud, and the country's flag where it gives nothing away.
