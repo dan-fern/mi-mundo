@@ -11,6 +11,8 @@ import SwiftData
 ///   and a one-country quiz about France asking name, capital and flag.
 /// - `-uiTestTwoCountries` (with `-uiTestSeed`): the quiz is about France
 ///   and Spain, so two countries are still to find.
+/// - `-uiTestLongTitle` (with `-uiTestSeed`): the quiz has a long title, so
+///   kid home's button gets wider once the quiz is started.
 /// - `-uiTestVoiceOver`: the map lists its countries as if VoiceOver were on
 ///   (off otherwise, so other tests don't see the extra elements).
 /// - `-uiTestRewards` (with `-uiTestSeed`): also two rewards, a 15-point
@@ -25,6 +27,7 @@ enum UITestLaunch {
     static let rewardsFlag = "-uiTestRewards"
     static let voiceOverFlag = "-uiTestVoiceOver"
     static let twoCountriesFlag = "-uiTestTwoCountries"
+    static let longTitleFlag = "-uiTestLongTitle"
     static let versusFlag = "-uiTestVersus"
     static let statsFlag = "-uiTestStats"
 
@@ -94,7 +97,8 @@ enum UITestLaunch {
         context.saveOrRollback("seed profiles")
 
         var draft = QuizDraft()
-        draft.title = "France test"
+        draft.title = CommandLine.arguments.contains(longTitleFlag)
+            ? "Countries of western Europe and the islands" : "France test"
         draft.countryIDs = two ? ["FRA", "ESP"] : ["FRA"]
         draft.asksName = true
         draft.asksCapital = true

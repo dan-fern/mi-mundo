@@ -1232,21 +1232,26 @@ enum QuizWorth {
 
 /// The way into today's quiz, for a kid's top bar or the parent home.
 /// Shows nothing when there is no quiz today.
+/// The quiz itself is opened by the screen the button is on: in a kid's top
+/// bar the button exists once per ViewThatFits layout, so state kept here
+/// would be lost (closing the quiz) whenever the bar switches layout: when
+/// the iPad turns, or as the button's own words change.
 struct TodayQuizButton: View {
     let profile: Profile
     var prominent = true
     var compact = false
+    let onPlay: (QuizSet) -> Void
 
     @Environment(\.modelContext) private var context
     @Query(FetchDescriptor<QuizSet>(predicate: #Predicate { $0.removedAt == nil })) private var quizzes: [QuizSet]
     @Query private var records: [QueueRecord]
     @Query private var attempts: [QuizAttempt]
-    @State private var playing: QuizSet?
 
-    init(profile: Profile, prominent: Bool = true, compact: Bool = false) {
+    init(profile: Profile, prominent: Bool = true, compact: Bool = false, onPlay: @escaping (QuizSet) -> Void) {
         self.profile = profile
         self.prominent = prominent
         self.compact = compact
+        self.onPlay = onPlay
         let id = profile.id
         _attempts = Query(filter: #Predicate<QuizAttempt> { $0.profileID == id })
     }
@@ -1268,7 +1273,7 @@ struct TodayQuizButton: View {
             let title = unfinished ? "Keep going" : finished == 0 ? "Today's quiz" : "Play again"
             let detail = unfinished ? today.title : QuizWorth.short(forAttempt: finished + 1)
             Button {
-                playing = today
+                onPlay(today)
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 0) {
@@ -1289,9 +1294,6 @@ struct TodayQuizButton: View {
             .buttonBorderShape(.capsule)
             .accessibilityLabel(unfinished ? "Keep going with today's quiz" : finished == 0 ? "Play today's quiz" : "Play today's quiz again")
             .accessibilityValue(detail)
-            .fullScreenCover(item: $playing) { quiz in
-                QuizPlayView(quiz: quiz, profile: profile)
-            }
         }
     }
 }

@@ -12,15 +12,24 @@ final class MiMundoUITests: XCTestCase {
     }
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
-                        versus: Bool = false, stats: Bool = false, voiceOver: Bool = false) -> XCUIApplication {
+                        versus: Bool = false, stats: Bool = false, voiceOver: Bool = false,
+                        longTitle: Bool = false, textSize: String? = nil) -> XCUIApplication {
         // A test that failed mid-turn leaves the iPad in landscape.
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
-            + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
-            + (versus ? ["-uiTestVersus"] : [])
-            + (stats ? ["-uiTestStats"] : [])
-            + (voiceOver ? ["-uiTestVoiceOver"] : [])
+        // One at a time: CI's older Xcode gives up on them as one long sum.
+        var arguments: [String] = ["-uiTesting"]
+        if seeded { arguments.append("-uiTestSeed") }
+        if rewards { arguments.append("-uiTestRewards") }
+        if twoCountries { arguments += ["-uiTestTwoCountries", "-uiTestVoiceOver"] }
+        if versus { arguments.append("-uiTestVersus") }
+        if stats { arguments.append("-uiTestStats") }
+        if voiceOver { arguments.append("-uiTestVoiceOver") }
+        if longTitle { arguments.append("-uiTestLongTitle") }
+        if let textSize {
+            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)"]
+        }
+        app.launchArguments = arguments
         app.launch()
         return app
     }
@@ -189,6 +198,74 @@ final class MiMundoUITests: XCTestCase {
 
         first.tap() // activating it asks its question, like tapping the map
         XCTAssertTrue(app.buttons["Pick an answer"].waitForExistence(timeout: patient))
+    }
+
+    // Main and nightly only: at large text kid home's top bar is compact in
+    // portrait and full in landscape. A turn that switches it must not close
+    // the quiz over it, or lose the question and the answer picked so far.
+    func testQuizStaysOpenWhenTheIPadTurns() {
+        // Points and a long title: too wide for portrait by a good margin.
+        let app = launch(seeded: true, rewards: true, longTitle: true, textSize: "XXXL")
+        tap(app.buttons["Kit"])
+        let board = app.buttons["boardButton"]
+        XCTAssertTrue(board.waitForExistence(timeout: patient))
+        assertTopBarSwitches(app)
+
+        tap(app.buttons["Play today's quiz"])
+        tap(app.buttons["Find one for me"])
+        let question = app.staticTexts["Which country is this?"]
+        let choice = app.scrollViews.buttons["France"]
+        tap(choice)
+        XCTAssertTrue(app.buttons["Check my answer"].waitForExistence(timeout: patient))
+        turnBothWays(app, showing: question)
+        XCTAssertTrue(choice.isSelected, "The answer picked before the turn is still picked")
+        XCTAssertTrue(app.buttons["Check my answer"].isEnabled)
+        app.buttons["Check my answer"].tap()
+
+        // Its result card stays too.
+        let verdict = app.buttons["France, the right answer"]
+        XCTAssertTrue(verdict.waitForExistence(timeout: patient))
+        turnBothWays(app, showing: verdict)
+        XCTAssertTrue(app.buttons["Next question"].exists)
+
+        // With the words it had during the quiz ("Keep going" and the title).
+        tap(app.buttons["Stop the quiz"])
+        tap(app.buttons["Stop for now"])
+        XCTAssertTrue(app.buttons["Keep going with today's quiz"].waitForExistence(timeout: patient))
+        assertTopBarSwitches(app)
+    }
+
+    /// Kid home's top bar is compact in portrait and full in landscape.
+    /// Without that, turning over it would prove nothing.
+    private func assertTopBarSwitches(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let board = app.buttons["boardButton"]
+        let compact = board.frame.width
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let deadline = Date.now.addingTimeInterval(patient)
+        while board.frame.width <= compact + 20, Date.now < deadline {}
+        XCTAssertGreaterThan(board.frame.width, compact + 20, "The top bar should be full in landscape",
+                             file: file, line: line)
+        turnBothWays(app, showing: board, file: file, line: line)
+    }
+
+    // Main and nightly only: starting a quiz changes kid home's button to
+    // "Keep going" and the quiz's title. When that makes the top bar switch
+    // to compact, the quiz that was just opened must stay open.
+    func testQuizWithALongTitleStaysOpen() {
+        let app = launch(seeded: true, longTitle: true, textSize: "L")
+        tap(app.buttons["Kit"])
+        let board = app.buttons["boardButton"]
+        XCTAssertTrue(board.waitForExistence(timeout: patient))
+        let full = board.frame.width
+        tap(app.buttons["Play today's quiz"])
+        tap(app.buttons["Find one for me"])
+        XCTAssertTrue(app.staticTexts["Which country is this?"].waitForExistence(timeout: patient))
+
+        // Without the switch this test would prove nothing.
+        tap(app.buttons["Stop the quiz"])
+        tap(app.buttons["Stop for now"])
+        XCTAssertTrue(app.buttons["Keep going with today's quiz"].waitForExistence(timeout: patient))
+        XCTAssertLessThan(board.frame.width, full - 20, "The top bar should have become compact")
     }
 
     // 3. The freehand pad: open, draw, "Check my flag" visible and tappable.
