@@ -277,7 +277,7 @@ struct WorldMapView: View {
     }
 
     /// Where the zoom buttons sit (bottom left), so labels avoid them.
-    static func controlsRect(in size: CGSize) -> CGRect {
+    nonisolated static func controlsRect(in size: CGSize) -> CGRect {
         // 56 pt buttons, 12 pt apart, 20 pt padding (+12 pt more below).
         let button: CGFloat = 56
         let width: CGFloat = button + 40
@@ -783,10 +783,9 @@ struct MapCanvas: View, Animatable {
             case .picked:
                 map.stroke(path, with: .color(Self.pickedEdge),
                            style: StrokeStyle(lineWidth: 2.5 * hairline, dash: [6 * hairline, 4 * hairline]))
-                // Too small to see: the same edge, as a ring around it.
-                let box = country.ringBounds.applying(toScreen)
-                if Self.isSpeck(box) {
-                    let ring = Path(ellipseIn: CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34))
+                // Small: the same edge, as a ring around it.
+                if let around = Self.pickedRing(country.ringBounds.applying(toScreen)) {
+                    let ring = Path(ellipseIn: around)
                     context.stroke(ring, with: .color(.white), lineWidth: 5)
                     context.stroke(ring, with: .color(Self.pickedEdge), style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
                 }
@@ -801,7 +800,7 @@ struct MapCanvas: View, Animatable {
                        style: StrokeStyle(lineWidth: 3 * hairline, lineJoin: .round))
             // Tiny targets (islands, city states) get a ring to aim at.
             let box = country.ringBounds.applying(toScreen)
-            if Self.isSpeck(box) {
+            if max(box.width, box.height) < 18 {
                 let ring = CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34)
                 context.stroke(Path(ellipseIn: ring), with: .color(.white), lineWidth: 5)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.todoEdge), lineWidth: 3)
@@ -839,8 +838,14 @@ struct MapCanvas: View, Animatable {
         drawMarkersAndLabels(features, in: &context, visible: visible)
     }
 
-    /// A country this small on screen gets a ring to find it by.
-    private static func isSpeck(_ box: CGRect) -> Bool { max(box.width, box.height) < 18 }
+    /// The ring around a wrongly picked country, if it's small on screen: its
+    /// name goes under the ring, as it would cover the country itself.
+    nonisolated static func pickedRing(_ box: CGRect) -> CGRect? {
+        let longest = max(box.width, box.height)
+        guard longest < 36 else { return nil }
+        let side = max(34, longest + 14)
+        return CGRect(x: box.midX - side / 2, y: box.midY - side / 2, width: side, height: side)
+    }
 
     // MARK: Physical features
 
@@ -943,8 +948,7 @@ struct MapCanvas: View, Animatable {
                 // Too small to label at this zoom (tiny islands): skip.
                 guard picked || max(box.width, box.height) > 18 else { continue }
                 var at = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
-                // Under its ring, not across it.
-                if picked, Self.isSpeck(box) { at = CGPoint(x: box.midX, y: box.midY + 32) }
+                if picked, let ring = Self.pickedRing(box) { at = CGPoint(x: ring.midX, y: ring.maxY + 15) }
                 let isChosen = chosen.contains(country.id)
                 let text = Text(country.name)
                     .font(.subheadline.weight(isChosen ? .heavy : .semibold))

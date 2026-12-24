@@ -154,7 +154,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
   | To learn | under half right or nearly, but something | orange |
   | All wrong | nothing right or nearly | red |
 - **After a wrong name or flag**, the country that was picked is outlined and
-  named on the map until Next, with a ring if it's tiny. (Capitals and
+  named on the map until Next, with a ring if it's small. (Capitals and
   languages mark none.) If it isn't clearly on screen (less than two thirds
   of its main landmass shows, because it's far off or under the card), the
   **map moves to show both countries** in the space the card leaves, zooming

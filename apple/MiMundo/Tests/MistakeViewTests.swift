@@ -71,6 +71,16 @@ final class MistakeViewTests: XCTestCase {
         XCTAssertNotNil(covered.camera(showing: mistake, from: camera))
     }
 
+    func testASmallPickedCountryGetsARingAroundIt() throws {
+        for side in [0.5, 17, 20, 35] {
+            let box = CGRect(x: 100, y: 200, width: side, height: side / 2)
+            let ring = try XCTUnwrap(MapCanvas.pickedRing(box))
+            XCTAssertTrue(ring.insetBy(dx: 4, dy: 4).contains(box), "\(side)")
+            XCTAssertGreaterThanOrEqual(ring.width, 34)
+        }
+        XCTAssertNil(MapCanvas.pickedRing(CGRect(x: 0, y: 0, width: 36, height: 10)))
+    }
+
     func testGoingBackIsExactUnlessTheIPadTurned() throws {
         let wide = layout(landscape), tall = layout(portrait)
         let france = MapFit(rect: try country("FRA").mainBounds)
