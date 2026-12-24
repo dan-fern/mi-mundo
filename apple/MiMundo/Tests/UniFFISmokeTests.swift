@@ -113,9 +113,6 @@ final class UniFFISmokeTests: XCTestCase {
     }
 
     func testQuizAndScoring() {
-        let choices = quizChoices(correct: "FRA", candidates: ["FRA", "ESP", "ITA", "DEU", "PRT"], seed: 3)
-        XCTAssertTrue(choices.contains("FRA"))
-        XCTAssertEqual(Set(choices).count, choices.count)
         XCTAssertEqual(quizStars(correct: 0, total: 10), 0)
         XCTAssertGreaterThan(quizStars(correct: 10, total: 10), 0)
         XCTAssertEqual(pointsForAttempt(basePoints: 100, attempt: 2, usedMultipleChoice: true), 37)

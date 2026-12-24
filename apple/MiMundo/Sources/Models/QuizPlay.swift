@@ -371,12 +371,14 @@ extension AtlasCountry {
 
 extension Atlas {
     /// The right answers and the buttons for a question, by the Rust core's
-    /// rules (`question_choices`: nearest independent countries, wrapping
-    /// around the ±180° line, no look-alike flags, no capital that's also
-    /// arguably right). Countries in `excluding` aren't offered. Which ones,
-    /// and the order, come from `seed`. `correct` is the answer to show and
-    /// store; `right` is every button that counts (more than one only for
-    /// languages).
+    /// rules (`question_choices`: two from the nearest independent countries
+    /// and one from well outside the area, wrapping around the ±180° line, no
+    /// look-alike flags, no capital that's also arguably right). Countries in
+    /// `excluding` aren't offered. Which ones, and the order, come from
+    /// `seed`: asked again, a question shows the same ones, except any that
+    /// `excluding` has gained since. `correct` is
+    /// the answer to show and store; `right` is every button that counts
+    /// (more than one only for languages).
     func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
                  seed: UInt64)
         -> (correct: String, right: Set<String>, all: [String], countries: [String: AtlasCountry]) {

@@ -36,8 +36,8 @@ struct QuizPlayView: View {
     /// question and coming back doesn't forget it.
     @State private var flagHelp: [UInt32: FlagHelpShown] = [:]
     @State private var question: ActiveQuestion?
-    /// After a wrong name answer: the country that was picked, shown on the
-    /// map until Next, so the kid sees where it really is.
+    /// After a wrong name or flag: the country that was picked, marked on the
+    /// map until Next. (The map doesn't move to it if it's far away.)
     @State private var wrongPick: UInt32?
     @State private var camera = MapCamera()
     @State private var fit: MapFit?
@@ -414,7 +414,8 @@ struct QuizPlayView: View {
               let kind = pendingKinds(for: target).first else { return }
         speaker.stop()
         // Same seed every time this question comes up in this sitting, so
-        // leaving and coming back can't re-roll the wrong answers.
+        // leaving and coming back can't re-roll the wrong answers: one goes
+        // only when its own country has been answered.
         let seed = QuestionSeed.make(attempt: attempt.id, country: target.country.meta.id, kind: kind)
         let answeredIDs = Set(targets.filter { answered[$0.id]?[.name] != nil }.map(\.id))
         let made = atlas.choices(for: kind, about: target.country, excluding: answeredIDs, seed: seed)
@@ -960,6 +961,7 @@ private struct ChoiceLabel: View {
             }
         }
         .padding(.horizontal, 18)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .foregroundStyle(state == .right || state == .wrong ? Color.white : Color.primary)
         .background(background, in: .rect(cornerRadius: 16))
