@@ -209,13 +209,7 @@ final class MiMundoUITests: XCTestCase {
         tap(app.buttons["Kit"])
         let board = app.buttons["boardButton"]
         XCTAssertTrue(board.waitForExistence(timeout: patient))
-        // Without the switch this test would prove nothing.
-        let compact = board.frame.width
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let deadline = Date.now.addingTimeInterval(patient)
-        while board.frame.width <= compact + 20, Date.now < deadline {}
-        XCTAssertGreaterThan(board.frame.width, compact + 20, "The top bar should be full in landscape")
-        turnBothWays(app, showing: board)
+        assertTopBarSwitches(app)
 
         tap(app.buttons["Play today's quiz"])
         tap(app.buttons["Find one for me"])
@@ -233,6 +227,25 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(verdict.waitForExistence(timeout: patient))
         turnBothWays(app, showing: verdict)
         XCTAssertTrue(app.buttons["Next question"].exists)
+
+        // With the words it had during the quiz ("Keep going" and the title).
+        tap(app.buttons["Stop the quiz"])
+        tap(app.buttons["Stop for now"])
+        XCTAssertTrue(app.buttons["Keep going with today's quiz"].waitForExistence(timeout: patient))
+        assertTopBarSwitches(app)
+    }
+
+    /// Kid home's top bar is compact in portrait and full in landscape.
+    /// Without that, turning over it would prove nothing.
+    private func assertTopBarSwitches(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let board = app.buttons["boardButton"]
+        let compact = board.frame.width
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let deadline = Date.now.addingTimeInterval(patient)
+        while board.frame.width <= compact + 20, Date.now < deadline {}
+        XCTAssertGreaterThan(board.frame.width, compact + 20, "The top bar should be full in landscape",
+                             file: file, line: line)
+        turnBothWays(app, showing: board, file: file, line: line)
     }
 
     // Main and nightly only: starting a quiz changes kid home's button to
