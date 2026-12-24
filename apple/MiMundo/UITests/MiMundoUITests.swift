@@ -17,13 +17,19 @@ final class MiMundoUITests: XCTestCase {
         // A test that failed mid-turn leaves the iPad in landscape.
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting"] + (seeded ? ["-uiTestSeed"] : []) + (rewards ? ["-uiTestRewards"] : [])
-            + (twoCountries ? ["-uiTestTwoCountries", "-uiTestVoiceOver"] : [])
-            + (versus ? ["-uiTestVersus"] : [])
-            + (stats ? ["-uiTestStats"] : [])
-            + (voiceOver ? ["-uiTestVoiceOver"] : [])
-            + (longTitle ? ["-uiTestLongTitle"] : [])
-            + (textSize.map { ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\($0)"] } ?? [])
+        // One at a time: CI's older Xcode gives up on them as one long sum.
+        var arguments: [String] = ["-uiTesting"]
+        if seeded { arguments.append("-uiTestSeed") }
+        if rewards { arguments.append("-uiTestRewards") }
+        if twoCountries { arguments += ["-uiTestTwoCountries", "-uiTestVoiceOver"] }
+        if versus { arguments.append("-uiTestVersus") }
+        if stats { arguments.append("-uiTestStats") }
+        if voiceOver { arguments.append("-uiTestVoiceOver") }
+        if longTitle { arguments.append("-uiTestLongTitle") }
+        if let textSize {
+            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)"]
+        }
+        app.launchArguments = arguments
         app.launch()
         return app
     }
