@@ -16,7 +16,7 @@
 
 use super::camera::{MapCameraState, MapRect, MapViewport, camera_panned, camera_points_per_unit};
 use super::projection::{MapPoint, world_width_at};
-use super::world::World;
+use super::world::{CountryData, World};
 
 /// Degrees from ±180° at which an outline point counts as on the line where
 /// the source data cuts countries (Fiji has corners 0.0008° off it).
@@ -395,6 +395,15 @@ pub struct QuizSpin {
 /// stretch of the globe holding them all, so Samoa and Fiji are split even
 /// though neither country alone would be.
 pub fn quiz_meridian(spans: &[LonSpan]) -> Option<f64> {
+    let held = shortest_stretch(spans)?;
+    let split = !(held.west..=180.0 + SEAM_SLACK).contains(&held.east);
+    (split && held.east - held.west <= MAX_QUIZ_SPAN)
+        .then(|| meridian_wrapped((held.west + held.east) / 2.0))
+}
+
+/// The shortest stretch of the globe holding all of `spans`, starting from
+/// −180 ≤ west < 180. None: they go all the way round, or there are none.
+pub(super) fn shortest_stretch(spans: &[LonSpan]) -> Option<LonSpan> {
     let mut spans: Vec<LonSpan> = spans
         .iter()
         .map(|s| {
@@ -429,9 +438,30 @@ pub fn quiz_meridian(spans: &[LonSpan]) -> Option<f64> {
     // None: they go all the way round.
     let held = held?;
     let west = meridian_wrapped(held.west);
-    let east = west + (held.east - held.west);
-    let split = !(west..=180.0 + SEAM_SLACK).contains(&east);
-    (split && east - west <= MAX_QUIZ_SPAN).then(|| meridian_wrapped((west + east) / 2.0))
+    Some(LonSpan {
+        west,
+        east: west + (held.east - held.west),
+    })
+}
+
+/// A country's landmasses that count ([`COUNTED_LAND`]), and how far each
+/// reaches, leaving out a sliver past the ±180° line ([`SPLIT_LAND`]).
+pub(super) fn land_and_spans(country: &CountryData) -> (Vec<SpinRing>, Vec<LonSpan>) {
+    let rings = spin_rings(country.fine.clone());
+    let whole = share_past_the_line(&rings) >= SPLIT_LAND;
+    let land = main_land(rings);
+    let spans = land
+        .iter()
+        .map(|ring| LonSpan {
+            west: ring.span.west,
+            east: if whole {
+                ring.span.east
+            } else {
+                ring.span.east.min(180.0)
+            },
+        })
+        .collect();
+    (land, spans)
 }
 
 #[uniffi::export]
@@ -445,16 +475,9 @@ impl World {
             .iter()
             .filter_map(|&i| self.countries.get(i as usize))
         {
-            let rings = spin_rings(country.fine.clone());
-            let whole = share_past_the_line(&rings) >= SPLIT_LAND;
-            for ring in main_land(rings) {
-                let mut span = ring.span;
-                if !whole {
-                    span.east = span.east.min(180.0);
-                }
-                spans.push(span);
-                land.push(ring);
-            }
+            let (rings, reach) = land_and_spans(country);
+            land.extend(rings);
+            spans.extend(reach);
         }
         let meridian = quiz_meridian(&spans)?;
         let mut rect = MapRect {
@@ -525,7 +548,7 @@ fn share_past_the_line(rings: &[SpinRing]) -> f64 {
 }
 
 /// Twice an outline's area: areas are only ever compared with each other.
-fn twice_area(flat: &[f32]) -> f64 {
+pub(super) fn twice_area(flat: &[f32]) -> f64 {
     let n = flat.len() / 2;
     let at = |i: usize| (flat[2 * (i % n)] as f64, flat[2 * (i % n) + 1] as f64);
     let sum: f64 = (0..n)

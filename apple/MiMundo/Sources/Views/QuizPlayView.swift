@@ -37,7 +37,8 @@ struct QuizPlayView: View {
     @State private var flagHelp: [UInt32: FlagHelpShown] = [:]
     @State private var question: ActiveQuestion?
     /// After a wrong name or flag: the country that was picked, marked on the
-    /// map until Next. (The map doesn't move to it if it's far away.)
+    /// map until Next. If it's off screen or under the card, the map moves to
+    /// show both countries, and back again on Next.
     @State private var wrongPick: UInt32?
     @State private var camera = MapCamera()
     @State private var fit: MapFit?
@@ -230,12 +231,18 @@ struct QuizPlayView: View {
             namedCountries: named,
             marks: marks,
             fit: fit,
+            mistake: mistake,
             quizTargets: Set(targets.filter { !isDone($0) }.map(\.id)),
             quizOrder: targets.map(\.id),
             quizHighlight: true,
             accessibilityHintText: "A quiz map. Use Find one for me to pick the next country, or tap a country with a blue border."
         )
         .ignoresSafeArea()
+    }
+
+    private var mistake: MapMistake? {
+        guard let question, let wrongPick else { return nil }
+        return MapMistake(asked: question.target, picked: wrongPick)
     }
 
     private var marks: [UInt32: QuizMark] {

@@ -17,6 +17,9 @@ pub const FINGERTIP: f64 = 22.0;
 pub const MIN_LISTED_SIDE: f64 = 6.0;
 /// VoiceOver elements are at least this many points each way.
 pub const MIN_TOUCH_SIDE: f64 = 44.0;
+/// A tiny country picked out on the map gets a ring about this many points
+/// across, so it can be seen at all.
+pub const MIN_FEATURED_SIDE: f64 = 36.0;
 /// VoiceOver reads countries in rows this many points tall.
 const ROW_BAND: f64 = 60.0;
 /// Fitting a region leaves this share of its size as margin on each side…
@@ -59,16 +62,16 @@ pub struct ScreenTarget {
 }
 
 impl MapRect {
-    fn width(&self) -> f64 {
+    pub(super) fn width(&self) -> f64 {
         self.max_x - self.min_x
     }
-    fn height(&self) -> f64 {
+    pub(super) fn height(&self) -> f64 {
         self.max_y - self.min_y
     }
-    fn mid_x(&self) -> f64 {
+    pub(super) fn mid_x(&self) -> f64 {
         (self.min_x + self.max_x) / 2.0
     }
-    fn mid_y(&self) -> f64 {
+    pub(super) fn mid_y(&self) -> f64 {
         (self.min_y + self.max_y) / 2.0
     }
 }
@@ -80,6 +83,15 @@ impl MapViewport {
     }
     fn visible_mid_y(&self) -> f64 {
         self.top_inset + self.visible_height() / 2.0
+    }
+    /// The screen below the top bar.
+    pub(super) fn open_screen(&self) -> MapRect {
+        MapRect {
+            min_x: 0.0,
+            min_y: self.top_inset,
+            max_x: self.width,
+            max_y: self.top_inset + self.visible_height(),
+        }
     }
     /// Points per map unit at zoom 1.
     fn fit_scale(&self) -> f64 {
@@ -158,8 +170,37 @@ pub fn camera_clamped(view: MapViewport, camera: MapCameraState) -> MapCameraSta
     }
 }
 
+/// [`camera_clamped`] for a move from `start`: if that was already outside
+/// the limits, `next` may be as far outside them, but no further.
+fn clamped_after(view: MapViewport, start: MapCameraState, next: MapCameraState) -> MapCameraState {
+    let kept = camera_clamped(view, start);
+    let limit = camera_clamped(view, next);
+    let zoom = if start.zoom < MIN_ZOOM {
+        clamp_lenient(next.zoom, start.zoom, MAX_ZOOM)
+    } else {
+        limit.zoom
+    };
+    let axis = |start: f64, kept: f64, next: f64, limit: f64| {
+        let over = start - kept;
+        if over.is_finite() && next.is_finite() {
+            clamp_lenient(next, limit + over.min(0.0), limit + over.max(0.0))
+        } else {
+            limit
+        }
+    };
+    MapCameraState {
+        center_x: axis(start.center_x, kept.center_x, next.center_x, limit.center_x),
+        center_y: axis(start.center_y, kept.center_y, next.center_y, limit.center_y),
+        zoom,
+    }
+}
+
 /// Zooms by `factor` (a pinch), keeping the map point under the screen
 /// point (`anchor_x`, `anchor_y`) where it is, then clamps.
+///
+/// Beside a quiz card the map can be shown smaller or further over than
+/// `camera_clamped` allows (`World::view_of_mistake`). A gesture or button
+/// then carries on from there, no further out, instead of jumping back.
 #[uniffi::export]
 pub fn camera_zoomed(
     view: MapViewport,
@@ -172,10 +213,11 @@ pub fn camera_zoomed(
     let (mid_x, mid_y) = (view.width / 2.0, view.visible_mid_y());
     let map_x = camera.center_x + (anchor_x - mid_x) / k;
     let map_y = camera.center_y + (anchor_y - mid_y) / k;
-    let zoom = clamp_lenient(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    let zoom = clamp_lenient(camera.zoom * factor, MIN_ZOOM.min(camera.zoom), MAX_ZOOM);
     let k = view.fit_scale() * zoom;
-    camera_clamped(
+    clamped_after(
         view,
+        camera,
         MapCameraState {
             center_x: map_x - (anchor_x - mid_x) / k,
             center_y: map_y - (anchor_y - mid_y) / k,
@@ -184,7 +226,8 @@ pub fn camera_zoomed(
     )
 }
 
-/// Moves the map with a finger dragged by (`dx`, `dy`) points, then clamps.
+/// Moves the map with a finger dragged by (`dx`, `dy`) points, then clamps
+/// (as [`camera_zoomed`] does).
 #[uniffi::export]
 pub fn camera_panned(
     view: MapViewport,
@@ -193,8 +236,9 @@ pub fn camera_panned(
     dy: f64,
 ) -> MapCameraState {
     let k = camera_points_per_unit(view, camera);
-    camera_clamped(
+    clamped_after(
         view,
+        camera,
         MapCameraState {
             center_x: camera.center_x - dx / k,
             center_y: camera.center_y - dy / k,
@@ -424,6 +468,54 @@ mod tests {
         assert!(
             close(k, 500.0 / 2.0 * 0.94),
             "landscape: height below the bar decides"
+        );
+    }
+
+    #[test]
+    fn a_move_from_outside_the_limits_goes_no_further_out() {
+        let view = ipad();
+        let inside = |c: MapCameraState| camera_clamped(view, c);
+        // Left and up of centre, and smaller than the whole world.
+        let start = cam(-0.5, 0.3, 0.6);
+        assert_eq!(clamped_after(view, start, start), start);
+        assert_eq!(
+            clamped_after(view, start, cam(-0.9, 0.9, 0.2)),
+            start,
+            "no further out"
+        );
+        assert_eq!(
+            clamped_after(view, start, cam(-0.2, 0.1, 0.8)),
+            cam(-0.2, 0.1, 0.8),
+            "part of the way back"
+        );
+        assert_eq!(
+            clamped_after(view, start, cam(0.4, -0.4, 500.0)).zoom,
+            MAX_ZOOM
+        );
+        let past = clamped_after(view, start, cam(0.4, -0.4, 1.0));
+        assert_eq!(
+            (past.center_x, past.center_y),
+            (0.0, 0.0),
+            "not out the other side"
+        );
+        // The other way out.
+        let start = cam(0.5, -0.3, 0.6);
+        assert_eq!(clamped_after(view, start, cam(0.9, -0.9, 0.6)), start);
+        // From inside the limits nothing changes.
+        for next in [
+            cam(9.0, 9.0, 4.0),
+            cam(-9.0, -9.0, 0.1),
+            cam(f64::NAN, 0.1, 9.0),
+        ] {
+            assert_eq!(
+                clamped_after(view, inside(cam(0.4, 0.2, 5.0)), next),
+                inside(next)
+            );
+        }
+        // Nonsense is put right, as ever.
+        assert_eq!(
+            clamped_after(view, cam(f64::NAN, 0.0, f64::NAN), cam(0.0, 0.0, 1.0)),
+            cam(0.0, 0.0, 1.0)
         );
     }
 

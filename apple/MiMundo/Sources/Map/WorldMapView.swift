@@ -66,6 +66,12 @@ struct MapFit: Equatable {
     var token = 0
 }
 
+/// A wrong answer on the quiz map: the country asked about and the one picked.
+struct MapMistake: Equatable {
+    var asked: UInt32
+    var picked: UInt32
+}
+
 /// Pan/zoom world map. No country names are drawn (quiz answers stay
 /// hidden); tapping a country selects it, tapping the sea clears it.
 struct WorldMapView: View {
@@ -89,6 +95,9 @@ struct WorldMapView: View {
     var marks: [UInt32: QuizMark] = [:]
     /// Where to look: applied on appearing and whenever it changes.
     var fit: MapFit? = nil
+    /// Quiz: while set, both countries are kept on screen (the map moves only
+    /// if the picked one isn't already); then it goes back to where it was.
+    var mistake: MapMistake? = nil
     /// Quiz: the countries still to do. A tap within a fingertip of one
     /// picks it even when it lands on a neighbour (San Marino in Italy),
     /// and the selection is drawn white with a heavy edge, not in the card's
@@ -111,6 +120,9 @@ struct WorldMapView: View {
     /// The last `fit` applied, so coming back to the map (from a page
     /// opened on it) keeps where the player had moved it.
     @State private var fitted: MapFit?
+    /// Where the kid was looking, and on what size of screen, before the map
+    /// moved to show a mistake. Nil: it hasn't moved.
+    @State private var before: Before?
     /// True only while a pan/pinch is in progress. `@GestureState` resets on
     /// both end *and* cancellation (Control Center, a notification), which
     /// clears the baseline so the next gesture can never jump.
@@ -119,6 +131,25 @@ struct WorldMapView: View {
     /// Dragging has turned the world, and the finger is still down.
     private var isSpinning: Bool {
         gesture.map { $0.camera.meridian != camera.meridian } ?? false
+    }
+
+    private struct Before {
+        let camera: MapCamera
+        let layout: MapLayout
+    }
+
+    /// Where the map has been asked to look.
+    private struct Aim: Equatable {
+        let fit: MapFit?
+        let mistake: MapMistake?
+    }
+
+    /// What a mistake has to fit in: it's shown afresh when the card grows
+    /// for its verdict, and when the iPad turns.
+    private struct MistakeSpace: Equatable {
+        let mistake: MapMistake?
+        let insets: MapInsets
+        let size: CGSize
     }
 
     private struct GestureBaseline {
@@ -167,16 +198,9 @@ struct WorldMapView: View {
                 select(at: location, size: size)
             }
             .onChange(of: size) { oldSize, newSize in
-                // Turning the iPad at the home view moves to the new
-                // size's home view (portrait and landscape differ).
-                // Whichever side of the world it shows, it stays there.
-                let atHome = camera == MapCamera() || camera == layout(oldSize).home(meridian: camera.meridian)
-                if let fit, camera == layout(oldSize).camera(for: fit, from: camera) {
-                    // Not moved since it was fitted: fit the new size too.
-                    camera = layout(newSize).camera(for: fit, from: camera)
-                } else {
-                    camera = atHome ? layout(newSize).home(meridian: camera.meridian) : layout(newSize).clamped(camera)
-                }
+                // Showing a mistake: that's fitted again below.
+                guard before == nil else { return }
+                camera = layout(newSize).carried(camera, from: layout(oldSize), fit: fit)
             }
             .onAppear {
                 if let fit {
@@ -188,16 +212,46 @@ struct WorldMapView: View {
                     camera = layout(size).home()
                 }
             }
-            .onChange(of: fit) { _, fit in
-                guard let fit else { return }
-                fitted = fit
-                let target = layout(size).camera(for: fit, from: camera)
-                if reduceMotion {
-                    camera = target
-                } else {
-                    withAnimation(.easeInOut(duration: 0.6)) { camera = target }
+            .onChange(of: Aim(fit: fit, mistake: mistake)) { old, new in
+                if let fit = new.fit, fit != old.fit {
+                    fitted = fit
+                    before = nil
+                    glide(to: layout(size).camera(for: fit, from: camera))
+                } else if new.mistake == nil, let before {
+                    self.before = nil
+                    glide(to: layout(size).carried(before.camera, from: before.layout, fit: new.fit))
                 }
             }
+            .task(id: MistakeSpace(mistake: mistake, insets: insets, size: size)) {
+                guard let mistake else { return }
+                // The card is still growing: wait for it to settle.
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                show(mistake, size: size)
+            }
+    }
+
+    /// Moves the map to show both countries of a mistake, always reckoned
+    /// from where the kid was, so doing it again can't drift.
+    private func show(_ mistake: MapMistake, size: CGSize) {
+        let kids = before ?? Before(camera: camera, layout: layout(size))
+        let from = layout(size).carried(kids.camera, from: kids.layout, fit: fit)
+        if let both = layout(size).camera(showing: mistake, from: from) {
+            before = kids
+            glide(to: both)
+        } else if before != nil {
+            before = nil
+            glide(to: from)
+        }
+    }
+
+    /// A longer move than the buttons' (`move`): to somewhere else on the map.
+    private func glide(to next: MapCamera) {
+        guard next != camera else { return }
+        if reduceMotion {
+            camera = next
+        } else {
+            withAnimation(.easeInOut(duration: 0.6)) { camera = next }
+        }
     }
 
     /// What VoiceOver says the map is, and what it can do without gestures.
@@ -550,6 +604,31 @@ struct MapLayout {
         MapCamera(cameraHome(view: viewport), meridian: meridian)
     }
 
+    /// Where to look to show both countries of a mistake, clear of the card
+    /// and the zoom buttons (the core's `view_of_mistake`). Nil: the picked
+    /// one is already clearly on screen.
+    func camera(showing mistake: MapMistake, from camera: MapCamera) -> MapCamera? {
+        let covered = insets.avoid + [WorldMapView.controlsRect(in: size)]
+        return atlas.world.viewOfMistake(view: viewport,
+                                         from: SpunCamera(camera: camera.state, meridian: camera.meridian),
+                                         covered: covered.map { MapRect($0) },
+                                         asked: mistake.asked, picked: mistake.picked)
+            .map { MapCamera($0.camera, meridian: $0.meridian) }
+    }
+
+    /// Where `camera`, on the `old` size of screen, looks on this one once
+    /// the iPad has turned. At the home view it moves to this size's
+    /// (portrait and landscape differ), whichever side of the world it shows;
+    /// not moved since it was fitted, it fits this size too.
+    func carried(_ camera: MapCamera, from old: MapLayout, fit: MapFit?) -> MapCamera {
+        guard old.size != size else { return camera }
+        if let fit, camera == old.camera(for: fit, from: camera) {
+            return self.camera(for: fit, from: camera)
+        }
+        let atHome = camera == MapCamera() || camera == old.home(meridian: camera.meridian)
+        return atHome ? home(meridian: camera.meridian) : clamped(camera)
+    }
+
     /// Keeps the zoom in range and the world covering the view.
     func clamped(_ camera: MapCamera) -> MapCamera {
         MapCamera(cameraClamped(view: viewport, camera: camera.state), meridian: camera.meridian)
@@ -704,6 +783,13 @@ struct MapCanvas: View, Animatable {
             case .picked:
                 map.stroke(path, with: .color(Self.pickedEdge),
                            style: StrokeStyle(lineWidth: 2.5 * hairline, dash: [6 * hairline, 4 * hairline]))
+                // Too small to see: the same edge, as a ring around it.
+                let box = country.ringBounds.applying(toScreen)
+                if Self.isSpeck(box) {
+                    let ring = Path(ellipseIn: CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34))
+                    context.stroke(ring, with: .color(.white), lineWidth: 5)
+                    context.stroke(ring, with: .color(Self.pickedEdge), style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
+                }
             case .todo, nil:
                 break
             }
@@ -715,7 +801,7 @@ struct MapCanvas: View, Animatable {
                        style: StrokeStyle(lineWidth: 3 * hairline, lineJoin: .round))
             // Tiny targets (islands, city states) get a ring to aim at.
             let box = country.ringBounds.applying(toScreen)
-            if max(box.width, box.height) < 18 {
+            if Self.isSpeck(box) {
                 let ring = CGRect(x: box.midX - 17, y: box.midY - 17, width: 34, height: 34)
                 context.stroke(Path(ellipseIn: ring), with: .color(.white), lineWidth: 5)
                 context.stroke(Path(ellipseIn: ring), with: .color(Self.todoEdge), lineWidth: 3)
@@ -752,6 +838,9 @@ struct MapCanvas: View, Animatable {
         unclipped.stroke(atlas.outline, with: .color(.white.opacity(0.5)), lineWidth: 1.5 * hairline)
         drawMarkersAndLabels(features, in: &context, visible: visible)
     }
+
+    /// A country this small on screen gets a ring to find it by.
+    private static func isSpeck(_ box: CGRect) -> Bool { max(box.width, box.height) < 18 }
 
     // MARK: Physical features
 
@@ -842,16 +931,20 @@ struct MapCanvas: View, Animatable {
         }
 
         // Country names (parents' map only), before every other label: the
-        // country is what they're choosing. Biggest countries win space.
+        // country is what they're choosing. Biggest countries win space,
+        // after a wrongly picked one: its name is the point.
         if showsCountryNames || namedCountries != nil {
             let toScreenRect = { (c: AtlasCountry) in c.ringBounds.applying(toScreen) }
             let named = atlas.countriesByArea
                 .filter { $0.bounds.intersects(visible) && countryNameShown($0.id, showsAll: showsCountryNames, named: namedCountries) }
-            for country in named {
+            for country in named.filter({ marks[$0.id] == .picked }) + named.filter({ marks[$0.id] != .picked }) {
                 let box = toScreenRect(country)
+                let picked = marks[country.id] == .picked
                 // Too small to label at this zoom (tiny islands): skip.
-                guard max(box.width, box.height) > 18 else { continue }
-                let at = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
+                guard picked || max(box.width, box.height) > 18 else { continue }
+                var at = CGPoint(x: CGFloat(country.meta.labelX), y: CGFloat(country.meta.labelY)).applying(toScreen)
+                // Under its ring, not across it.
+                if picked, Self.isSpeck(box) { at = CGPoint(x: box.midX, y: box.midY + 32) }
                 let isChosen = chosen.contains(country.id)
                 let text = Text(country.name)
                     .font(.subheadline.weight(isChosen ? .heavy : .semibold))

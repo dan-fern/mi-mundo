@@ -5,6 +5,7 @@ pub mod camera;
 pub mod features;
 pub mod geometry;
 pub mod projection;
+pub mod reveal;
 pub mod spin;
 pub mod world;
 
