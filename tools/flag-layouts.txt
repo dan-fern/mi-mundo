@@ -42,7 +42,7 @@ am h3 red blue orange
 ye h3 red white black
 eg h3 red white black emblem
 iq h3 red white black emblem
-sy h3 red white black emblem
+sy h3 green white black emblem
 sl h3 green white blue
 ga h3 green yellow blue
 in h3 orange white green emblem

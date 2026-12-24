@@ -174,7 +174,7 @@ Escalating help, from hardest to easiest:
 
 Built in steps (owner decision, Nov 2026): multiple choice first (pick the
 flag from four, wrong answers as in §3.2, look-alikes that can't
-be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand — never shown
+be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine — never shown
 together), then the layout outline, then freehand, then parent review (5.3).
 The four flags show no names until the answer is entered, even the one the
 kid has selected (that gave the answer away; fixed Nov 2026); then each says
@@ -185,7 +185,8 @@ from a nine-colour paint box (red, maroon, orange, yellow, green, light blue,
 blue, white, black) and tapped each part to fill it. The shapes and colours of
 ~160 flags stay in tools/flag-layouts.txt: they draw the tracing outline and
 tell the grader where the emblem is. tools/check-flag-layouts.py checks them
-against the flag pictures, including which way a diagonal band runs
+against the flag pictures (from flag-icons; one that has changed since, like
+Syria's in 2025, is replaced in tools/flags/), including which way a diagonal band runs
 (Trinidad and Tobago's runs the other way from Tanzania's). Flags no outline
 can describe (Union Jack ensigns, the USA, Nepal, South Africa, …) have no
 tracing outline.

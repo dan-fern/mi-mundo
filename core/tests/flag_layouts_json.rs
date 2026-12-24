@@ -104,6 +104,8 @@ fn well_known_flags_are_right() {
     check("cz", "tri-h2", &["white", "red", "blue"]);
     check("jm", "saltire", &["green", "black", "yellow"]);
     check("ua", "h2", &["blue", "yellow"]);
+    // Since 2025 (it was red, white and black).
+    check("sy", "h3", &["green", "white", "black"]);
 }
 
 /// `fixtures/flag-layout-regions.json` holds the region count of every
