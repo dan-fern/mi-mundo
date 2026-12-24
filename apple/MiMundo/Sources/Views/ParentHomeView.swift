@@ -11,6 +11,8 @@ struct ParentHomeView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Profile.createdAt) private var profiles: [Profile]
     @State private var addingKid = false
+    /// The quiz being played: held by the screen, as on kid home, not by its list row.
+    @State private var playing: QuizSet?
     @State private var kidToDelete: Profile?
     @State private var showDiagnostics = false
     @Query(filter: Redemption.waiting)
@@ -45,7 +47,7 @@ struct ParentHomeView: View {
                     }
                 }
 
-                QuizOfTheDaySection(parent: parent)
+                QuizOfTheDaySection(parent: parent) { playing = $0 }
 
                 Section {
                     NavigationLink {
@@ -125,6 +127,7 @@ struct ParentHomeView: View {
                     }
                 }
             }
+            .fullScreenCover(item: $playing) { QuizPlayView(quiz: $0, profile: parent) }
             .sheet(isPresented: $addingKid) {
                 KidEditor(title: "Add a kid", saveTitle: "Add") { name, emoji in
                     context.insert(Profile(name: name, emoji: emoji, role: .child))
