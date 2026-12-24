@@ -42,4 +42,6 @@ exclude_re = [
     # filled == 0 makes visible_height / at_one infinite, which
     # camera_clamped turns into MIN_ZOOM, the other branch's answer.
     "src/map/camera\\.rs:.*replace > with >= in camera_home",
+    # From exactly MIN_ZOOM both branches keep the zoom to the same range.
+    "src/map/camera\\.rs:.*replace < with <= in clamped_after",
 ]

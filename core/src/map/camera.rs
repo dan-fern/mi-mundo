@@ -512,7 +512,9 @@ mod tests {
                 inside(next)
             );
         }
-        // Nonsense is put right, as ever.
+        // Nonsense is put right, as ever, also from outside the limits.
+        let broken = clamped_after(view, cam(-0.5, 0.3, 0.6), cam(f64::NAN, 0.3, 0.6));
+        assert_eq!((broken.center_x, broken.center_y), (0.0, 0.3));
         assert_eq!(
             clamped_after(view, cam(f64::NAN, 0.0, f64::NAN), cam(0.0, 0.0, 1.0)),
             cam(0.0, 0.0, 1.0)
