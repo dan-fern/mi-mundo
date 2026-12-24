@@ -70,11 +70,7 @@ struct ParentHomeView: View {
                     }
                     ForEach(kids) { kid in
                         // Progress, then Edit and Archive (UX review A5).
-                        NavigationLink {
-                            KidPageView(kid: kid)
-                        } label: {
-                            KidRow(kid: kid)
-                        }
+                        NavigationLink(value: kid) { KidRow(kid: kid) }
                     }
                     Button {
                         addingKid = true
@@ -116,6 +112,11 @@ struct ParentHomeView: View {
                     .foregroundStyle(.secondary)
                 }
             }
+            // By value: the kid page opens countries with its own
+            // `navigationDestination`. Under a `NavigationLink { KidPageView }`
+            // here, SwiftUI could rebuild the page for ever as one opened,
+            // and the app hung.
+            .navigationDestination(for: Profile.self) { KidPageView(kid: $0) }
             .navigationTitle("Hi, \(parent.name)")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
