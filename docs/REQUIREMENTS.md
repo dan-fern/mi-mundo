@@ -96,9 +96,9 @@ Age-agnostic — fun for a young child, still useful for an adult.
   3. Language (see below)
   4. Flag (see 3.3)
 - **Answering (name, capital and language):** pick from four big buttons. The wrong
-  choices are nearby countries (or their capitals), never one already
-  answered in this quiz (its name is on the map). A question shows the same
-  four buttons each time it comes up in a sitting. City-states named like
+  choices are two nearby countries and one from far away (or their capitals;
+  see *The four buttons* below), never one already answered in this quiz (its
+  name is on the map). City-states named like
   their capital (Singapore, Monaco) are still asked for it; the same answer
   is fine. Countries with several capitals are asked for the one schools teach
   (listed first: Pretoria, Mbabane, Malabo, La Paz). Every button and the
@@ -106,6 +106,25 @@ Age-agnostic — fun for a young child, still useful for an adult.
   is then shown either way, and a miss earns nothing; to do better, retake
   the quiz (§3.4). Retakes are the practice: there is no separate "try your
   misses again" round (Dan's decision).
+- **The four buttons** (owner's decision, Dec 2026; built, `question_choices`
+  in core/src/choices.rs): in every multiple-choice question, flags picked
+  from four included, the right answer, **two neighbours and one random pick
+  from well outside the area**, so there's one a kid can rule out. For
+  Guinea-Bissau's flag: Guinea, Gambia and, say, Uruguay. No setting.
+  - *Neighbours* are the nearest countries by distance (two of the nearest
+    eight), whether or not they share a border. For languages, see below.
+  - *Well outside the area* is more than 15% of the map's width away (about
+    6,000 km at the equator), or 1.5 times as far as the eighth nearest
+    country if that's more (Australia, Tonga). Distance wraps around ±180°.
+  - The random pick follows the same rules as any wrong answer: independent
+    countries only, no look-alike flag, no capital that's arguably right, no
+    language spoken there. No two wrong flags are look-alikes either.
+  - Its place among the buttons is as random as the others'.
+  - Late in a long quiz: once the nearest eight have been answered, the next
+    nearest take their place. If no far-away country is left, a third neighbour
+    is offered, and with too few countries left there are fewer buttons.
+  - A question shows the same buttons each time it comes up in a sitting. A
+    wrong one changes only once its own country has been answered.
 - **Language** ("Which language do lots of people speak in Chad?"; owner's
   decisions, Dec 2026; built, `question_choices` in core/src/choices.rs):
   - **Several answers are right:** every language on the country's card (up to
@@ -118,7 +137,9 @@ Age-agnostic — fun for a young child, still useful for an adult.
     a language is wrong where people do speak it. Nor is one too close to
     call (Dari in Iran, Croatian in Serbia).
   - Wrong answers are the nearest countries' main languages, then well-known
-    ones where the neighbours share a language (much of Latin America).
+    ones where the neighbours share a language (much of Latin America), and
+    one main language from far away that's on no card nearby. That one is
+    always wrong: a second right answer takes a neighbour's place.
   - Places where nobody lives aren't asked.
 - On the map, a country still to do has a bold blue border, and the one
   being asked is white with a heavy dark edge. A finished one shows its name
@@ -152,7 +173,7 @@ Escalating help, from hardest to easiest:
 2. **Multiple choice** — half the points; **no penalty to stats**.
 
 Built in steps (owner decision, Nov 2026): multiple choice first (pick the
-flag from four, neighbours' flags as the wrong answers, look-alikes that can't
+flag from four, wrong answers as in §3.2, look-alikes that can't
 be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand — never shown
 together), then the layout outline, then freehand, then parent review (5.3).
 The four flags show no names until the answer is entered, even the one the
@@ -462,6 +483,8 @@ core/src/stats.rs):
   across names, capitals and flags picked from four, on **any** try. Drawn
   flags are left out: a drawing doesn't say which flag was meant. So are
   languages: many countries share one, so a wrong pick isn't a mixed-up country.
+  A far-away button picked by mistake counts like any other: it's a different
+  country nearly every time, so a random slip rarely makes a pair twice.
 - **Trend:** first tries in the last 30 game days against the 30 before,
   with at least 6 answers in each. Under 5 points either way is "about the
   same".

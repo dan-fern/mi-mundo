@@ -48,7 +48,7 @@ pub use pin::{pin_lockout_seconds, pin_tries_left};
 pub use queue::{
     QueueState, queue_from_today, queue_initial_state, queue_max, queue_set_today, queue_today,
 };
-pub use quiz::{quiz_choices, quiz_stars};
+pub use quiz::quiz_stars;
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};
 pub use results::{
     AnswerOutcome, CountryResult, ResultTally, answer_outcome, country_result, result_tally,
