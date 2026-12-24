@@ -350,6 +350,11 @@ jobs:
             -resultBundlePath build/MiMundoUITests.xcresult \
             CODE_SIGNING_ALLOWED=NO
 
+      # So a UI test that gets near the four-minute limit is noticed in time.
+      - name: Show how long the UI tests took
+        if: ${{ !cancelled() }}
+        run: python3 -I tools/show-test-times.py build/MiMundoUITests.xcresult
+
       # `-quiet` leaves the assertion out of the log, so read it from the
       # result bundles: no 150 MB download to see why a test failed.
       - name: Show why tests failed
