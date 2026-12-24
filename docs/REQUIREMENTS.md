@@ -159,8 +159,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
   of its main landmass shows, because it's far off or under the card), the
   **map moves to show both countries** in the space the card leaves, zooming
   out as far as it must but never in, and turning the world only if its edge
-  runs between them (built, `view_of_mistake` in core/src/map/reveal.rs). If
-  it's already clear, the map stays still. Next goes back to the view the kid
+  runs between them (owner decision, Dec 2026; built, `view_of_mistake` in
+  core/src/map/reveal.rs). If it's already clear, the map stays still. Next goes back to the view the kid
   had. With Reduce Motion both moves are jumps.
 - **"Find one for me"** jumps to a country still to do, for tiny islands
   and city states that are hard to find or tap.
