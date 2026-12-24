@@ -13,6 +13,7 @@ struct ChildHomeView: View {
     @State private var confirmingSwitch = false
     @State private var shopping = false
     @State private var showingBoard = false
+    @State private var playing: QuizSet?
 
     var body: some View {
         ExploreMapView(profileID: child.id) { topBar }
@@ -21,6 +22,7 @@ struct ChildHomeView: View {
             .onAppear { QuizQueue.refresh(in: context) }
             .sheet(isPresented: $shopping) { RewardShopView(kid: child) }
             .sheet(isPresented: $showingBoard) { PersonalBoardView(kid: child) }
+            .fullScreenCover(item: $playing) { QuizPlayView(quiz: $0, profile: child) }
     }
 
     /// Everything fits in landscape; on a narrow screen (portrait, big text)
@@ -51,7 +53,7 @@ struct ChildHomeView: View {
                     .accessibilityLabel(StreakWords.spoken(summary.streak))
                 }
             }
-            TodayQuizButton(profile: child, compact: compact)
+            TodayQuizButton(profile: child, compact: compact) { playing = $0 }
             PointsButton(kid: child, compact: compact) { shopping = true }
             Button {
                 confirmingSwitch = true
