@@ -30,6 +30,22 @@ final class MiMundoUITests: XCTestCase {
         element.tap()
     }
 
+    /// Taps an element that may be moving, once it has stayed put for a second.
+    private func tapOnceStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: patient), "Missing: \(element)", file: file, line: line)
+        let deadline = Date.now.addingTimeInterval(patient)
+        var frame = element.frame
+        var still = Date.now
+        while Date.now.timeIntervalSince(still) < 1, Date.now < deadline {
+            let now = element.frame
+            if now != frame {
+                frame = now
+                still = .now
+            }
+        }
+        element.tap()
+    }
+
     private func enterPIN(_ pin: String, in app: XCUIApplication) {
         for digit in pin { tap(app.buttons[String(digit)]) }
     }
@@ -97,7 +113,9 @@ final class MiMundoUITests: XCTestCase {
         let kidName = app.textFields["Kid's name"]
         tap(kidName)
         kidName.typeText("Kit")
-        tap(app.buttons["Add"])
+        // The keyboard sometimes hides and comes back here, moving the sheet,
+        // and a tap on Add as it moves is lost.
+        tapOnceStill(app.buttons["Add"])
         XCTAssertTrue(app.staticTexts["Kit"].waitForExistence(timeout: patient))
 
         tap(app.buttons["Switch player"])
