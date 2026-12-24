@@ -99,6 +99,13 @@ drawing-pad flows and the shop; main and nightly run all five.
   mutants` over the whole core in 4 parallel shards, with a fixed proptest
   seed; a mutant no test catches fails that shard. Run it by hand from the
   Actions tab before merging a big Rust change.
+- **`full-ui` label:** put it on any PR that adds or changes a UI test
+  outside the smoke set (the four named in `ci.yml`). Its own run then does
+  all the UI flows, so no second, hand-started run is needed. Added late, it
+  restarts that run in place; other labels start nothing.
+- **No Mac:** GitHub sometimes cancels a job no runner picked up.
+  `retry-mac.yml` asks once more straight away, then sweeps hourly (GitHub
+  often starts sweeps late), up to six attempts in a day.
 
 ## Suggested order and size
 

@@ -2,29 +2,39 @@ name: Retry jobs without a runner
 
 # Now and then GitHub never gives a job a runner (mostly the macOS one): after
 # 15 minutes it cancels the job and the CI run fails, with nothing tested. Ask
-# for that job again. A job that ran and failed is left alone.
+# for that job again: once straight away, then in hourly sweeps, so the tries
+# don't all land in the same bad spell. A job that ran and failed is left
+# alone.
 #
-# Expect one retry. The cap allows a second, but it happens only if GitHub
-# starts this workflow again for a rerun made with GITHUB_TOKEN, whose events
-# mostly start nothing. Not yet seen either way.
-#
-# workflow_run always uses this file from the default branch, so a change here
-# only takes effect once it is merged.
+# GitHub starts scheduled workflows late, sometimes by hours, so nothing here
+# depends on the time. workflow_run and schedule both use this file from the
+# default branch, so a change here only takes effect once it is merged.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+  schedule:
+    - cron: "23 * * * *"
+  # A sweep by hand.
+  workflow_dispatch:
 
 # The token can write, so this workflow never checks out or runs anything from
-# the run that triggered it, and takes its values through env only.
+# the runs it retries, and takes their values through env only.
 permissions:
   actions: write
+  pull-requests: read
+
+# One at a time, so two can't ask for the same job.
+concurrency:
+  group: retry-mac
 
 jobs:
   retry:
     name: Retry jobs that got no runner
     # A run cancelled by a newer push concludes "cancelled", not "failure".
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -32,42 +42,77 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          # Set after a CI run; empty in a sweep.
           RUN_ID: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          EVENT: ${{ github.event.workflow_run.event }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          MAX_ATTEMPTS: "6"
+          MAX_AGE_HOURS: "24"
+          # In a sweep, how long since the last attempt ended.
+          WAIT_MINUTES: "45"
         run: |
-          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
-            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "") | .id')
-          if [[ -z "$jobs" ]]; then
-            echo "Every cancelled or failed job had a runner: nothing to retry."
-            exit 0
+          if [[ -n "$RUN_ID" ]]; then
+            url="repos/$REPO/actions/runs/$RUN_ID"
+            pick='.'
+            wait_minutes=0
+          else
+            since=$(jq -rn 'now - (env.MAX_AGE_HOURS | tonumber) * 3600 | floor | todate')
+            url="repos/$REPO/actions/workflows/ci.yml/runs?status=failure&per_page=100&created=%3E%3D$since"
+            pick='.workflow_runs[]'
+            wait_minutes=$WAIT_MINUTES
           fi
+          runs=$(WAIT=$wait_minutes gh api "$url" --jq "$pick"'
+            | select(.run_attempt < (env.MAX_ATTEMPTS | tonumber))
+            | select(now - (.updated_at | fromdate) >= (env.WAIT | tonumber) * 60)
+            | [.id, .event, .head_branch, .head_sha] | @tsv')
 
-          # A rerun joins the PR's concurrency group, so rerunning an older
-          # run would cancel the CI of a newer push.
-          if [[ "$EVENT" == pull_request ]]; then
-            latest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" \
-              -f branch="$BRANCH" -f event=pull_request -f per_page=1 --jq '.workflow_runs[0].id')
-            if [[ "$latest" != "$RUN_ID" ]]; then
-              echo "A newer CI run exists for this branch: not retrying."
-              exit 0
-            fi
-          fi
-
-          # A rerun starts a new attempt, so with two such jobs GitHub may
-          # refuse the second. That is only a warning if another was accepted.
           rerun=0
-          for job in $jobs; do
-            echo "Rerunning job $job, which never got a runner."
-            if gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"; then
-              rerun=$((rerun + 1))
-            else
-              echo "::warning::GitHub refused to rerun job $job: rerun it by hand."
+          refused=0
+          while IFS=$'\t' read -r id event branch sha; do
+            [[ -n "$id" ]] || continue
+            jobs=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0 and (.runner_name // "") == "") | .id')
+            [[ -n "$jobs" ]] || continue
+
+            # Superseded: a later run of the same kind, or (for a branch's own
+            # runs) of a later commit. A rerun joins the PR's concurrency group,
+            # so rerunning an old run would cancel the newer one.
+            newer=$(ID=$id EVENT=$event SHA=$sha gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" \
+              -f branch="$branch" -f per_page=30 --jq '
+                [.workflow_runs[] | select(.id > (env.ID | tonumber))
+                 | select(.event == env.EVENT
+                          or ((env.EVENT == "pull_request" or env.EVENT == "workflow_dispatch") and .head_sha != env.SHA))]
+                | length')
+            if [[ "$newer" != 0 ]]; then
+              echo "Run $id: a newer run has taken its place."
+              continue
             fi
-          done
-          if [[ $rerun == 0 ]]; then
+
+            # A branch's PR must still be open and at this commit. A hand-started
+            # run on a branch that never had a PR is fine.
+            if [[ "$branch" != "$DEFAULT_BRANCH" ]]; then
+              prs=$(gh api -X GET "repos/$REPO/pulls" -f head="${REPO%%/*}:$branch" -f state=all \
+                --jq '.[] | "\(.state) \(.head.sha)"')
+              if [[ "$event" == pull_request || -n "$prs" ]] && ! grep -qx "open $sha" <<<"$prs"; then
+                echo "Run $id: its PR is closed, merged or has moved on."
+                continue
+              fi
+            fi
+
+            # A rerun starts a new attempt, so with two such jobs GitHub may
+            # refuse the second; a later sweep gets it.
+            for job in $jobs; do
+              echo "Run $id: rerunning job $job, which never got a runner."
+              if gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"; then
+                rerun=$((rerun + 1))
+              else
+                echo "::warning::GitHub refused to rerun job $job."
+                refused=$((refused + 1))
+              fi
+            done
+          done <<<"$runs"
+
+          echo "Reran $rerun job(s)."
+          if [[ $rerun == 0 && $refused != 0 ]]; then
             echo "::error::No job could be rerun."
             exit 1
           fi

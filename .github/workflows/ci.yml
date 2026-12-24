@@ -159,6 +159,10 @@ jobs:
     # Apple Silicon runner: the project only builds on arm64 Macs.
     runs-on: macos-15
     timeout-minutes: 30
+    # pull-requests: read is for the full-ui label.
+    permissions:
+      contents: read
+      pull-requests: read
     env:
       # Pinned so a runner-image update can't change the toolchain under us.
       # Bump deliberately (and check the path exists on the image).
@@ -271,18 +275,44 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      # A PR labelled full-ui runs every UI test in its own run. The label
+      # is read now, not from the event that started the run, so it counts
+      # if added while the job waited for a Mac (full-ui.yml restarts the run
+      # if it was added later than this).
+      - name: Choose UI tests
+        id: ui
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A few tries: one GitHub hiccup would fail a job that already has
+          # a Mac, and the retry sweep leaves jobs that ran alone. Never
+          # guess the smoke tests: a labelled PR would pass without its full
+          # run.
+          for pause in 5 10 20 30 0; do
+            if all=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq 'any(.labels[]; .name == "full-ui")'); then
+              echo "all=$all" | tee -a "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep "$pause"
+          done
+          echo "::error::Couldn't read the PR's labels."
+          exit 1
+
       # Eight UI flows (first run, play a country, VoiceOver quiz map,
       # freehand flag pad, colour hint, rewards shop, personal board, beating
       # a grown-up): all eight on main and nightly, 6–9 min on a runner. PRs
       # run the two drawing-pad flows, the shop and the board (4–5 min): they
       # also answer the name and capital questions on the way, so a PR that
       # breaks answering, the pad's layout, the colour hint (it costs
-      # points), spending points or the board doesn't go green.
+      # points), spending points or the board doesn't go green. A PR that
+      # adds or changes any other UI test needs the full-ui label.
       # A failed UI test gets one retry: the simulator sometimes loses the app
       # at launch ("Failed to send signal 19", nightly of 27 Nov 2026). A test
       # that fails twice still fails the job.
       - name: UI smoke tests on iPad simulator (flag pad)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.ui.outputs.all != 'true'
         run: |
           xcodebuild test-without-building \
             -quiet \
@@ -299,7 +329,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: UI tests on iPad simulator
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || steps.ui.outputs.all == 'true'
         run: |
           xcodebuild test-without-building \
             -quiet \
