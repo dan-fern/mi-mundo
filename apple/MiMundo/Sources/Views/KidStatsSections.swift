@@ -67,7 +67,7 @@ struct LearningSections: View {
             Text("Learning")
         } footer: {
             if !isEmpty {
-                Text("Each name, capital or flag, by how its tries went the last time it came up. Wobbly means right at first, then missed: the first may have been a guess.")
+                Text("Each name, capital, language or flag, by how its tries went the last time it came up. Wobbly means right at first, then missed: the first may have been a guess.")
             }
         }
         QuestionsSection(title: "Takes longest", note: "Missed on two tries or more.",
@@ -310,7 +310,7 @@ struct MixUpsSection: View {
         } header: {
             Text("Mixes up")
         } footer: {
-            Text("Two countries confused at least twice, on any try. Drawn flags aren't counted: a drawing doesn't say which flag was meant.")
+            Text("Two countries confused at least twice, on any try. Drawn flags aren't counted: a drawing doesn't say which flag was meant. Nor are languages: many countries share one.")
         }
     }
 }

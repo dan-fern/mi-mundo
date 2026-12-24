@@ -9,9 +9,14 @@ content fixes never need the network.
 For every item with an ISO 3166-1 alpha-2 code (P297): English name,
 capital(s) (P36), population (P1082, best-ranked statement, most recent by
 date), and official languages (P37, sign languages dropped), ranked by
-worldwide speakers (P1098) as a starting point for the overrides.
+worldwide speakers (P1098) as a starting point for the overrides. Also the
+languages used there (P2936, without ended statements or sign languages) as
+"languagesUsed": the quiz never offers one of those as a wrong answer.
 
-Usage: python3 -I tools/fetch-facts.py <repo root>
+Usage: python3 -I tools/fetch-facts.py <repo root> [--languages-used]
+
+With --languages-used only that field is refreshed, leaving every other
+value in the snapshot as it was.
 """
 
 import datetime
@@ -45,13 +50,26 @@ SELECT ?iso2 ?country ?countryLabel ?capitalLabel ?pop ?popDate ?langLabel ?spea
 }
 """
 
+USED_QUERY = """
+SELECT ?iso2 ?langLabel WHERE {
+  ?country wdt:P297 ?iso2 .
+  FILTER NOT EXISTS { ?country wdt:P576 ?dissolved . }
+  ?country p:P2936 ?statement .
+  ?statement ps:P2936 ?lang ; wikibase:rank ?rank .
+  FILTER(?rank != wikibase:DeprecatedRank)
+  FILTER NOT EXISTS { ?statement pq:P582 ?ended . }
+  FILTER NOT EXISTS { ?lang wdt:P31/wdt:P279* wd:Q34228 . }  # sign languages
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+}
+"""
+
 # A label that's just an item id means Wikidata had no English label; fail
 # loudly instead of showing "Q36262" to a kid.
 BARE_ID = re.compile(r"^Q\d+$")
 
 
-def run_query():
-    url = ENDPOINT + "?" + urllib.parse.urlencode({"query": QUERY, "format": "json"})
+def run_query(query):
+    url = ENDPOINT + "?" + urllib.parse.urlencode({"query": query, "format": "json"})
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=120) as response:
         return json.load(response)["results"]["bindings"]
@@ -61,10 +79,36 @@ def value(row, key):
     return row[key]["value"] if key in row else None
 
 
+def add_languages_used(facts):
+    """Sets each entry's "languagesUsed" (sorted)."""
+    used = {}
+    for row in run_query(USED_QUERY):
+        language = value(row, "langLabel")
+        # Only ever used to rule out wrong answers, so one without an
+        # English label can't matter: it's on no card.
+        if not BARE_ID.match(language):
+            used.setdefault(value(row, "iso2").upper(), set()).add(language)
+    for iso2, entry in facts.items():
+        entry["languagesUsed"] = sorted(used.get(iso2, ()))
+
+
+def write(root, snapshot):
+    out = root / "tools" / "wikidata-facts.json"
+    out.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    print(f"==> {len(snapshot['countries'])} countries -> {out.relative_to(root)}")
+
+
 def main():
     root = Path(sys.argv[1])
+    today = datetime.date.today().isoformat()
+    if sys.argv[2:] == ["--languages-used"]:
+        snapshot = json.loads((root / "tools" / "wikidata-facts.json").read_text())
+        add_languages_used(snapshot["countries"])
+        snapshot["_meta"]["languagesUsedFetched"] = today
+        write(root, snapshot)
+        return
     facts, bare_ids = {}, set()
-    for row in run_query():
+    for row in run_query(QUERY):
         iso2 = value(row, "iso2").upper()
         entry = facts.setdefault(iso2, {
             "wikidata": value(row, "country").rsplit("/", 1)[-1],
@@ -102,16 +146,15 @@ def main():
     if bare_ids:
         print("Labels missing in English (add overrides):", *sorted(bare_ids), sep="\n  ")
 
-    snapshot = {
+    add_languages_used(facts)
+    write(root, {
         "_meta": {
-            "fetched": datetime.date.today().isoformat(),
-            "source": "Wikidata (CC0) via query.wikidata.org; see QUERY in tools/fetch-facts.py",
+            "fetched": today,
+            "languagesUsedFetched": today,
+            "source": "Wikidata (CC0) via query.wikidata.org; see the queries in tools/fetch-facts.py",
         },
         "countries": facts,
-    }
-    out = root / "tools" / "wikidata-facts.json"
-    out.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
-    print(f"==> {len(facts)} countries -> {out.relative_to(root)}")
+    })
 
 
 if __name__ == "__main__":

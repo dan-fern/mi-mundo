@@ -1,14 +1,18 @@
 //! What a question offers (requirements §3.2): the right answer and which
-//! countries' names, capitals or flags are plausible wrong answers.
-//! [`crate::quiz_choices`] then picks the four buttons from those.
+//! countries' names, capitals, languages or flags are plausible wrong
+//! answers. [`crate::quiz_choices`] then picks the four buttons from those.
 
-use crate::quiz::quiz_choices;
+use std::collections::HashSet;
+
+use crate::quiz::{SplitMix64, quiz_choices};
 
 /// What a question asks about a country.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AskedAbout {
     Name,
     Capital,
+    /// A language lots of people speak there: more than one may be right.
+    Language,
     /// Pick the flag from four: the answers are country codes.
     Flag,
 }
@@ -19,6 +23,7 @@ impl AskedAbout {
         match self {
             AskedAbout::Name => "name",
             AskedAbout::Capital => "capital",
+            AskedAbout::Language => "language",
             AskedAbout::Flag => "flag",
         }
     }
@@ -45,6 +50,10 @@ pub struct ChoiceCountry {
     /// like Russia sits far from its neighbours.)
     pub anchor_x: f64,
     pub anchor_y: f64,
+    /// Languages on its card, the main one first: each is a right answer.
+    pub languages: Vec<String>,
+    /// Others heard there: never offered.
+    pub languages_heard: Vec<String>,
 }
 
 /// Which country an answer on a button belongs to.
@@ -57,17 +66,21 @@ pub struct ChoiceOwner {
 /// A question's buttons.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct QuestionChoices {
+    /// The right answer (for languages, the main one).
     pub correct: String,
+    /// Every button that is right. Just `correct`, except for languages.
+    pub right: Vec<String>,
     /// The buttons, in display order; `correct` is one of them.
     pub choices: Vec<String>,
     /// For every button, whose answer it is (so the app can show where a
     /// wrongly picked country is, and record what was confused with what).
+    /// Empty for languages: many countries share one.
     pub owners: Vec<ChoiceOwner>,
 }
 
 /// Groups of flags too alike to tell apart as small buttons (by ISO code):
-/// no two from one group are offered together. Wrong answers come from the
-/// nearest countries, so neighbours matter most.
+/// none is offered as a wrong answer for another in its group. Wrong answers
+/// come from the nearest countries, so neighbours matter most.
 pub(crate) const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["MC", "ID"],             // red over white
     &["TD", "RO", "AD", "MD"], // blue, yellow, red
@@ -79,6 +92,47 @@ pub(crate) const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["IE", "CI"],             // green, white, orange, either way round
     &["AU", "NZ"],             // blue ensign with stars
 ];
+
+/// Groups of languages too alike to set against each other: none grouped
+/// with a language of the country is offered as wrong, and no two wrong
+/// buttons share a group. Kept few on purpose.
+const LANGUAGE_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
+    &["Persian", "Dari", "Tajik"],
+    &["Bosnian", "Croatian", "Serbian", "Montenegrin"],
+    &["Hindi", "Urdu"],
+    &["Malay", "Indonesian"],
+    &["Kirundi", "Kinyarwanda"],
+    &["Bulgarian", "Macedonian"],
+];
+
+/// Languages a child has likely heard of: wrong answers once the neighbours'
+/// run out, before far-away countries' languages.
+const WELL_KNOWN_LANGUAGES: &[&str] = &[
+    "French",
+    "Portuguese",
+    "German",
+    "Italian",
+    "Chinese",
+    "Japanese",
+    "Arabic",
+    "Russian",
+    "Hindi",
+    "Turkish",
+    "Greek",
+    "Swahili",
+];
+
+/// How near a country is to be a neighbour for languages, as a share of the
+/// map's width: about 3,000 km.
+const LANGUAGE_NEIGHBOUR_REACH: f64 = 0.075;
+
+/// Whether two languages are one, or too alike to tell apart.
+fn same_or_alike(a: &str, b: &str) -> bool {
+    a == b
+        || LANGUAGE_LOOK_ALIKE_GROUPS
+            .iter()
+            .any(|group| group.contains(&a) && group.contains(&b))
+}
 
 /// FNV-1a, 64-bit: <http://www.isthe.com/chongo/tech/comp/fnv/>.
 const FNV_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
@@ -144,19 +198,91 @@ fn nearest_first<'a>(
     nearest.into_iter().map(|(_, c)| c).collect()
 }
 
-/// The right answer: the name, the code (flags are drawn from codes), or
-/// the main capital. A country with no capital gives an empty answer; the
-/// app never asks a capital question about one
-/// (`QuizTarget.hasCapitalQuestion`), so this only guards bad data.
+/// The kinds in `wanted` that can be asked about it, in quiz order: a name
+/// always, a capital or language if it has one, a flag if there's a picture.
+#[uniffi::export]
+pub fn askable_kinds(wanted: Vec<AskedAbout>, country: ChoiceCountry) -> Vec<AskedAbout> {
+    [
+        (AskedAbout::Name, true),
+        (AskedAbout::Capital, !country.capitals.is_empty()),
+        (AskedAbout::Language, !country.languages.is_empty()),
+        (AskedAbout::Flag, country.has_flag),
+    ]
+    .into_iter()
+    .filter(|(kind, askable)| *askable && wanted.contains(kind))
+    .map(|(kind, _)| kind)
+    .collect()
+}
+
+/// The right answer: the name, the code (flags are drawn from codes), the
+/// main capital or the main language. A country with no capital or language
+/// gives an empty answer; the app never asks such a question
+/// ([`askable_kinds`]), so this only guards bad data.
 fn correct_answer(kind: AskedAbout, asked: &ChoiceCountry) -> String {
     match kind {
         AskedAbout::Name => asked.name.clone(),
         AskedAbout::Flag => asked.code.clone(),
         AskedAbout::Capital => asked.capitals.first().cloned().unwrap_or_default(),
+        AskedAbout::Language => asked.languages.first().cloned().unwrap_or_default(),
     }
 }
 
-/// Each usable wrong answer and whose it is, nearest first.
+/// What a language question picks its other buttons from, most plausible
+/// first:
+///
+/// 1. one of `asked`'s other card languages, if any (by `seed`): the only
+///    candidate that is also right;
+/// 2. the main languages of countries nearby, nearest first;
+/// 3. [`WELL_KNOWN_LANGUAGES`];
+/// 4. the main languages of countries farther off, nearest first.
+///
+/// None of 2 to 4 is, or is too alike to, a language spoken there, and no two
+/// of them are alike.
+fn language_candidates(
+    asked: &ChoiceCountry,
+    nearest: &[&ChoiceCountry],
+    map_width: f64,
+    seed: u64,
+) -> Vec<String> {
+    let mut found: Vec<&str> = Vec::new();
+    let others = asked.languages.get(1..).unwrap_or_default();
+    if !others.is_empty() {
+        // Not `seed` itself: quiz_choices draws with that, and reusing it
+        // would tie which language is picked to whether it gets a button.
+        found.push(&others[SplitMix64(!seed).below(others.len())]);
+    }
+    let reach = LANGUAGE_NEIGHBOUR_REACH * map_width;
+    let (near, far): (Vec<_>, Vec<_>) = nearest
+        .iter()
+        .partition(|c| distance_squared(c, asked, map_width) <= reach * reach);
+    fn main<'a>(c: &&'a ChoiceCountry) -> Option<&'a str> {
+        c.languages.first().map(String::as_str)
+    }
+    let spoken: HashSet<&str> = asked
+        .languages
+        .iter()
+        .chain(&asked.languages_heard)
+        .map(String::as_str)
+        .collect();
+    let wrong = near
+        .iter()
+        .filter_map(main)
+        .chain(WELL_KNOWN_LANGUAGES.iter().copied())
+        .chain(far.iter().filter_map(main));
+    let mut kept: Vec<&str> = Vec::new();
+    for language in wrong {
+        let clash = spoken.iter().any(|s| same_or_alike(s, language))
+            || kept.iter().any(|k| same_or_alike(k, language));
+        if !clash {
+            kept.push(language);
+        }
+    }
+    found.extend(kept);
+    found.into_iter().map(String::from).collect()
+}
+
+/// Each usable wrong answer and whose it is, nearest first. Languages aren't
+/// anyone's ([`language_candidates`]).
 fn wrong_answers(
     kind: AskedAbout,
     asked: &ChoiceCountry,
@@ -181,6 +307,7 @@ fn wrong_answers(
                 })
                 .collect()
         }
+        AskedAbout::Language => Vec::new(),
     }
 }
 
@@ -189,7 +316,8 @@ fn wrong_answers(
 /// - `others`: every other country on the map (`asked` itself is skipped
 ///   if it's there too).
 /// - `excluding`: indexes of countries not to offer (already answered:
-///   their names are on the map, so they could be ruled out).
+///   their names are on the map, so they could be ruled out). Not for
+///   languages: none are shown on the map.
 /// - `map_width`: the map's width in the anchors' units. Distance wraps
 ///   around the ±180° line, so Tonga's neighbours are Samoa and Fiji, not
 ///   Mexico.
@@ -201,6 +329,9 @@ fn wrong_answers(
 /// a flag question, only countries with a flag, and never a look-alike
 /// ([`FLAG_LOOK_ALIKE_GROUPS`]). See [`correct_answer`] for a country with
 /// no capital.
+///
+/// A language question is different: every card language is right, the main
+/// one is always offered and at most one other ([`language_candidates`]).
 #[uniffi::export]
 pub fn question_choices(
     kind: AskedAbout,
@@ -210,18 +341,34 @@ pub fn question_choices(
     map_width: f64,
     seed: u64,
 ) -> QuestionChoices {
+    let excluding = match kind {
+        AskedAbout::Language => Vec::new(),
+        _ => excluding,
+    };
     let nearest = nearest_first(&asked, &others, &excluding, map_width);
     let candidates = wrong_answers(kind, &asked, &nearest);
     let correct = correct_answer(kind, &asked);
-    let choices = quiz_choices(
-        correct.clone(),
-        candidates
+    let offered = match kind {
+        AskedAbout::Language => language_candidates(&asked, &nearest, map_width, seed),
+        _ => candidates
             .iter()
             .map(|(answer, _)| answer.clone())
             .collect(),
-        seed,
-    );
-    let owners = choices
+    };
+    let choices = quiz_choices(correct.clone(), offered, seed);
+    let right = choices
+        .iter()
+        .filter(|answer| {
+            **answer == correct
+                || (kind == AskedAbout::Language && asked.languages.contains(answer))
+        })
+        .cloned()
+        .collect();
+    let owned: &[String] = match kind {
+        AskedAbout::Language => &[],
+        _ => &choices,
+    };
+    let owners = owned
         .iter()
         .map(|answer| {
             // Every button is the right answer or one of `candidates`
@@ -244,6 +391,7 @@ pub fn question_choices(
         .collect();
     QuestionChoices {
         correct,
+        right,
         choices,
         owners,
     }
@@ -254,7 +402,7 @@ pub fn question_choices(
 /// re-rolling until only the right answer keeps turning up), but differs
 /// between sittings. FNV-1a over the UTF-8 of "attempt|country|kind", where
 /// the app passes `attempt` as `UUID.uuidString` (upper case, hyphenated)
-/// and `kind` is "name", "capital" or "flag": stable across launches and
+/// and `kind` is "name", "capital", "language" or "flag": stable across launches and
 /// devices.
 #[uniffi::export]
 pub fn question_seed(attempt: String, country: String, kind: AskedAbout) -> u64 {
@@ -281,6 +429,8 @@ mod tests {
             has_flag: true,
             anchor_x: x,
             anchor_y: y,
+            languages: vec![format!("{name}ish")],
+            languages_heard: vec![],
         }
     }
 
@@ -512,6 +662,10 @@ mod tests {
             question_seed("".into(), "".into(), AskedAbout::Flag),
             fnv(b"||flag")
         );
+        assert_eq!(
+            question_seed("".into(), "".into(), AskedAbout::Language),
+            fnv(b"||language")
+        );
         assert_eq!(fnv(b""), 0xCBF2_9CE4_8422_2325);
         assert_eq!(
             fnv(b"a"),
@@ -530,6 +684,235 @@ mod tests {
         })
     }
 
+    /// Name, capital and flag buttons as they were before languages were
+    /// added: a sitting keeps its buttons across the update.
+    #[test]
+    fn name_capital_and_flag_draws_are_pinned() {
+        let mut others = row(20);
+        for (c, letter) in others.iter_mut().zip('a'..) {
+            c.capitals = vec![format!("Port{letter}")];
+        }
+        let draw = |kind| {
+            question_choices(
+                kind,
+                others[0].clone(),
+                others.clone(),
+                vec![2],
+                1_000.0,
+                42,
+            )
+            .choices
+        };
+        assert_eq!(draw(AskedAbout::Name), PINNED_NAMES);
+        assert_eq!(draw(AskedAbout::Capital), PINNED_CAPITALS);
+        assert_eq!(draw(AskedAbout::Flag), PINNED_FLAGS);
+    }
+
+    const PINNED_NAMES: [&str; 4] = ["Land00", "Land07", "Land09", "Land01"];
+    const PINNED_CAPITALS: [&str; 4] = ["Porta", "Porth", "Portj", "Portb"];
+    const PINNED_FLAGS: [&str; 4] = ["C00", "C07", "C09", "C01"];
+
+    /// A country `x` along the row speaking `languages`, the main one first.
+    fn speaking(index: u32, x: f64, languages: &[&str]) -> ChoiceCountry {
+        ChoiceCountry {
+            languages: strings(languages),
+            ..country(index, &format!("Land{index:02}"), x, 0.0)
+        }
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// [`language_candidates`] as `question_choices` calls it.
+    fn candidates(
+        asked: &ChoiceCountry,
+        others: &[ChoiceCountry],
+        width: f64,
+        seed: u64,
+    ) -> Vec<String> {
+        let nearest = nearest_first(asked, others, &[], width);
+        language_candidates(asked, &nearest, width, seed)
+    }
+
+    fn ask(asked: &ChoiceCountry, others: &[ChoiceCountry], seed: u64) -> QuestionChoices {
+        question_choices(
+            AskedAbout::Language,
+            asked.clone(),
+            others.to_vec(),
+            vec![],
+            1_000.0,
+            seed,
+        )
+    }
+
+    #[test]
+    fn wrong_languages_are_neighbours_then_well_known_then_farther_ones() {
+        // Width 1000: neighbours are within 75.
+        let asked = speaking(0, 0.0, &["Here"]);
+        let mut dependent = speaking(7, 1.0, &["Territorial"]);
+        dependent.independent = false;
+        let others = [
+            speaking(1, 200.0, &["Farther"]),
+            speaking(2, 75.0, &["Edge", "Second"]),
+            speaking(3, 76.0, &["Beyond"]),
+            speaking(4, 10.0, &["Next"]),
+            speaking(5, 5.0, &[]),
+            speaking(6, 300.0, &["French"]), // already among the well known
+            dependent,
+            asked.clone(),
+        ];
+        let mut expected = strings(&["Next", "Edge"]);
+        expected.extend(strings(WELL_KNOWN_LANGUAGES));
+        expected.extend(strings(&["Beyond", "Farther"]));
+        assert_eq!(candidates(&asked, &others, 1_000.0, 1), expected);
+    }
+
+    #[test]
+    fn a_language_spoken_there_or_alike_to_one_is_never_wrong() {
+        let mut asked = speaking(0, 0.0, &["Serbian"]);
+        asked.languages_heard = strings(&["Urdu", "German"]);
+        let others = [
+            speaking(1, 1.0, &["Serbian"]),
+            speaking(2, 2.0, &["Croatian"]), // alike to the card's
+            speaking(3, 3.0, &["Hindi"]),    // alike to one heard
+            speaking(4, 4.0, &["German"]),   // heard
+            speaking(5, 5.0, &["Malay"]),
+            speaking(6, 6.0, &["Indonesian"]), // alike to a nearer wrong one
+            speaking(7, 7.0, &["Malay"]),      // twice
+            speaking(8, 8.0, &["Tajik"]),
+        ];
+        let got = candidates(&asked, &others, 1_000.0, 1);
+        assert_eq!(got[..3], strings(&["Malay", "Tajik", "French"]));
+        for banned in [
+            "Serbian",
+            "Croatian",
+            "Hindi",
+            "Urdu",
+            "German",
+            "Indonesian",
+        ] {
+            assert!(!got.contains(&banned.to_string()), "{banned}");
+        }
+        assert_eq!(got.iter().filter(|l| *l == "Malay").count(), 1);
+    }
+
+    #[test]
+    fn languages_are_alike_only_within_one_group() {
+        assert!(same_or_alike("Urdu", "Urdu"));
+        assert!(same_or_alike("Hindi", "Urdu") && same_or_alike("Urdu", "Hindi"));
+        assert!(same_or_alike("Dari", "Tajik"));
+        assert!(!same_or_alike("Hindi", "Dari"));
+        assert!(!same_or_alike("Hindi", "French"));
+        assert!(!same_or_alike("French", "Urdu"));
+    }
+
+    #[test]
+    fn one_other_card_language_leads_and_the_seed_picks_which() {
+        let asked = speaking(0, 0.0, &["Main", "Two", "Three"]);
+        let firsts: Vec<String> = (0..8)
+            .map(|seed| candidates(&asked, &[], 1_000.0, seed).remove(0))
+            .collect();
+        assert_eq!(firsts, PINNED_SECOND);
+        for seed in 0..50 {
+            let got = candidates(&asked, &[], 1_000.0, seed);
+            // Then only languages not spoken there.
+            assert_eq!(got[1..], strings(WELL_KNOWN_LANGUAGES));
+        }
+    }
+
+    const PINNED_SECOND: [&str; 8] = ["Two", "Three", "Three", "Two", "Two", "Three", "Two", "Two"];
+
+    #[test]
+    fn a_language_question_has_the_main_one_and_at_most_one_more_right() {
+        let asked = speaking(0, 0.0, &["Main", "Two", "Three"]);
+        let others: Vec<ChoiceCountry> = (1..12)
+            .map(|i| speaking(i, f64::from(i), &[&format!("L{i}")]))
+            .collect();
+        let mut others_shown = std::collections::BTreeSet::new();
+        let mut rights = std::collections::BTreeSet::new();
+        for seed in 0..500 {
+            let made = ask(&asked, &others, seed);
+            assert_eq!(made.correct, "Main");
+            assert_eq!(made.choices.len(), 4);
+            assert!(made.owners.is_empty());
+            assert!(made.right.contains(&made.correct));
+            rights.insert(made.right.len());
+            let card: Vec<String> = made
+                .choices
+                .iter()
+                .filter(|c| asked.languages.contains(c))
+                .cloned()
+                .collect();
+            assert_eq!(made.right, card, "every card language on a button is right");
+            others_shown.extend(made.right.into_iter().filter(|r| r != "Main"));
+        }
+        assert_eq!(rights, [1, 2].into());
+        assert_eq!(
+            others_shown.into_iter().collect::<Vec<_>>(),
+            ["Three", "Two"]
+        );
+    }
+
+    #[test]
+    fn countries_already_answered_still_lend_their_languages() {
+        let asked = speaking(0, 0.0, &["Main"]);
+        let others: Vec<ChoiceCountry> = (1..4)
+            .map(|i| speaking(i, f64::from(i), &[&format!("L{i}")]))
+            .collect();
+        let made = |excluding| {
+            question_choices(
+                AskedAbout::Language,
+                asked.clone(),
+                others.clone(),
+                excluding,
+                1_000.0,
+                5,
+            )
+        };
+        assert_eq!(made(vec![1, 2, 3]), made(vec![]));
+    }
+
+    #[test]
+    fn a_country_with_no_language_has_a_blank_right_answer() {
+        let made = ask(&speaking(0, 0.0, &[]), &[], 1);
+        assert_eq!(made.correct, "");
+        assert_eq!(made.right, [""]);
+    }
+
+    #[test]
+    fn askable_kinds_are_the_wanted_ones_it_has_in_quiz_order() {
+        use AskedAbout::{Capital, Flag, Language, Name};
+        let all = vec![Flag, Language, Capital, Name, Name];
+        let full = country(0, "Full", 0.0, 0.0);
+        assert_eq!(
+            askable_kinds(all.clone(), full.clone()),
+            [Name, Capital, Language, Flag]
+        );
+        assert_eq!(
+            askable_kinds(vec![Language, Name], full.clone()),
+            [Name, Language]
+        );
+        assert!(askable_kinds(vec![], full.clone()).is_empty());
+        let lacking = |change: fn(&mut ChoiceCountry)| {
+            let mut c = full.clone();
+            change(&mut c);
+            askable_kinds(all.clone(), c)
+        };
+        assert_eq!(lacking(|c| c.capitals.clear()), [Name, Language, Flag]);
+        assert_eq!(lacking(|c| c.languages.clear()), [Name, Capital, Flag]);
+        assert_eq!(lacking(|c| c.has_flag = false), [Name, Capital, Language]);
+    }
+
+    fn arb_languages() -> impl Strategy<Value = Vec<String>> {
+        let pool = vec![
+            "Hindi", "Urdu", "Serbian", "Croatian", "French", "Greek", "Fon", "Ewe", "Twi",
+        ];
+        prop::sample::subsequence(pool, 0..4)
+            .prop_shuffle()
+            .prop_map(|l| strings(&l))
+    }
+
     fn arb_country(index: u32) -> impl Strategy<Value = ChoiceCountry> {
         (
             "[A-C][a-c]{0,2}",
@@ -539,9 +922,10 @@ mod tests {
             0.0..100.0f64,
             -50.0..50.0f64,
             prop::sample::select(vec!["RO", "MD", "TD", "FR", "MC", "ID", "XX"]),
+            (arb_languages(), arb_languages()),
         )
-            .prop_map(move |(name, capitals, independent, has_flag, x, y, iso2)| {
-                ChoiceCountry {
+            .prop_map(
+                move |(name, capitals, independent, has_flag, x, y, iso2, spoken)| ChoiceCountry {
                     index,
                     code: format!("C{index}"),
                     iso2: iso2.into(),
@@ -551,8 +935,10 @@ mod tests {
                     has_flag,
                     anchor_x: x,
                     anchor_y: y,
-                }
-            })
+                    languages: spoken.0,
+                    languages_heard: spoken.1,
+                },
+            )
     }
 
     fn arb_map() -> impl Strategy<Value = Vec<ChoiceCountry>> {
@@ -560,6 +946,36 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn every_language_question_follows_the_rules(
+            map in arb_map(),
+            pick in any::<prop::sample::Index>(),
+            seed: u64,
+        ) {
+            let asked = map[pick.index(map.len())].clone();
+            prop_assume!(!asked.languages.is_empty());
+            let made = ask(&asked, &map, seed);
+            // There are always enough well-known languages for four.
+            prop_assert_eq!(made.choices.len(), 4);
+            prop_assert_eq!(&made.correct, &asked.languages[0]);
+            prop_assert!(made.choices.contains(&made.correct));
+            prop_assert!((1..=2).contains(&made.right.len()));
+            prop_assert!(made.owners.is_empty());
+            let distinct: HashSet<&String> = made.choices.iter().collect();
+            prop_assert_eq!(distinct.len(), 4);
+            let wrong: Vec<&String> =
+                made.choices.iter().filter(|c| !made.right.contains(c)).collect();
+            for (i, w) in wrong.iter().enumerate() {
+                for spoken in asked.languages.iter().chain(&asked.languages_heard) {
+                    prop_assert!(!same_or_alike(w, spoken), "{} with {}", w, spoken);
+                }
+                for other in &wrong[i + 1..] {
+                    prop_assert!(!same_or_alike(w, other), "{} and {}", w, other);
+                }
+            }
+            prop_assert!(made.right.iter().all(|r| asked.languages.contains(r)));
+        }
+
         #[test]
         fn every_question_is_well_formed(
             map in arb_map(),
@@ -606,6 +1022,8 @@ mod tests {
                         let own: Vec<String> = asked.capitals.iter().flat_map(|c| words(c)).collect();
                         prop_assert!(words(&owner.answer).iter().all(|w| !own.contains(w)));
                     }
+                    // Its own property: it has no owners.
+                    AskedAbout::Language => unreachable!(),
                 }
             }
         }

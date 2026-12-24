@@ -236,7 +236,7 @@ private struct RewardEditor: View {
                 }
                 Section {
                 } footer: {
-                    Text("From \(Reward.costRange.lowerBound) to \(Reward.costRange.upperBound.formatted()) points. For a sense of scale: a right first-try answer is worth 10 points by default, a drawn flag 15.")
+                    Text("From \(Reward.costRange.lowerBound) to \(Reward.costRange.upperBound.formatted()) points. For a sense of scale: a right first-try answer is worth 10 points by default, a language 5 and a drawn flag 15.")
                 }
             }
             .navigationTitle(title)

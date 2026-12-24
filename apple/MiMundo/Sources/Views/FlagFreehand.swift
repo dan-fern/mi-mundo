@@ -367,7 +367,7 @@ struct FreehandPad: View {
                 }
                 .font(.title3)
                 Spacer()
-                Text("Draw the flag of \(country.name)!")
+                Text("Draw the flag of \(country.nameInSentence)!")
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -752,7 +752,7 @@ struct FreehandPanel: View {
                         Text(country.name).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("The flag of \(country.name)")
+                    .accessibilityLabel("The flag of \(country.nameInSentence)")
                 }
             }
         } else {

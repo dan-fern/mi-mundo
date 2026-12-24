@@ -93,8 +93,9 @@ Age-agnostic — fun for a young child, still useful for an adult.
 - Question types per country:
   1. Country name
   2. Capital
-  3. Flag (see 3.3)
-- **Answering (name and capital):** pick from four big buttons. The wrong
+  3. Language (see below)
+  4. Flag (see 3.3)
+- **Answering (name, capital and language):** pick from four big buttons. The wrong
   choices are nearby countries (or their capitals), never one already
   answered in this quiz (its name is on the map). A question shows the same
   four buttons each time it comes up in a sitting. City-states named like
@@ -105,6 +106,20 @@ Age-agnostic — fun for a young child, still useful for an adult.
   is then shown either way, and a miss earns nothing; to do better, retake
   the quiz (§3.4). Retakes are the practice: there is no separate "try your
   misses again" round (Dan's decision).
+- **Language** ("Which language do lots of people speak in Chad?"; owner's
+  decisions, Dec 2026; built, `question_choices` in core/src/choices.rs):
+  - **Several answers are right:** every language on the country's card (up to
+    three, the most widely spoken first) counts, whether it's official, a
+    former colonial language still in use, or local. The first one is always
+    among the four buttons, and one more right one may be. All the right
+    buttons turn green afterwards, a ring marks the kid's pick, and the
+    verdict names every language on the card.
+  - Other languages heard there (§4) are never offered, so a kid is never told
+    a language is wrong where people do speak it. Nor is one too close to
+    call (Dari in Iran, Croatian in Serbia).
+  - Wrong answers are the nearest countries' main languages, then well-known
+    ones where the neighbours share a language (much of Latin America).
+  - Places where nobody lives aren't asked.
 - On the map, a country still to do has a bold blue border, and the one
   being asked is white with a heavy dark edge. A finished one shows its name
   and is filled by its result, with a badge of its own shape, and a key lists
@@ -124,7 +139,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
   for anything right), how many were right and the points earned.
 - Kids open today's quiz from their top bar; parents from parent home.
 - **Every answer is confirmed** (beta feedback, Nov 2026: stray taps were
-  answering): tapping a name, capital or flag only selects it (outlined);
+  answering): tapping a name, capital, language or flag only selects it (outlined);
   "Check my answer" sends it. The button reads "Pick an answer" and can't be
   used until something is selected.
 
@@ -358,6 +373,11 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
   mountain ranges, deserts, populated places.
 - Flags: open-source SVG flag set (MIT-licensed or similar).
 - Country facts: Wikidata (CC0), bundled with the app and refreshed when online.
+- Languages: the card lists up to three, the most widely spoken first, keeping
+  official and still-used colonial ones (hand-checked, with the reason in
+  `tools/facts-overrides.json`). `languagesHeard` lists others spoken there,
+  from Wikidata plus hand additions; only the quiz uses it. Close names are
+  shown as one (Chinese, Arabic, Quechua). Sign languages are left out.
 - Landmarks: UNESCO World Heritage Sites from Wikidata, ranked by how many
   Wikipedias cover them, with hand-picked lists for ~55 well-known
   countries. Sad or heavy sites (memorials, camps, prisons) are never picked
@@ -392,7 +412,7 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
 ### 5.2 Stats & review
 Pick a region, see each child's strengths and weaknesses. There are far more
 stats here than in child mode:
-- First-try accuracy per country, split by question type (name/capital/flag).
+- First-try accuracy per country, split by question type (name/capital/language/flag).
 - Commonly confused pairs (e.g. Niger ↔ Nigeria).
 - Memory strength and decay over time (drives the suggestions).
 - Mastery heatmap of the region.
@@ -409,7 +429,7 @@ core/src/stats.rs):
   whole continent, or everywhere; and all time or the last 30 game days. It
   opens on the region the kid answered most recently.
 - **Repeat tries matter.** A kid often plays a quiz two or three times, so
-  each question (a country's name, capital or flag) is followed through its
+  each question (a country's name, capital, language or flag) is followed through its
   tries each time the quiz comes up:
 
   | Tries | Label |
@@ -440,7 +460,8 @@ core/src/stats.rs):
   as "so close"; a flag picked from four counts as right.
 - **Mix-ups:** two countries confused at least twice, either way round,
   across names, capitals and flags picked from four, on **any** try. Drawn
-  flags are left out: a drawing doesn't say which flag was meant.
+  flags are left out: a drawing doesn't say which flag was meant. So are
+  languages: many countries share one, so a wrong pick isn't a mixed-up country.
 - **Trend:** first tries in the last 30 game days against the 30 before,
   with at least 6 answers in each. Under 5 points either way is "about the
   same".
@@ -519,6 +540,8 @@ So a parent can set up practice ahead of time (e.g. before work travel):
   West Africa: Gulf of Guinea).
 - **New quizzes ask for the flag by default**, worth 15 points (name and
   capital stay 10). (Beta feedback, Nov 2026: flags used to be off, at 20.)
+  The language question is off until a parent turns it on for a quiz, worth 5.
+  Quizzes from before it existed have it off, so nothing about them changes.
 - **Random quiz**: "Pick at random" in the quiz editor picks a chosen
   number of countries (1–40, default 10) from one region at random
   ("Neighbours"), one continent at random, or anywhere. Only regions or

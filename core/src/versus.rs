@@ -14,7 +14,7 @@
 //! - **Same questions:** a grown-up's first try counts only if it asked
 //!   the same questions for the same points as the kid's: the same
 //!   countries, as many questions, the same kinds of question (name,
-//!   capital, flag: read from the answers, since a finished sitting has
+//!   capital, language, flag: read from the answers, since a finished sitting has
 //!   one per question) and the same perfect score. A parent can edit
 //!   today's quiz until a kid answers, so a grown-up could have played an
 //!   older version.
@@ -74,7 +74,7 @@ pub struct VersusSitting {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct VersusAnswer {
     pub sitting_id: String,
-    /// The kind of question ("name", "capital", "flag"); only compared,
+    /// The kind of question ("name", "capital", "language", "flag"); only compared,
     /// never interpreted.
     pub kind: String,
     /// Right as stored (a parent's verdict on a drawn flag included). Part

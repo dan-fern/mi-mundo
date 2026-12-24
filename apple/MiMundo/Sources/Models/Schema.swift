@@ -21,7 +21,7 @@ enum SchemaV1: VersionedSchema {
 enum SchemaV2: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
     static var models: [any PersistentModel.Type] {
-        SchemaV1.models + [QuizSet.self, QueueRecord.self]
+        SchemaV1.models + [SchemaV2.QuizSet.self, SchemaV2.QueueRecord.self]
     }
 }
 
@@ -58,10 +58,23 @@ enum SchemaV8: VersionedSchema {
     }
 }
 
+/// Version 9 adds the language question to quizzes (a switch, off for
+/// saved quizzes, and its points). Both have defaults, so version 8 stores
+/// open with a lightweight migration. The quiz model as versions 2 to 8
+/// shipped it is frozen in SchemaV2Frozen.swift.
+enum SchemaV9: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(9, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        SchemaV1.models + [SchemaV9.QuizSet.self, SchemaV2.QueueRecord.self, SchemaV4.QuizAttempt.self,
+                           SchemaV8.QuizAnswer.self, SchemaV6.FlagDrawing.self, SchemaV7.Reward.self,
+                           SchemaV7.Redemption.self]
+    }
+}
+
 typealias Profile = SchemaV1.Profile
 typealias Visit = SchemaV1.Visit
 typealias Session = SchemaV1.Session
-typealias QuizSet = SchemaV2.QuizSet
+typealias QuizSet = SchemaV9.QuizSet
 typealias QueueRecord = SchemaV2.QueueRecord
 typealias QuizAttempt = SchemaV4.QuizAttempt
 typealias QuizAnswer = SchemaV8.QuizAnswer
@@ -71,7 +84,7 @@ typealias Redemption = SchemaV7.Redemption
 
 enum MiMundoMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self,
-                                                       SchemaV7.self, SchemaV8.self] }
+                                                       SchemaV7.self, SchemaV8.self, SchemaV9.self] }
     static var stages: [MigrationStage] {
         [.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self),
          .lightweight(fromVersion: SchemaV2.self, toVersion: SchemaV3.self),
@@ -80,7 +93,8 @@ enum MiMundoMigrationPlan: SchemaMigrationPlan {
          .lightweight(fromVersion: SchemaV4.self, toVersion: SchemaV5.self),
          .lightweight(fromVersion: SchemaV5.self, toVersion: SchemaV6.self),
          .lightweight(fromVersion: SchemaV6.self, toVersion: SchemaV7.self),
-         .lightweight(fromVersion: SchemaV7.self, toVersion: SchemaV8.self)]
+         .lightweight(fromVersion: SchemaV7.self, toVersion: SchemaV8.self),
+         .lightweight(fromVersion: SchemaV8.self, toVersion: SchemaV9.self)]
     }
 }
 
@@ -147,7 +161,7 @@ enum Persistence {
         #if DEBUG
         if url == nil, let container = UITestLaunch.makeContainer() { return container } // UI tests: in-memory store
         #endif
-        let schema = Schema(versionedSchema: SchemaV8.self)
+        let schema = Schema(versionedSchema: SchemaV9.self)
         let configuration = url.map { ModelConfiguration(schema: schema, url: $0) } ?? ModelConfiguration(schema: schema)
         do {
             return try open(schema, configuration)

@@ -3,7 +3,8 @@
 //! a continent or everywhere) over one stretch of time.
 //!
 //! Owner's decisions (Dec 2026):
-//! - **Every try counts.** Each question (a country's name, capital or flag)
+//! - **Every try counts.** Each question (a country's name, capital,
+//!   language or flag)
 //!   is followed through its tries each time its quiz comes up: a *round*.
 //!   [`RoundLabel`] says how a round went, [`Stick`] whether what was picked
 //!   up was still known on a later game day.
@@ -176,7 +177,7 @@ pub struct CountryStats {
     pub after_practice: StatsScore,
     /// The last game day it was asked, however long ago; nil if never.
     pub last_asked: Option<i32>,
-    /// Name, capital, flag; only the kinds asked.
+    /// Name, capital, language, flag; only the kinds asked.
     pub kinds: Vec<KindStats>,
 }
 
@@ -481,13 +482,19 @@ impl Round {
 type QuestionKey<'a> = (&'a str, usize);
 
 /// The kinds of question, in the order a quiz asks them.
-const KINDS: [AskedAbout; 3] = [AskedAbout::Name, AskedAbout::Capital, AskedAbout::Flag];
+const KINDS: [AskedAbout; 4] = [
+    AskedAbout::Name,
+    AskedAbout::Capital,
+    AskedAbout::Language,
+    AskedAbout::Flag,
+];
 
 fn kind_index(kind: AskedAbout) -> usize {
     match kind {
         AskedAbout::Name => 0,
         AskedAbout::Capital => 1,
-        AskedAbout::Flag => 2,
+        AskedAbout::Language => 2,
+        AskedAbout::Flag => 3,
     }
 }
 
@@ -808,8 +815,9 @@ fn learning(
 // MARK: Mix-ups and help
 
 /// Pairs confused at least [`MIXUP_MIN_TIMES`], with either country here.
+/// Languages are left out: a picked one belongs to no single country.
 fn mix_ups(answers: &[StatsAnswer], here: &BTreeSet<&str>, days: Days) -> Vec<MixUp> {
-    let mut pairs: BTreeMap<(&str, &str), [u32; 3]> = BTreeMap::new();
+    let mut pairs: BTreeMap<(&str, &str), [u32; 4]> = BTreeMap::new();
     for a in answers {
         let asked = a.country_id.as_str();
         let Some(picked) = a.picked_country_id.as_deref() else {
@@ -825,7 +833,7 @@ fn mix_ups(answers: &[StatsAnswer], here: &BTreeSet<&str>, days: Days) -> Vec<Mi
     }
     let mut found: Vec<MixUp> = pairs
         .into_iter()
-        .map(|((a, b), [names, capitals, flags])| MixUp {
+        .map(|((a, b), [names, capitals, _, flags])| MixUp {
             country_a: a.to_string(),
             country_b: b.to_string(),
             times: names + capitals + flags,
@@ -1031,7 +1039,7 @@ mod tests {
     #[test]
     fn each_kind_of_question_is_followed_on_its_own_in_quiz_order() {
         let mut answers = tries("FR", "q", "✓", 0);
-        for kind in [AskedAbout::Flag, AskedAbout::Capital] {
+        for kind in [AskedAbout::Flag, AskedAbout::Language, AskedAbout::Capital] {
             answers.push(StatsAnswer {
                 kind,
                 ..answer("FR", "q", 1, false, 0)
@@ -1041,9 +1049,14 @@ mod tests {
         let kinds: Vec<AskedAbout> = country(&s, "FR").kinds.iter().map(|k| k.kind).collect();
         assert_eq!(
             kinds,
-            vec![AskedAbout::Name, AskedAbout::Capital, AskedAbout::Flag]
+            vec![
+                AskedAbout::Name,
+                AskedAbout::Capital,
+                AskedAbout::Language,
+                AskedAbout::Flag
+            ]
         );
-        assert_eq!(right_of(country(&s, "FR").first_try.tally), (1, 3));
+        assert_eq!(right_of(country(&s, "FR").first_try.tally), (1, 4));
     }
 
     #[test]
@@ -1549,6 +1562,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_picked_language_is_never_a_mix_up() {
+        let language = |round| confused("NE", "NG", round, AskedAbout::Language);
+        assert!(stats(vec![language("a"), language("b")]).mix_ups.is_empty());
+        // Nor does it add to one.
+        let mixed = vec![
+            confused("NE", "NG", "c", AskedAbout::Name),
+            confused("NE", "NG", "d", AskedAbout::Name),
+            language("e"),
+        ];
+        assert_eq!(stats(mixed).mix_ups[0].times, 2);
+    }
+
     // Flag help
 
     #[test]
@@ -1650,7 +1676,7 @@ mod tests {
     fn arb_answer() -> impl Strategy<Value = StatsAnswer> {
         let id = || prop::sample::select(vec!["BE", "DE", "FR", "NE", "NG", "JP"]);
         (
-            (id(), 0..3usize, "[abc]", 1..5u32, 0..70i64),
+            (id(), 0..KINDS.len(), "[abc]", 1..5u32, 0..70i64),
             (any::<bool>(), any::<bool>(), prop::option::of(id())),
             (any::<bool>(), any::<Option<bool>>(), any::<Option<bool>>()),
         )

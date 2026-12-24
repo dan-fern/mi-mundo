@@ -8,6 +8,8 @@ import UIKit
 enum QuestionKind: String, CaseIterable, Sendable {
     case name
     case capital
+    /// A language lots of people there speak. Several answers can be right.
+    case language
     /// Draw the country's flag freehand (full points; a mirror image ¾, the
     /// right colours ½), optionally over a tracing outline. Help: pick it
     /// from four (half points, §3.3).
@@ -104,7 +106,7 @@ extension SchemaV8 {
         var basePoints: Int
         var attemptNumber: Int
         /// Flag questions answered by multiple choice earn half (§3.4);
-        /// always false for name and capital questions.
+        /// always false for the other questions.
         var usedMultipleChoice: Bool
         var pointsAwarded: Int
         var answeredAt: Date
@@ -169,6 +171,7 @@ extension QuizSet {
         switch kind {
         case .name: asksName
         case .capital: asksCapital
+        case .language: asksLanguage
         case .flag: asksFlag
         }
     }
@@ -177,6 +180,7 @@ extension QuizSet {
         switch kind {
         case .name: namePoints
         case .capital: capitalPoints
+        case .language: languagePoints
         case .flag: flagPoints
         }
     }
@@ -249,14 +253,18 @@ enum QuizPlay {
     /// at the next game day. A second answer to the same question is refused
     /// (nil). The queue is brought up to date first, so an
     /// answer given just after 11 pm ET counts for the day it was given.
+    /// `right` is every button that counts, if more than `correctAnswer` does
+    /// (languages); `isCorrect` is the grader's verdict on a drawing.
     @MainActor
     static func record(_ chosen: String, correctAnswer: String, kind: QuestionKind,
                        country: AtlasCountry, chosenCountry: AtlasCountry?, choices: [String],
+                       right: Set<String>? = nil,
                        multipleChoice: Bool = false, isCorrect: Bool? = nil, creditPercent: Int? = nil,
                        colourHint: Bool = false, outlineShown: Bool = false,
                        drawing: (content: FlagDrawingContent, scorePercent: Int)? = nil,
                        quiz: QuizSet, attempt: QuizAttempt, askedAt: Date?,
                        in context: ModelContext, now: Date = .now) -> QuizAnswer? {
+        assert(kind != .language || right != nil, "a language question can have two right answers")
         QuizQueue.refresh(in: context, now: now)
         // One answer per sitting, country and question. The store's unique
         // constraint would otherwise silently *replace* the first answer with
@@ -272,7 +280,7 @@ enum QuizPlay {
                                 chosen: chosen, chosenCountryID: chosenCountry?.meta.id,
                                 correctAnswer: correctAnswer, choices: choices,
                                 basePoints: quiz.basePoints(for: kind), multipleChoice: multipleChoice,
-                                isCorrect: isCorrect, creditPercent: creditPercent, colourHint: colourHint,
+                                isCorrect: isCorrect ?? right?.contains(chosen), creditPercent: creditPercent, colourHint: colourHint,
                                 outlineShown: outlineShown, askedAt: askedAt, answeredAt: now)
         context.insert(answer)
         // Every drawing is kept for parent review (§5.3).
@@ -300,10 +308,8 @@ enum QuizPlay {
     }
 }
 
-/// One country in a quiz, with the questions it gets. A place with no
-/// capital (a few territories) isn't asked for one. City-states named like
-/// their capital (Singapore, Monaco) are asked: the answer being the same
-/// name is fine (owner's decision).
+/// One country in a quiz, with the questions it gets (`askable_kinds` in
+/// the Rust core: a place with no capital isn't asked for one, and so on).
 struct QuizTarget: Identifiable {
     let country: AtlasCountry
     let kinds: [QuestionKind]
@@ -316,20 +322,13 @@ struct QuizTarget: Identifiable {
 
     static func all(countryIDs: [String], asks: (QuestionKind) -> Bool, in atlas: Atlas) -> [QuizTarget] {
         let wanted = Set(countryIDs)
+        let asked = QuestionKind.allCases.filter(asks).map(\.askedAbout)
+        let flags = asks(.flag)
         return atlas.countries.filter { wanted.contains($0.meta.id) }.compactMap { country in
-            let kinds = QuestionKind.allCases.filter { kind in
-                switch kind {
-                case .name: asks(kind)
-                case .capital: asks(kind) && hasCapitalQuestion(country)
-                case .flag: asks(kind) && country.hasFlag
-                }
-            }
+            let askable = askableKinds(wanted: asked, country: country.choiceCountry(withFlag: flags))
+            let kinds = QuestionKind.allCases.filter { askable.contains($0.askedAbout) }
             return kinds.isEmpty ? nil : QuizTarget(country: country, kinds: kinds)
         }
-    }
-
-    static func hasCapitalQuestion(_ country: AtlasCountry) -> Bool {
-        country.facts?.capitals.isEmpty == false
     }
 }
 
@@ -339,6 +338,7 @@ extension QuestionKind {
         switch self {
         case .name: .name
         case .capital: .capital
+        case .language: .language
         case .flag: .flag
         }
     }
@@ -346,31 +346,48 @@ extension QuestionKind {
 
 extension AtlasCountry {
     /// What the answer rules need to know about this country. `hasFlag`
-    /// looks up an image, so it's only checked for flag questions (the
-    /// only ones that use it).
-    func choiceCountry(for kind: QuestionKind) -> ChoiceCountry {
+    /// looks up an image, so it's only checked when flags are in question
+    /// (nothing else uses it).
+    func choiceCountry(withFlag: Bool) -> ChoiceCountry {
         let anchor = capitals.first ?? CGPoint(x: CGFloat(meta.labelX), y: CGFloat(meta.labelY))
         return ChoiceCountry(index: meta.index, code: meta.id, iso2: meta.iso2, name: name,
                              capitals: facts?.capitals ?? [], independent: facts?.independent == true,
-                             hasFlag: kind == .flag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y))
+                             hasFlag: withFlag && hasFlag, anchorX: Double(anchor.x), anchorY: Double(anchor.y),
+                             languages: facts?.languages ?? [], languagesHeard: facts?.languagesHeard ?? [])
+    }
+}
+
+extension AtlasCountry {
+    /// The name inside a sentence: "the Netherlands", but "Chad".
+    var nameInSentence: String { Self.takesThe(name) ? "the \(name)" : name }
+
+    private static func takesThe(_ name: String) -> Bool {
+        let words = Set(name.split(separator: " ").map(String.init))
+        let kinds: Set = ["Islands", "Republic", "States", "Kingdom", "Emirates", "Territory", "Isle"]
+        let others: Set = ["Bahamas", "Comoros", "Gambia", "Maldives", "Netherlands", "Philippines"]
+        return !words.isDisjoint(with: kinds) || others.contains(name)
     }
 }
 
 extension Atlas {
-    /// The right answer and the buttons for a question, by the Rust core's
+    /// The right answers and the buttons for a question, by the Rust core's
     /// rules (`question_choices`: nearest independent countries, wrapping
     /// around the ±180° line, no look-alike flags, no capital that's also
     /// arguably right). Countries in `excluding` aren't offered. Which ones,
-    /// and the order, come from `seed`.
+    /// and the order, come from `seed`. `correct` is the answer to show and
+    /// store; `right` is every button that counts (more than one only for
+    /// languages).
     func choices(for kind: QuestionKind, about country: AtlasCountry, excluding: Set<UInt32> = [],
-                 seed: UInt64) -> (correct: String, all: [String], countries: [String: AtlasCountry]) {
-        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(for: kind),
-                                   others: countries.map { $0.choiceCountry(for: kind) }, excluding: Array(excluding),
+                 seed: UInt64)
+        -> (correct: String, right: Set<String>, all: [String], countries: [String: AtlasCountry]) {
+        let flags = kind == .flag
+        let made = questionChoices(kind: kind.askedAbout, asked: country.choiceCountry(withFlag: flags),
+                                   others: countries.map { $0.choiceCountry(withFlag: flags) }, excluding: Array(excluding),
                                    mapWidth: Double(bounds.width), seed: seed)
         let byIndex = Dictionary(countries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var owners: [String: AtlasCountry] = [:]
         for owner in made.owners { owners[owner.answer] = byIndex[owner.countryIndex] }
-        return (made.correct, made.choices, owners)
+        return (made.correct, Set(made.right), made.choices, owners)
     }
 }
 

@@ -32,7 +32,7 @@ enum UITestLaunch {
     static func makeContainer() -> ModelContainer? {
         let args = CommandLine.arguments
         guard args.contains(flag) else { return nil }
-        let schema = Schema(versionedSchema: SchemaV8.self)
+        let schema = Schema(versionedSchema: SchemaV9.self)
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         // Never fall through to the real on-disk store while testing.
         guard let container = try? Persistence.open(schema, configuration) else {
@@ -70,8 +70,12 @@ enum UITestLaunch {
                     let right = Array(country.tries)[number - 1] == "r"
                     let picked = right ? country.id : countries[(index + 1) % countries.count].id
                     for kind in QuestionKind.allCases {
-                        context.insert(QuizAnswer(attempt: attempt, countryID: country.id, kind: kind, chosen: picked,
-                                                  chosenCountryID: picked, correctAnswer: country.id, choices: [],
+                        // Languages are shared, so a pick names no country.
+                        let language = kind == .language
+                        context.insert(QuizAnswer(attempt: attempt, countryID: country.id, kind: kind,
+                                                  chosen: language ? (right ? "Greek" : "Turkish") : picked,
+                                                  chosenCountryID: language ? nil : picked,
+                                                  correctAnswer: language ? "Greek" : country.id, choices: [],
                                                   basePoints: 10, multipleChoice: kind == .flag, askedAt: nil,
                                                   answeredAt: start))
                     }
