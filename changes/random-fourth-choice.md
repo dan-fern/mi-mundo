@@ -12,4 +12,4 @@
   turn up together as wrong answers to one question.
 - Languages with large communities in a country are no longer offered as wrong
   there: Samoan in New Zealand, Turkish in Germany, Filipino in the Emirates
-  and more, in 71 countries and territories.
+  and more, in 128 countries and territories.

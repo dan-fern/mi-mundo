@@ -484,17 +484,17 @@ const PINNED: [(&str, &str, &str); 13] = [
     (
         "BZ",
         "English, Spanish, Belizean Creole",
-        "Arabic, Chinese, French, Haitian Creole, Italian, Japanese, Portuguese",
+        "Arabic, French, Haitian Creole, Italian, Japanese, Portuguese, Russian",
     ),
     (
         "IL",
         "Hebrew, Arabic",
-        "Armenian, Azerbaijani, Bulgarian, Georgian, Greek, Persian, Turkish",
+        "Albanian, Armenian, Azerbaijani, Bulgarian, Greek, Maltese, Turkish",
     ),
     (
         "RS",
         "Serbian",
-        "Czech, German, Greek, Italian, Polish, Russian, Slovene, Ukrainian",
+        "Czech, German, Greek, Italian, Lithuanian, Polish, Slovene, Ukrainian",
     ),
     (
         "AF",
@@ -504,7 +504,7 @@ const PINNED: [(&str, &str, &str); 13] = [
     (
         "MD",
         "Romanian",
-        "Albanian, German, Hungarian, Lithuanian, Polish, Serbian, Slovak, Turkish",
+        "Albanian, German, Greek, Hungarian, Lithuanian, Polish, Serbian, Slovak",
     ),
     (
         "IN",

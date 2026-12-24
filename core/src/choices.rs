@@ -467,7 +467,8 @@ fn draw<'a, 'b>(
 /// - `seed`: which wrong answers and what order ([`question_seed`]).
 ///
 /// Wrong answers are other independent countries': two of the nearest
-/// [`NEIGHBOUR_POOL`] (the next nearest once those are answered) and one from beyond the area ([`area_reach_squared`]).
+/// [`NEIGHBOUR_POOL`] (the next nearest once those are answered) and one from
+/// beyond the area ([`area_reach_squared`]).
 /// For a capital question, none is one of `asked`'s own capitals or shares a
 /// word with one (both "Jerusalem" and "East Jerusalem" are arguably right).
 /// For a flag question, only countries with a flag, and never a look-alike
@@ -570,10 +571,10 @@ pub fn question_choices(
 /// A seed for one question that stays the same within a sitting, so going
 /// to another country and coming back shows the same buttons (no re-rolling
 /// until only the right answer keeps turning up; one goes only when its own
-/// country has been answered), but differs between sittings. FNV-1a over the UTF-8 of "attempt|country|kind", where
-/// the app passes `attempt` as `UUID.uuidString` (upper case, hyphenated)
-/// and `kind` is "name", "capital", "language" or "flag": stable across launches and
-/// devices.
+/// country has been answered), but differs between sittings. FNV-1a over the
+/// UTF-8 of "attempt|country|kind", where the app passes `attempt` as
+/// `UUID.uuidString` (upper case, hyphenated) and `kind` is "name",
+/// "capital", "language" or "flag": stable across launches and devices.
 #[uniffi::export]
 pub fn question_seed(attempt: String, country: String, kind: AskedAbout) -> u64 {
     fnv1a(&format!("{attempt}|{country}|{}", kind.word()))
