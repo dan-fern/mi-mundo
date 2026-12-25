@@ -815,6 +815,26 @@ mod tests {
     }
 
     #[test]
+    fn a_level_crosses_a_sloping_coast_where_it_should() {
+        let shape = [(2.0, 1.0), (12.0, 6.0), (4.0, 10.0)];
+        let at = |y, expected: &[f64]| {
+            let mut found = crossings(&shape, y);
+            found.sort_by(f64::total_cmp);
+            assert_eq!(found.len(), expected.len(), "{y}: {found:?}");
+            assert!(
+                found.iter().zip(expected).all(|(a, b)| near(*a, *b)),
+                "{y}: {found:?}"
+            );
+        };
+        at(4.0, &[2.0 + 2.0 / 3.0, 8.0]);
+        at(9.0, &[2.0 + 16.0 / 9.0, 6.0]);
+        // Through a corner: in and out once, not twice.
+        at(6.0, &[2.0 + 10.0 / 9.0, 12.0]);
+        at(0.5, &[]);
+        at(11.0, &[]);
+    }
+
+    #[test]
     fn a_big_country_is_plain_to_see_by_its_land_in_the_open() {
         let (view, at) = plain();
         let wide = land(&[(-2.0, 0.0), (2.0, 0.0), (2.0, 2.0), (-2.0, 2.0)]);

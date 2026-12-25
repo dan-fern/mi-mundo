@@ -47,4 +47,7 @@ exclude_re = [
     # Lists the screen's own edge twice, which gives the same open areas twice.
     # (Column 57 is the test against `low`.)
     "src/map/reveal\\.rs:\\d+:57: replace > with >= in open_areas",
+    # A level crosses a coast an even number of times, so an odd number to
+    # the left is an odd number to the right; < or <= differ only exactly on it.
+    "src/map/reveal\\.rs:.*replace < with (>|<=) in name_on_land",
 ]
