@@ -199,10 +199,8 @@ final class MiMundoUITests: XCTestCase {
         tap(name)
         name.typeText("Iberia")
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Choose countries'")).firstMatch)
-        let search = app.searchFields["Find a country"]
-        tap(search)
-        search.typeText("Spain")
-        tap(app.buttons["Spain"])
+        // The top of the list: CI's iOS hides the search field until a scroll.
+        tap(app.buttons["Angola"])
         tap(app.navigationBars["1 chosen"].buttons.firstMatch) // back to the quiz
         tap(app.buttons["Add"])
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Iberia'")).firstMatch
@@ -211,7 +209,8 @@ final class MiMundoUITests: XCTestCase {
         tap(app.buttons["Switch player"])
 
         startQuiz(app)
-        XCTAssertTrue(app.scrollViews.buttons["Spain"].waitForExistence(timeout: patient),
+        answer(app.scrollViews.buttons["Angola"], in: app)
+        XCTAssertTrue(app.buttons["Angola, the right answer"].waitForExistence(timeout: patient),
                       "The kid should be asked about the new quiz's country")
     }
 
