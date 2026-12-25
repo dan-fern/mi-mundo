@@ -254,7 +254,6 @@ struct QuizPlayView: View {
         for target in targets {
             marks[target.id] = mark(for: target)
         }
-        if let wrongPick, marks[wrongPick] == nil { marks[wrongPick] = .picked }
         return marks
     }
 

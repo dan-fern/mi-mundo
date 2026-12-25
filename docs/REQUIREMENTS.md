@@ -154,14 +154,16 @@ Age-agnostic — fun for a young child, still useful for an adult.
   | To learn | under half right or nearly, but something | orange |
   | All wrong | nothing right or nearly | red |
 - **After a wrong name or flag**, the country that was picked is outlined and
-  named on the map until Next, with a ring if it's small. (Capitals and
-  languages mark none.) If it isn't clearly on screen (less than two thirds
-  of its main landmass shows, because it's far off or under the card), the
-  **map moves to show both countries** in the space the card leaves, zooming
+  named on the map until Next, in the quiz or not; if small, it and the right
+  one each get a ring. (Capitals and languages mark none.) If it isn't
+  clearly on screen, because it's far off or under the card, the **map moves to show both countries** in the space the card leaves, zooming
   out as far as it must but never in, and turning the world only if its edge
   runs between them (owner decision, Dec 2026; built, `view_of_mistake` in
-  core/src/map/reveal.rs). If it's already clear, the map stays still. Next
-  goes back to the view the kid had. With Reduce Motion both moves are jumps.
+  core/src/map/reveal.rs). If it's already clear, the map stays still: at
+  least two thirds of its main landmass shows, or it's a big neighbour whose
+  land fills a twentieth of the open map with room for its name (Russia, seen
+  from Estonia). Next goes back to the view the kid had. With Reduce Motion
+  both moves are jumps.
 - **"Find one for me"** jumps to a country still to do, for tiny islands
   and city states that are hard to find or tap.
 - A quiz left part-way **carries on** where it stopped when reopened the

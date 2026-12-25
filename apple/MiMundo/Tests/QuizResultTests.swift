@@ -49,9 +49,9 @@ final class QuizResultTests: XCTestCase {
 
     func testTheLegendListsOnlyTheResultsOnTheMapInOrder() {
         let marks: [UInt32: QuizMark] = [
-            1: .done(.toLearn), 2: .todo, 3: .done(.allRight), 4: .done(.allRight), 5: .picked, 6: .done(.allWrong),
+            1: .done(.toLearn), 2: .todo, 3: .done(.allRight), 4: .done(.allRight), 6: .done(.allWrong),
         ]
         XCTAssertEqual(QuizResult.present(in: marks), [.allRight, .toLearn, .allWrong])
-        XCTAssertEqual(QuizResult.present(in: [1: .todo, 2: .picked]), [])
+        XCTAssertEqual(QuizResult.present(in: [1: .todo]), [])
     }
 }

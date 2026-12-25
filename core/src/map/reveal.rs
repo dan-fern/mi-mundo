@@ -7,7 +7,7 @@ use super::camera::{
     camera_points_per_unit,
 };
 
-use super::projection::world_width_at;
+use super::projection::{MapPoint, world_width_at};
 use super::spin::{
     LonSpan, SpinRing, SpunCamera, land_and_spans, meridian_towards, meridian_wrapped,
     shortest_stretch, spin_copies, twice_area,
@@ -18,11 +18,19 @@ use super::world::World;
 /// its main landmass is, with nothing on top.
 const CLEARLY_SHOWN: f64 = 2.0 / 3.0;
 
+/// So is one too big for that, if its land fills at least this share of the
+/// open map (on an iPad mini, a square about 160 points across) and there's
+/// room on it for its name: Russia, to a kid looking at Estonia.
+const FILLS_THE_MAP: f64 = 0.05;
+
+/// How far apart the places tried for a name are, in points.
+const NAME_STEP: f64 = 16.0;
+
 #[uniffi::export]
 impl World {
     /// Where to look to show both countries of a wrong answer. None: the
     /// `picked` one is already clearly on screen from `from`, so the map
-    /// stays still.
+    /// stays still. `name` is the room its name needs, in points.
     ///
     /// `covered` are the screen rectangles with something on top (the
     /// question card, the zoom buttons). Both countries go in the biggest
@@ -37,10 +45,13 @@ impl World {
         covered: Vec<MapRect>,
         asked: u32,
         picked: u32,
+        name: NameSize,
     ) -> Option<SpunCamera> {
         let asked = MainLand::of(self, asked)?;
         let picked = MainLand::of(self, picked)?;
-        if clearly_shown(view, from.camera, &covered, picked.bounds(from.meridian)) {
+        if clearly_shown(view, from.camera, &covered, picked.bounds(from.meridian))
+            || fills_the_map(view, from, &covered, &picked, name)
+        {
             return None;
         }
         let meridian = meridian_for(&[asked.span, picked.span], from.meridian);
@@ -52,6 +63,27 @@ impl World {
             .max_by(|a, b| a.0.total_cmp(&b.0))?;
         Some(SpunCamera { camera, meridian })
     }
+
+    /// Where on the screen a country's name fits on what shows of its main
+    /// landmass, with nothing on top: its middle, for one whose usual place
+    /// for the name is off screen or covered. None: nowhere.
+    pub fn name_spot(
+        &self,
+        view: MapViewport,
+        at: SpunCamera,
+        covered: Vec<MapRect>,
+        country: u32,
+        name: NameSize,
+    ) -> Option<MapPoint> {
+        name_on_land(view, at, &covered, &MainLand::of(self, country)?, name)
+    }
+}
+
+/// The room a name takes on the screen, in points.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct NameSize {
+    pub width: f64,
+    pub height: f64,
 }
 
 /// A country's largest landmass: France without French Guiana.
@@ -71,33 +103,48 @@ impl MainLand {
             .map(|(ring, span)| MainLand { ring, span })
     }
 
-    /// The box around it on the map centred on `meridian`. Where the map's
-    /// edge cuts it, the side showing most of it.
-    fn bounds(&self, meridian: f64) -> MapRect {
+    /// Its outline on the map centred on `meridian`. Where the map's edge
+    /// cuts it, the side showing most of it.
+    fn outline(&self, meridian: f64) -> impl Iterator<Item = (f64, f64)> {
         let turns = spin_copies(vec![self.ring.span], meridian)
             .first()
             .map_or(0.0, |copy| copy.turns);
-        let mut b = MapRect {
+        let points = self.ring.points.chunks_exact(2).zip(&self.ring.widths);
+        points.map(move |(p, w)| {
+            let y = p[1] as f64;
+            let edge = world_width_at(y) / 2.0;
+            (((p[0] + turns * w) as f64).max(-edge).min(edge), y)
+        })
+    }
+
+    /// The box around [`Self::outline`].
+    fn bounds(&self, meridian: f64) -> MapRect {
+        let nothing = MapRect {
             min_x: f64::INFINITY,
             min_y: f64::INFINITY,
             max_x: f64::NEG_INFINITY,
             max_y: f64::NEG_INFINITY,
         };
-        for (p, w) in self.ring.points.chunks_exact(2).zip(&self.ring.widths) {
-            let y = p[1] as f64;
-            let edge = world_width_at(y) / 2.0;
-            let x = ((p[0] + turns * w) as f64).max(-edge).min(edge);
-            b = union(
-                b,
-                MapRect {
-                    min_x: x,
-                    min_y: y,
-                    max_x: x,
-                    max_y: y,
-                },
-            );
-        }
-        b
+        self.outline(meridian).fold(nothing, |b, (x, y)| MapRect {
+            min_x: b.min_x.min(x),
+            min_y: b.min_y.min(y),
+            max_x: b.max_x.max(x),
+            max_y: b.max_y.max(y),
+        })
+    }
+
+    /// Its outline on the screen, in points.
+    fn on_screen(&self, view: MapViewport, at: SpunCamera) -> Vec<(f64, f64)> {
+        let k = camera_points_per_unit(view, at.camera);
+        let screen = view.open_screen();
+        self.outline(at.meridian)
+            .map(|(x, y)| {
+                (
+                    screen.mid_x() + (x - at.camera.center_x) * k,
+                    screen.mid_y() + (y - at.camera.center_y) * k,
+                )
+            })
+            .collect()
     }
 }
 
@@ -149,6 +196,131 @@ fn clearly_shown(
         .map(|c| area(overlap(on_screen, overlap(*c, screen))))
         .sum();
     area(on_screen) - hidden >= CLEARLY_SHOWN * area(shown)
+}
+
+/// Whether `land` is so big on screen that it's plain to see, though most of
+/// it may be off the edge ([`FILLS_THE_MAP`]).
+fn fills_the_map(
+    view: MapViewport,
+    at: SpunCamera,
+    covered: &[MapRect],
+    land: &MainLand,
+    name: NameSize,
+) -> bool {
+    let (land_shown, open) = land_in_the_open(view, at, covered, land);
+    land_shown >= FILLS_THE_MAP * open && name_on_land(view, at, covered, land, name).is_some()
+}
+
+/// How much of `land`, and of the whole screen below the top bar, has
+/// nothing on top, in square points.
+fn land_in_the_open(
+    view: MapViewport,
+    at: SpunCamera,
+    covered: &[MapRect],
+    land: &MainLand,
+) -> (f64, f64) {
+    let outline = land.on_screen(view, at);
+    let screen = view.open_screen();
+    let open = |of: &dyn Fn(MapRect) -> f64| {
+        let hidden: f64 = covered.iter().map(|c| of(overlap(*c, screen))).sum();
+        of(screen) - hidden
+    };
+    (open(&|r| area_within(&outline, r)), open(&area))
+}
+
+/// The area of the part of `outline` inside `rect`: cut off at one side of
+/// it after another.
+fn area_within(outline: &[(f64, f64)], rect: MapRect) -> f64 {
+    let sides: [(f64, f64, f64); 4] = [
+        (1.0, 0.0, rect.min_x),
+        (-1.0, 0.0, -rect.max_x),
+        (0.0, 1.0, rect.min_y),
+        (0.0, -1.0, -rect.max_y),
+    ];
+    let mut shape = outline.to_vec();
+    for (a, b, least) in sides {
+        let inside = |p: (f64, f64)| a * p.0 + b * p.1 - least;
+        let mut cut = Vec::with_capacity(shape.len());
+        for (i, &p) in shape.iter().enumerate() {
+            let q = shape[(i + 1) % shape.len()];
+            let (dp, dq) = (inside(p), inside(q));
+            if dp >= 0.0 {
+                cut.push(p);
+            }
+            if (dp >= 0.0) != (dq >= 0.0) {
+                let t = dp / (dp - dq);
+                cut.push((p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t));
+            }
+        }
+        shape = cut;
+    }
+    let next = shape.iter().cycle().skip(1);
+    let twice: f64 = shape
+        .iter()
+        .zip(next)
+        .map(|(p, q)| p.0 * q.1 - q.0 * p.1)
+        .sum();
+    twice.abs() / 2.0
+}
+
+/// The middle of the places on `land` where `name` fits in the open. They're
+/// a grid that moves with the map, so the name does too as the kid drags it.
+fn name_on_land(
+    view: MapViewport,
+    at: SpunCamera,
+    covered: &[MapRect],
+    land: &MainLand,
+    name: NameSize,
+) -> Option<MapPoint> {
+    let outline = land.on_screen(view, at);
+    let screen = view.open_screen();
+    let k = camera_points_per_unit(view, at.camera);
+    let grid = |low: f64, high: f64, origin: f64| {
+        let first = ((low - origin) / NAME_STEP).ceil();
+        let count = ((high - origin) / NAME_STEP).floor() - first;
+        (0..=count.max(-1.0) as i64).map(move |i| origin + (first + i as f64) * NAME_STEP)
+    };
+    let (half_w, half_h) = (name.width / 2.0, name.height / 2.0);
+    let origin_x = screen.mid_x() - at.camera.center_x * k;
+    let origin_y = screen.mid_y() - at.camera.center_y * k;
+    let mut spots = Vec::new();
+    for y in grid(screen.min_y + half_h, screen.max_y - half_h, origin_y) {
+        let coasts = crossings(&outline, y);
+        for x in grid(screen.min_x + half_w, screen.max_x - half_w, origin_x) {
+            let on_land = coasts.iter().filter(|c| **c < x).count() % 2 == 1;
+            let rect = MapRect {
+                min_x: x - half_w,
+                min_y: y - half_h,
+                max_x: x + half_w,
+                max_y: y + half_h,
+            };
+            if on_land && covered.iter().all(|c| area(overlap(rect, *c)) == 0.0) {
+                spots.push((x, y));
+            }
+        }
+    }
+    let n = spots.len() as f64;
+    let mid_x = spots.iter().map(|s| s.0).sum::<f64>() / n;
+    let mid_y = spots.iter().map(|s| s.1).sum::<f64>() / n;
+    let off = |s: &(f64, f64)| (s.0 - mid_x).hypot(s.1 - mid_y);
+    spots
+        .into_iter()
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .map(|(x, y)| MapPoint {
+            x: x as f32,
+            y: y as f32,
+        })
+}
+
+/// Where `outline` crosses the level `y`.
+fn crossings(outline: &[(f64, f64)], y: f64) -> Vec<f64> {
+    let next = outline.iter().cycle().skip(1);
+    outline
+        .iter()
+        .zip(next)
+        .filter(|(p, q)| (p.1 < y) != (q.1 < y))
+        .map(|(p, q)| p.0 + (q.0 - p.0) * (y - p.1) / (q.1 - p.1))
+        .collect()
 }
 
 /// The largest rectangles of the screen below the top bar with nothing on
@@ -258,6 +430,11 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    const NAME: NameSize = NameSize {
+        width: 90.0,
+        height: 26.0,
+    };
+
     /// A square country `side` degrees across, centred on `lon`, `lat`.
     fn square(lon: f64, lat: f64, side: f64) -> CountryData {
         let half = side / 2.0;
@@ -356,11 +533,14 @@ mod tests {
         let w = world(&[(0.0, 0.0, 6.0), (12.0, 0.0, 6.0), (100.0, 0.0, 6.0)]);
         let view = ipad(true);
         let from = looking(view, 6.0, 0.0, 6.0, 0.0);
-        assert_eq!(w.view_of_mistake(view, from, vec![], 0, 1), None);
+        assert_eq!(w.view_of_mistake(view, from, vec![], 0, 1, NAME), None);
         // The same place with something on top of it, or off the screen.
         let on_top = rect(500.0, 200.0, 1133.0, 700.0);
-        assert!(w.view_of_mistake(view, from, vec![on_top], 0, 1).is_some());
-        assert!(w.view_of_mistake(view, from, vec![], 0, 2).is_some());
+        assert!(
+            w.view_of_mistake(view, from, vec![on_top], 0, 1, NAME)
+                .is_some()
+        );
+        assert!(w.view_of_mistake(view, from, vec![], 0, 2, NAME).is_some());
     }
 
     #[test]
@@ -368,8 +548,8 @@ mod tests {
         let w = world(&[(0.0, 0.0, 6.0)]);
         let view = ipad(true);
         let from = looking(view, 90.0, 0.0, 6.0, 0.0);
-        assert_eq!(w.view_of_mistake(view, from, vec![], 0, 9), None);
-        assert_eq!(w.view_of_mistake(view, from, vec![], 9, 0), None);
+        assert_eq!(w.view_of_mistake(view, from, vec![], 0, 9, NAME), None);
+        assert_eq!(w.view_of_mistake(view, from, vec![], 9, 0, NAME), None);
     }
 
     #[test]
@@ -442,7 +622,7 @@ mod tests {
         let from = looking(view, 0.0, 0.0, 5.0, 0.0);
         let card = covered(view, false, 520.0);
         let to = w
-            .view_of_mistake(view, from, card.clone(), 0, 1)
+            .view_of_mistake(view, from, card.clone(), 0, 1, NAME)
             .expect("it was under the card");
         assert!(near(to.camera.zoom, 5.0), "{to:?}");
         assert_eq!(to.meridian, 0.0);
@@ -460,7 +640,7 @@ mod tests {
         let w = world(&[(-20.0, 0.0, 6.0), (40.0, 0.0, 6.0)]);
         let view = ipad(true);
         let from = looking(view, -20.0, 0.0, 10.0, 0.0);
-        let to = w.view_of_mistake(view, from, vec![], 0, 1).unwrap();
+        let to = w.view_of_mistake(view, from, vec![], 0, 1, NAME).unwrap();
         // 66 degrees and the usual margin across the whole screen.
         let across = (project(43.0, 0.0).x - project(-23.0, 0.0).x) as f64 * 1.24;
         let k = camera_points_per_unit(view, to.camera);
@@ -478,7 +658,7 @@ mod tests {
         let view = ipad(true);
         let turned = |meridian: f64, lon: f64, asked, picked| {
             let from = looking(view, lon, 0.0, 12.0, meridian);
-            w.view_of_mistake(view, from, vec![], asked, picked)
+            w.view_of_mistake(view, from, vec![], asked, picked, NAME)
                 .unwrap()
                 .meridian
         };
@@ -555,7 +735,10 @@ mod tests {
             let view = ipad(landscape);
             let from = looking(view, -80.0, 40.0, 12.0, 0.0);
             let card = covered(view, false, 520.0);
-            let to = w.view_of_mistake(view, from, card, 0, 1).unwrap().camera;
+            let to = w
+                .view_of_mistake(view, from, card, 0, 1, NAME)
+                .unwrap()
+                .camera;
             assert_ne!(camera_clamped(view, to), to, "outside the usual limits");
             let still = camera_panned(view, to, 0.0, 0.0);
             assert!(near(still.center_x, to.center_x) && near(still.center_y, to.center_y));
@@ -568,6 +751,172 @@ mod tests {
             // Home again is always possible.
             assert_eq!(camera_clamped(view, camera_home(view)), camera_home(view));
         }
+    }
+
+    /// 1,000 × 1,000 points below a 100-point bar, 1,000 points per unit,
+    /// looking at the middle of the map.
+    fn plain() -> (MapViewport, SpunCamera) {
+        let view = MapViewport {
+            width: 1000.0,
+            height: 1100.0,
+            top_inset: 100.0,
+            world: rect(-0.5, -0.5, 0.5, 0.5),
+        };
+        let camera = MapCameraState {
+            center_x: 0.0,
+            center_y: 0.0,
+            zoom: 1.0 / 0.94,
+        };
+        let at = SpunCamera {
+            camera,
+            meridian: 0.0,
+        };
+        (view, at)
+    }
+
+    /// Land with straight sides, its corners in tenths of a map unit.
+    fn land(corners: &[(f32, f32)]) -> MainLand {
+        MainLand {
+            ring: SpinRing {
+                points: corners
+                    .iter()
+                    .flat_map(|&(x, y)| [x / 10.0, y / 10.0])
+                    .collect(),
+                widths: vec![5.0; corners.len()],
+                span: LonSpan {
+                    west: -1.0,
+                    east: 1.0,
+                },
+            },
+            span: LonSpan {
+                west: -1.0,
+                east: 1.0,
+            },
+        }
+    }
+
+    #[test]
+    fn only_land_inside_a_rectangle_counts() {
+        let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        let within = |a, b, c, d| area_within(&square, rect(a, b, c, d));
+        assert!(near(within(-5.0, -5.0, 15.0, 15.0), 100.0));
+        assert!(near(within(2.0, -5.0, 15.0, 15.0), 80.0));
+        assert!(near(within(-5.0, 3.0, 15.0, 15.0), 70.0));
+        assert!(near(within(-5.0, -5.0, 4.0, 15.0), 40.0));
+        assert!(near(within(-5.0, -5.0, 15.0, 1.0), 10.0));
+        assert!(near(within(2.0, 3.0, 4.0, 7.0), 8.0));
+        assert!(near(within(20.0, 0.0, 30.0, 10.0), 0.0));
+        // A slope cut part of the way along.
+        let triangle = [(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)];
+        assert!(near(
+            area_within(&triangle, rect(4.0, 0.0, 10.0, 10.0)),
+            18.0
+        ));
+    }
+
+    #[test]
+    fn a_big_country_is_plain_to_see_by_its_land_in_the_open() {
+        let (view, at) = plain();
+        let wide = land(&[(-2.0, 0.0), (2.0, 0.0), (2.0, 2.0), (-2.0, 2.0)]);
+        // 300 to 700 across, 600 to 800 down.
+        let open = |covered: &[MapRect]| land_in_the_open(view, at, covered, &wide);
+        let is = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 0.1 && (a.1 - b.1).abs() < 0.1;
+        assert!(is(open(&[]), (80_000.0, 1_000_000.0)));
+        // Half of it covered, by something partly off the screen.
+        let right = rect(500.0, 0.0, 1200.0, 1200.0);
+        assert!(is(open(&[right]), (40_000.0, 500_000.0)));
+        let fills = |covered: &[MapRect], name| fills_the_map(view, at, covered, &wide, name);
+        assert!(fills(&[], NAME));
+        // With all below `y` covered, 400 (y - 600) of 1,000 (y - 100) is
+        // land: a twentieth at y = 671.
+        let below = |y| rect(0.0, y, 1000.0, 1100.0);
+        assert!(fills(&[below(673.0)], NAME));
+        assert!(!fills(&[below(670.0)], NAME));
+        // Plenty of land, but no room for the name.
+        let long = NameSize {
+            width: 1001.0,
+            height: 26.0,
+        };
+        assert!(!fills(&[], long));
+    }
+
+    #[test]
+    fn a_name_goes_in_the_middle_of_the_land_that_shows() {
+        let (view, at) = plain();
+        let big = land(&[(-3.0, -2.0), (25.0, -2.0), (25.0, 2.0), (-3.0, 2.0)]);
+        // On screen from 200 to 1,000 across, 400 to 800 down.
+        let spot = |covered: &[MapRect]| name_on_land(view, at, covered, &big, NAME);
+        let close = |p: Option<MapPoint>, x: f32, y: f32| {
+            let p = p.expect("room for it");
+            assert!((p.x - x).abs() <= 17.0 && (p.y - y).abs() <= 17.0, "{p:?}");
+        };
+        close(spot(&[]), 580.0, 600.0);
+        // Looking 50 points further right and 100 further down.
+        let mut lower = at;
+        lower.camera.center_x = 0.05;
+        lower.camera.center_y = 0.1;
+        close(name_on_land(view, lower, &[], &big, NAME), 555.0, 500.0);
+        // The card covers the right: the middle of the rest.
+        close(spot(&[rect(500.0, 0.0, 1000.0, 1100.0)]), 330.0, 600.0);
+        assert_eq!(spot(&[rect(230.0, 0.0, 1000.0, 1100.0)]), None);
+        // Two legs with a gap between: on one of them, not in the gap.
+        let legs = land(&[
+            (-4.0, -2.0),
+            (4.0, -2.0),
+            (4.0, 4.0),
+            (2.0, 4.0),
+            (2.0, -1.9),
+            (-2.0, -1.9),
+            (-2.0, 4.0),
+            (-4.0, 4.0),
+        ]);
+        let p = name_on_land(view, at, &[], &legs, NAME).expect("room on a leg");
+        assert!((p.x - 500.0).abs() > 200.0, "{p:?}");
+    }
+
+    /// The only room is in one corner of the screen, just big enough for the
+    /// name wherever the grid falls: it's found there, wholly on screen.
+    #[test]
+    fn a_name_fits_right_up_to_the_edges() {
+        let (view, at) = plain();
+        let all = land(&[(-20.0, -10.0), (20.0, -10.0), (20.0, 10.0), (-20.0, 10.0)]);
+        let (w, h) = (NAME.width + NAME_STEP, NAME.height + NAME_STEP);
+        for (x, y) in [(0.0, 0.0), (0.013, -0.006), (-0.21, 0.117)] {
+            let mut at = at;
+            (at.camera.center_x, at.camera.center_y) = (x, y);
+            for left in [0.0, 1000.0 - w] {
+                for top in [100.0, 1100.0 - h] {
+                    let beside = if left == 0.0 {
+                        rect(w, 0.0, 1000.0, 1100.0)
+                    } else {
+                        rect(0.0, 0.0, left, 1100.0)
+                    };
+                    let along = if top == 100.0 {
+                        rect(0.0, 100.0 + h, 1000.0, 1100.0)
+                    } else {
+                        rect(0.0, 0.0, 1000.0, top)
+                    };
+                    let p = name_on_land(view, at, &[beside, along], &all, NAME).expect("room");
+                    let (px, py) = (p.x as f64 - left, p.y as f64 - top);
+                    let (half_w, half_h) = (NAME.width / 2.0 - 0.01, NAME.height / 2.0 - 0.01);
+                    assert!(px >= half_w && px <= w - half_w, "{p:?} {left} {top}");
+                    assert!(py >= half_h && py <= h - half_h, "{p:?} {left} {top}");
+                }
+            }
+        }
+    }
+
+    /// Dragging the map takes the name along, rather than making it hop.
+    #[test]
+    fn a_name_moves_with_the_map() {
+        let (view, at) = plain();
+        let small = land(&[(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]);
+        let spot = |at| name_on_land(view, at, &[], &small, NAME).unwrap();
+        let mut moved = at;
+        moved.camera.center_x -= 0.007;
+        moved.camera.center_y += 0.005;
+        let (a, b) = (spot(at), spot(moved));
+        assert!((b.x - a.x - 7.0).abs() < 0.01 && (b.y - a.y + 5.0).abs() < 0.01);
     }
 
     proptest! {
@@ -584,8 +933,11 @@ mod tests {
             let view = ipad(landscape);
             let covered = covered(view, leading, tall);
             let from = looking(view, asked.0 - meridian, asked.1, zoom, meridian);
-            match w.view_of_mistake(view, from, covered.clone(), 0, 1) {
-                None => prop_assert!(shown(&w, view, from, &covered, 1)),
+            match w.view_of_mistake(view, from, covered.clone(), 0, 1, NAME) {
+                None => prop_assert!(
+                    shown(&w, view, from, &covered, 1)
+                        || w.name_spot(view, from, covered.clone(), 1, NAME).is_some()
+                ),
                 Some(to) => {
                     prop_assert!(!shown(&w, view, from, &covered, 1));
                     prop_assert!(shown(&w, view, to, &covered, 0), "asked {to:?}");

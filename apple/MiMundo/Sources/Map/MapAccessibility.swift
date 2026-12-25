@@ -42,6 +42,8 @@ struct MapAccessibilityRules {
     /// Stats: how well each country is known, in words.
     var states: [UInt32: String] = [:]
     var selected: UInt32?
+    /// Quiz: the country a wrong answer picked, in the quiz or not.
+    var picked: UInt32?
 
     /// A quiz never reads out a country it is asking about: the name is
     /// spoken only where the map draws it (requirements §3.2), by the same
@@ -55,10 +57,18 @@ struct MapAccessibilityRules {
     /// nothing).
     func lists(_ id: UInt32) -> Bool {
         switch mode {
-        case .quiz: marks[id] != nil
+        case .quiz: marks[id] != nil || id == picked
         case .stats: states[id] != nil
         case .explore, .picking: true
         }
+    }
+
+    /// Listed however small they are on screen: in a quiz the ones still to
+    /// do, and both countries of a wrong answer.
+    var alwaysListed: [UInt32] {
+        guard mode == .quiz else { return [] }
+        guard let picked else { return Array(quizTargets) }
+        return Array(quizTargets.union([picked, selected ?? picked]))
     }
 
     /// The number of a secret country among all the quiz's, and how many
@@ -77,11 +87,11 @@ struct MapAccessibilityRules {
         case .stats:
             return states[id] ?? ""
         case .quiz:
+            if id == picked { return "Your answer" }
             // The same words as the results map's key (`QuizResult.word`).
             switch marks[id] {
             case .todo: return "To do"
             case .done(let result): return "Answered: \(result.word.lowercased())"
-            case .picked: return "Your answer"
             case .mastery, nil: return ""
             }
         }
@@ -113,7 +123,7 @@ enum MapAccessibility {
             countries: candidates.map {
                 ScreenTarget(index: $0.id, bounds: MapRect($0.mainBounds.applying(toScreen)))
             },
-            always: rules.mode == .quiz ? Array(rules.quizTargets) : [])
+            always: rules.alwaysListed)
         return listed.compactMap { item in
             guard atlas.countries.indices.contains(Int(item.index)) else { return nil }
             let country = atlas.countries[Int(item.index)]

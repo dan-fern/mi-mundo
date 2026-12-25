@@ -94,7 +94,7 @@ extension QuizMark {
         switch self {
         case .done(let result): (result.symbol, result.badge, .white)
         case .mastery(let mastery): (mastery.symbol, .white, .black.opacity(0.4))
-        case .todo, .picked: nil
+        case .todo: nil
         }
     }
 }
