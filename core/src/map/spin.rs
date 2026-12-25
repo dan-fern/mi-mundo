@@ -122,6 +122,10 @@ pub struct SpinCopy {
     pub turns: f32,
 }
 
+/// Most turns [`spin_copies`] looks past the first. A span of up to 360°
+/// needs two; a broken one (billions of degrees) mustn't hang the map.
+const MOST_TURNS: i64 = 4;
+
 /// Where to draw each outline so the map is centred on `meridian`. Nearly
 /// all get one copy; one crossing the map's edge gets two, a turn apart,
 /// the more visible first. In `spans` order.
@@ -140,7 +144,7 @@ pub fn spin_copies(spans: Vec<LonSpan>, meridian: f64) -> Vec<SpinCopy> {
         if !more.is_finite() {
             continue;
         }
-        let mut shown: Vec<f64> = (0..=more.max(-1.0) as i64)
+        let mut shown: Vec<f64> = (0..=(more.max(-1.0) as i64).min(MOST_TURNS))
             .map(|i| first + i as f64)
             .filter(|&k| seen(k) > 0.0 || span.west == span.east)
             .collect();
@@ -599,6 +603,14 @@ mod tests {
         for (g, w) in got.iter().zip(want) {
             assert!((g - w).abs() < 1e-3, "{got:?} vs {want:?}");
         }
+    }
+
+    #[test]
+    fn a_broken_span_is_given_only_so_many_turns() {
+        // The widest real span still gets both its copies.
+        assert_degrees(&copies(-180.0, 180.0, 90.0), &[-90.0, 270.0]);
+        // Billions of turns: it returns, rather than trying each one.
+        assert!(copies(-1e12, 1e12, 0.0).len() <= MOST_TURNS as usize + 1);
     }
 
     fn view() -> MapViewport {
