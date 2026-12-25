@@ -183,7 +183,7 @@ Escalating help, from hardest to easiest:
 
 Built in steps (owner decision, Nov 2026): multiple choice first (pick the
 flag from four, wrong answers as in §3.2, look-alikes that can't
-be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine — never shown
+be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine/Western Sahara — never shown
 together), then the layout outline, then freehand, then parent review (5.3).
 The four flags show no names until the answer is entered, even the one the
 kid has selected (that gave the answer away; fixed Nov 2026); then each says
