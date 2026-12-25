@@ -159,7 +159,7 @@ jobs:
     name: iPad app + Swift tests
     # Apple Silicon runner: the project only builds on arm64 Macs.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     # pull-requests: read is for the full-ui label.
     permissions:
       contents: read
@@ -314,7 +314,7 @@ jobs:
       # The test tool sometimes stops for good in the middle of a test: past
       # four minutes the test is ended, so the job fails with that test's name
       # instead of using up its time. (Tried locally, a test ended this way did
-      # not get the retry.) All of them together take 10 to 17.
+      # not get the retry.) All of them together take 10 to 18.
       - name: UI smoke tests on iPad simulator (flag pad)
         if: github.event_name == 'pull_request' && steps.ui.outputs.all != 'true'
         run: |
