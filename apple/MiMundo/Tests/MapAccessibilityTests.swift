@@ -102,6 +102,25 @@ final class MapAccessibilityTests: XCTestCase {
         XCTAssertEqual(elements.first { $0.id == germany.id }?.value, "Answered: some right")
     }
 
+    /// However small it is after the map has zoomed out, and whether or not
+    /// it's in the quiz too.
+    func testAWrongPickIsAlwaysListedAsYourAnswer() throws {
+        let france = try country("France"), monaco = try country("Monaco")
+        for marks in [[france.id: QuizMark.todo], [france.id: .todo, monaco.id: .todo]] {
+            var rules = MapAccessibilityRules(mode: .quiz, marks: marks, quizTargets: Set(marks.keys),
+                                              namedCountries: [monaco.id], selected: france.id)
+            let world = layout.clamped(MapCamera(center: CGPoint(x: france.mainBounds.midX, y: france.mainBounds.midY), zoom: 2))
+            func element() -> MapElement? {
+                MapAccessibility.elements(atlas: atlas, layout: layout, camera: world, rules: rules)
+                    .first { $0.id == monaco.id }
+            }
+            XCTAssertNotEqual(element()?.value, "Your answer")
+            rules.picked = monaco.id
+            XCTAssertEqual(element()?.label, "Monaco")
+            XCTAssertEqual(element()?.value, "Your answer")
+        }
+    }
+
     func testSecretCountriesAreNumberedSoTheyCanBeToldApart() throws {
         let ids = ["France", "Spain", "Germany"].map { try! country($0).id }
         let rules = MapAccessibilityRules(mode: .quiz, marks: Dictionary(uniqueKeysWithValues: ids.map { ($0, .todo) }),

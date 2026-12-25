@@ -6,7 +6,8 @@
 #   apple/MiMundo/Resources/World.bin        country outlines (Rust mapgen)
 #   apple/MiMundo/Resources/Features.bin     rivers, lakes, deserts, ranges, peaks (Rust featuregen)
 #   apple/MiMundo/Resources/Countries.json   capitals, population, languages
-#   apple/MiMundo/Resources/Flags.xcassets   one PNG imageset per flag
+#   apple/MiMundo/Resources/Flags.xcassets   one PNG imageset per flag; a flag in
+#                                            tools/flags/ replaces flag-icons' one
 #
 # The outputs are committed, so a normal build never needs this script.
 set -euo pipefail
@@ -53,7 +54,9 @@ printf '{\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n' > "$FLAGS/Cont
 count=0
 for iso2 in $(python3 -I -c 'import json,sys; print(" ".join(sorted(json.load(open(sys.argv[1])))))' "$OUT/Countries.json"); do
   code="$(echo "$iso2" | tr 'A-Z' 'a-z')"
-  svg="$RAW/flag-icons/package/flags/4x3/$code.svg"
+  # A flag that changed since the pinned flag-icons (tools/flags/README.md).
+  svg="$ROOT/tools/flags/$code.svg"
+  [[ -f "$svg" ]] || svg="$RAW/flag-icons/package/flags/4x3/$code.svg"
   [[ -f "$svg" ]] || { echo "  (no flag for $iso2)"; continue; }
   set_dir="$FLAGS/flag-$code.imageset"
   mkdir -p "$set_dir"

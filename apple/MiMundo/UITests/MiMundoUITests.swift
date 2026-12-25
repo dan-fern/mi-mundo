@@ -218,6 +218,39 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Pick an answer"].waitForExistence(timeout: patient))
     }
 
+    // Main and nightly only: a wrong pick far away moves the map to show it,
+    // and Next goes back to exactly the same view.
+    func testAFarWrongPickMovesTheMapUntilNext() {
+        let app = launch(seeded: true)
+        startQuiz(app)
+        let map = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'World map'")).firstMatch
+        XCTAssertTrue(app.buttons["Pick an answer"].waitForExistence(timeout: patient))
+        let zoom = map.value as? String
+        XCTAssertTrue(zoom?.hasPrefix("Zoomed in") == true, "Looking at France: \(zoom ?? "nothing")")
+
+        // One of the four is always far away: the one that isn't near France.
+        let near: Set = ["France", "Andorra", "Austria", "Belgium", "Germany", "Ireland", "Italy", "Liechtenstein",
+                         "Luxembourg", "Monaco", "Netherlands", "Portugal", "San Marino", "Slovenia", "Spain",
+                         "Switzerland", "United Kingdom"]
+        let names = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Read ' AND label != 'Read the question'"))
+            .allElementsBoundByIndex.map { String($0.label.dropFirst("Read ".count)) }
+        let far = names.filter { !near.contains($0) }
+        XCTAssertEqual(far.count, 1, "One far-away answer among \(names)")
+        guard let pick = far.first else { return }
+        answer(app.scrollViews.buttons[pick], in: app)
+
+        expect(map, toSay: NSPredicate(format: "value != %@", zoom ?? ""), "The map should move to show \(pick)")
+        tap(app.buttons["Next question"])
+        expect(map, toSay: NSPredicate(format: "value == %@", zoom ?? ""), "Next should go back to the same view")
+    }
+
+    private func expect(_ element: XCUIElement, toSay value: NSPredicate, _ message: String,
+                        file: StaticString = #filePath, line: UInt = #line) {
+        let said = XCTNSPredicateExpectation(predicate: value, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: patient), .completed,
+                       "\(message); it says \(element.value ?? "nothing")", file: file, line: line)
+    }
+
     // Main and nightly only: at large text kid home's top bar is compact in
     // portrait and full in landscape. A turn that switches it must not close
     // the quiz over it, or lose the question and the answer picked so far.

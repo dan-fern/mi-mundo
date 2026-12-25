@@ -57,6 +57,28 @@ final class FlagLayoutTests: XCTestCase {
                        crossCount - 1)
     }
 
+    /// Syria's flag since 2025: green, white and black with three red stars.
+    /// A kid who draws that is right; one who draws the old flag isn't.
+    func testSyriaIsGradedAgainstItsNewFlag() throws {
+        let spec = try XCTUnwrap(FlagOutlines.spec(code: "sy"))
+        XCTAssertTrue(spec.emblem, "its stars aren't graded")
+        let reference = FlagGrid.reference(asset: "flag-sy")
+        let palette = flagPalette()
+        let red = try XCTUnwrap(palette.firstIndex(of: "red")), white = try XCTUnwrap(palette.firstIndex(of: "white"))
+        // Across the middle stripe: red three times, with white between.
+        let row = (0..<FlagGrid.width).map { Int(reference[FlagGrid.height / 2 * FlagGrid.width + $0]) }
+        let stars = zip([white] + row, row).count { $0 != red && $1 == red }
+        XCTAssertEqual(stars, 3, "\(row)")
+
+        func grade(_ colours: [String]) -> Bool {
+            let drawing = FlagGrid.outline(FlagOutlineSpec(layout: "h3", colors: colours, emblem: false))
+            return gradeFreehand(reference: Data(reference), drawing: Data(drawing), outline: Data(FlagGrid.outline(spec)),
+                                 width: UInt32(FlagGrid.width), height: UInt32(FlagGrid.height)).correct
+        }
+        XCTAssertTrue(grade(["green", "white", "black"]))
+        XCTAssertFalse(grade(["red", "white", "black"]))
+    }
+
     /// What grading compares against: the outline rasterised onto the
     /// grading grid. A canton (red box top left on blue) catches a flipped
     /// or offset rasterisation on either axis.
