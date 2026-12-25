@@ -44,4 +44,7 @@ exclude_re = [
     "src/map/camera\\.rs:.*replace > with >= in camera_home",
     # From exactly MIN_ZOOM both branches keep the zoom to the same range.
     "src/map/camera\\.rs:.*replace < with <= in clamped_after",
+    # Lists the screen's own edge twice, which gives the same open areas twice.
+    # (Column 57 is the test against `low`.)
+    "src/map/reveal\\.rs:\\d+:57: replace > with >= in open_areas",
 ]
