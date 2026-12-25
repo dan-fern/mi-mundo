@@ -9,6 +9,8 @@ import SwiftData
 ///   and nothing touches the iPad's real data.
 /// - `-uiTestSeed`: also add a parent ("Pat", PIN 1234), a kid ("Kit"),
 ///   and a one-country quiz about France asking name, capital and flag.
+/// - `-uiTestNoQuiz` (with `-uiTestSeed`): the parent and kid, but no quiz,
+///   for a test that makes one.
 /// - `-uiTestTwoCountries` (with `-uiTestSeed`): the quiz is about France
 ///   and Spain, so two countries are still to find.
 /// - `-uiTestLongTitle` (with `-uiTestSeed`): the quiz has a long title, so
@@ -35,6 +37,7 @@ enum UITestLaunch {
     static let versusFlag = "-uiTestVersus"
     static let statsFlag = "-uiTestStats"
     static let longNamesFlag = "-uiTestLongNames"
+    static let noQuizFlag = "-uiTestNoQuiz"
 
     @MainActor
     static func makeContainer() -> ModelContainer? {
@@ -100,6 +103,7 @@ enum UITestLaunch {
         context.insert(parent)
         context.insert(Profile(name: "Kit", emoji: "🦊", role: .child))
         context.saveOrRollback("seed profiles")
+        if CommandLine.arguments.contains(noQuizFlag) { return }
 
         var draft = QuizDraft()
         draft.title = CommandLine.arguments.contains(longTitleFlag)

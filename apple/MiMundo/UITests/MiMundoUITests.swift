@@ -13,7 +13,7 @@ final class MiMundoUITests: XCTestCase {
 
     private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
                         versus: Bool = false, stats: Bool = false, voiceOver: Bool = false,
-                        longTitle: Bool = false, textSize: String? = nil) -> XCUIApplication {
+                        noQuiz: Bool = false, longTitle: Bool = false, textSize: String? = nil) -> XCUIApplication {
         // A test that failed mid-turn leaves the iPad in landscape.
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -25,6 +25,7 @@ final class MiMundoUITests: XCTestCase {
         if versus { arguments.append("-uiTestVersus") }
         if stats { arguments.append("-uiTestStats") }
         if voiceOver { arguments.append("-uiTestVoiceOver") }
+        if noQuiz { arguments.append("-uiTestNoQuiz") }
         if longTitle { arguments.append("-uiTestLongTitle") }
         if let textSize {
             arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(textSize)"]
@@ -163,14 +164,15 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(earned, 20, "Name + capital are 10 points each")
     }
 
-    // Nightly only: a parent turns the language question on, and the kid is
-    // asked it after the capital.
-    func testAParentTurnsLanguageOnAndTheKidAnswersIt() {
+    // Main and nightly only: a parent turns the language question on and it
+    // stays on. (The large-text portrait test answers one as the kid.)
+    func testAParentTurnsLanguageOnAndItIsSaved() {
         let app = launch(seeded: true)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pat'")).firstMatch)
         enterPIN("1234", in: app)
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quiz queue'")).firstMatch)
-        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'France test'")).firstMatch)
+        let quiz = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'France test'")).firstMatch
+        tap(quiz)
         let language = app.switches["Language"]
         XCTAssertTrue(app.switches["Capital"].waitForExistence(timeout: patient))
         for _ in 0..<4 where !language.isHittable { app.swipeUp() }
@@ -181,18 +183,35 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '5 points each'")).firstMatch
             .waitForExistence(timeout: patient), "Worth 5 unless the parent changes it")
         tap(app.buttons["Save"])
+        expect(quiz, toSay: NSPredicate(format: "label CONTAINS 'Name · Capital · Language · Flag'"),
+               "The saved quiz should list the language question")
+    }
+
+    // Main and nightly only: a parent makes the family's first quiz and the
+    // kid is asked about its country.
+    func testAParentCreatesAQuizAndTheKidGetsIt() {
+        let app = launch(seeded: true, noQuiz: true)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Pat'")).firstMatch)
+        enterPIN("1234", in: app)
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Quiz queue'")).firstMatch)
+        tap(app.buttons["Add a quiz"])
+        let name = app.textFields.firstMatch
+        tap(name)
+        name.typeText("Iberia")
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Choose countries'")).firstMatch)
+        // The top of the list: CI's iOS hides the search field until a scroll.
+        tap(app.buttons["Angola"])
+        tap(app.navigationBars["1 chosen"].buttons.firstMatch) // back to the quiz
+        tap(app.buttons["Add"])
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Iberia'")).firstMatch
+            .waitForExistence(timeout: patient), "The new quiz should be in the queue")
         tap(app.navigationBars.buttons.firstMatch) // back to parent home
         tap(app.buttons["Switch player"])
 
         startQuiz(app)
-        answerNameAndCapital(app)
-        XCTAssertTrue(app.staticTexts["Which language do lots of people speak in France?"]
-            .waitForExistence(timeout: patient))
-        XCTAssertTrue(app.buttons["Read the question"].exists)
-        XCTAssertTrue(app.buttons["Read French"].exists, "Every answer can be read aloud")
-        answer(app.buttons["French"], in: app)
-        XCTAssertTrue(app.buttons["French, the right answer"].waitForExistence(timeout: patient))
-        XCTAssertTrue(app.buttons["Next question"].exists, "The flag comes after it")
+        answer(app.scrollViews.buttons["Angola"], in: app)
+        XCTAssertTrue(app.buttons["Angola, the right answer"].waitForExistence(timeout: patient),
+                      "The kid should be asked about the new quiz's country")
     }
 
     // Nightly only (not in the PR smoke list): VoiceOver reaches the quiz's
@@ -251,7 +270,7 @@ final class MiMundoUITests: XCTestCase {
                        "\(message); it says \(element.value ?? "nothing")", file: file, line: line)
     }
 
-    // Main and nightly only: at large text kid home's top bar is compact in
+    // In the PR smoke set. At large text kid home's top bar is compact in
     // portrait and full in landscape. A turn that switches it must not close
     // the quiz over it, or lose the question and the answer picked so far.
     func testQuizStaysOpenWhenTheIPadTurns() {
@@ -319,41 +338,33 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertLessThan(board.frame.width, full - 20, "The top bar should have become compact")
     }
 
-    // 3. The freehand pad: open, draw, "Check my flag" visible and tappable.
-    func testFreehandPadCheckButtonIsVisibleAndTappable() {
-        let app = launch(seeded: true)
+    // 3 and 4. The freehand pad and its colour hint: "Check my flag" is
+    // visible and tappable; the hint asks first (it costs a quarter of the
+    // points), marks the flag's colours, and neither leaving the pad nor
+    // picking the country again takes it back (its cost, and the parent
+    // stats' record).
+    func testFreehandPadColourHintStaysAndTheCheckButtonWorks() {
+        // VoiceOver on, so France on the quiz's map can be picked again.
+        let app = launch(seeded: true, voiceOver: true)
         startQuiz(app)
         answerNameAndCapital(app)
-
         tap(app.buttons["Start drawing"])
-        let canvas = app.otherElements["Drawing canvas"]
-        XCTAssertTrue(canvas.waitForExistence(timeout: patient))
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
 
+        // Layout, before the hint: its cost note makes the tools tallest.
+        let canvas = app.otherElements["Drawing canvas"]
+        XCTAssertTrue(canvas.waitForExistence(timeout: patient), "Pad: no drawing canvas")
+        draw(on: canvas)
         let check = app.buttons["Check my flag"]
-        XCTAssertTrue(check.waitForExistence(timeout: patient))
-        XCTAssertTrue(check.isHittable, "The button must be on screen, not clipped by the card")
+        XCTAssertTrue(check.waitForExistence(timeout: patient), "Pad: no check button after drawing")
+        XCTAssertTrue(check.isHittable, "Pad: the button must be on screen, not clipped by the card")
         // isHittable only needs the centre on screen: the whole button must be
         // inside the window and clear of the canvas.
         let window = app.windows.firstMatch.frame
-        XCTAssertTrue(window.contains(check.frame), "Button \(check.frame) is clipped by the window \(window)")
-        XCTAssertFalse(check.frame.intersects(canvas.frame), "Button overlaps the drawing canvas")
-        XCTAssertTrue(check.isEnabled)
-        check.tap()
-
-        // Checking returns to the card, with a verdict and a way on.
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient))
-        XCTAssertFalse(check.exists)
-    }
-
-    // 4. The colour hint: asks first (it costs a quarter of the points),
-    // marks the flag's colours, and leaving the pad doesn't take it back.
-    func testColourHintMarksTheFlagsColoursAndStaysUsed() {
-        let app = launch(seeded: true)
-        startQuiz(app)
-        answerNameAndCapital(app)
-        tap(app.buttons["Start drawing"])
+        XCTAssertTrue(window.contains(check.frame), "Pad: button \(check.frame) is clipped by the window \(window)")
+        XCTAssertFalse(check.frame.intersects(canvas.frame), "Pad: button overlaps the drawing canvas")
+        XCTAssertTrue(check.isEnabled, "Pad: the check button is disabled")
+        // Empty again, so leaving the pad asks nothing.
+        tap(app.buttons["Undo"])
 
         tap(app.buttons["Show colours"])
         // The confirmation, not the tool: the tool's button is the first match.
@@ -361,47 +372,39 @@ final class MiMundoUITests: XCTestCase {
             ? app.sheets.buttons["Show colours"] : app.buttons.matching(identifier: "Show colours").element(boundBy: 1)
         tap(confirm)
         let shown = app.buttons["Colours shown"]
-        XCTAssertTrue(shown.waitForExistence(timeout: patient))
-        XCTAssertFalse(shown.isEnabled, "the hint can't be bought twice")
-        XCTAssertTrue(app.buttons["red, in the flag"].exists, "France's red is marked")
-        XCTAssertTrue(app.buttons["green"].exists, "green isn't in France's flag")
+        XCTAssertTrue(shown.waitForExistence(timeout: patient), "Hint: not shown after confirming")
+        XCTAssertFalse(shown.isEnabled, "Hint: it can't be bought twice")
+        XCTAssertTrue(app.buttons["red, in the flag"].exists, "Hint: France's red isn't marked")
+        XCTAssertTrue(app.buttons["green"].exists, "Hint: green isn't in France's flag")
 
-        // Back (nothing drawn, so no question) and in again: still shown.
+        // Back and in again: still shown.
         tap(app.buttons["Back"].firstMatch)
         tap(app.buttons["Start drawing"])
-        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
-        XCTAssertFalse(app.buttons["Show colours"].exists)
-
-        let canvas = app.otherElements["Drawing canvas"]
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
-        tap(app.buttons["Check my flag"])
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient))
-    }
-
-    // Nightly only: leaving the flag question on the map and coming back
-    // doesn't forget the hint (its cost, and the parent stats' record).
-    func testColourHintSurvivesPickingTheCountryAgain() {
-        let app = launch(seeded: true, voiceOver: true)
-        startQuiz(app)
-        answerNameAndCapital(app)
-        tap(app.buttons["Start drawing"])
-        tap(app.buttons["Show colours"])
-        let confirm = app.sheets.buttons["Show colours"].exists
-            ? app.sheets.buttons["Show colours"] : app.buttons.matching(identifier: "Show colours").element(boundBy: 1)
-        tap(confirm)
-        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
+        XCTAssertTrue(shown.waitForExistence(timeout: patient), "After Back: the hint was forgotten")
+        XCTAssertFalse(app.buttons["Show colours"].exists, "After Back: the hint is for sale again")
         tap(app.buttons["Back"].firstMatch)
 
-        // On the quiz's map, not the home map under it: asks its flag
-        // question afresh.
-        XCTAssertTrue(app.buttons["Start drawing"].waitForExistence(timeout: patient))
+        // Picked again on the quiz's map (not the home map under it), which
+        // asks its flag question afresh.
+        XCTAssertTrue(app.buttons["Start drawing"].waitForExistence(timeout: patient), "Back didn't reach the card")
         let onMap = app.buttons.matching(identifier: "France").allElementsBoundByIndex.first { $0.isHittable }
         guard let onMap else { return XCTFail("France isn't on the quiz's map") }
         onMap.tap()
         tap(app.buttons["Start drawing"])
-        XCTAssertTrue(app.buttons["Colours shown"].waitForExistence(timeout: patient))
-        XCTAssertFalse(app.buttons["Show colours"].exists)
+        XCTAssertTrue(shown.waitForExistence(timeout: patient), "Picked again: the hint was forgotten")
+        XCTAssertFalse(app.buttons["Show colours"].exists, "Picked again: the hint is for sale again")
+
+        // Checking returns to the card, with a verdict and a way on.
+        draw(on: canvas)
+        tap(check)
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: patient), "Check: no way on from the verdict")
+        XCTAssertFalse(check.exists, "Check: the pad is still up")
+    }
+
+    /// One stroke across the drawing pad.
+    private func draw(on canvas: XCUIElement) {
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
     }
 
     // 5. The rewards shop: spend points on what you can afford, not on
@@ -523,8 +526,7 @@ final class MiMundoUITests: XCTestCase {
         tap(app.buttons["Start drawing"])
         let canvas = app.otherElements["Drawing canvas"]
         XCTAssertTrue(canvas.waitForExistence(timeout: patient))
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+        draw(on: canvas)
         tap(app.buttons["Check my flag"])
         assertVerdictIsAbove(app.buttons["Done"], in: app)
         assertRightFlagIsAbove(app.buttons["Done"], in: app)
@@ -539,9 +541,21 @@ final class MiMundoUITests: XCTestCase {
         assertEndScreenButtonsInView(app)
     }
 
+    // Also the kid's side of the language question, asked after the capital.
     func testQuizButtonStaysInViewAtTheLargestTextInPortrait() {
         let app = startLongNamesQuiz(.portrait)
-        for _ in ["name", "capital", "language"] { answerCheckingTheCard(app) }
+        for _ in ["name", "capital"] { answerCheckingTheCard(app) }
+
+        XCTAssertTrue(app.staticTexts["Which language do lots of people speak in the Democratic Republic of the Congo?"]
+            .waitForExistence(timeout: patient), "The language question comes after the capital")
+        XCTAssertTrue(app.buttons["Read the question"].exists)
+        XCTAssertTrue(app.buttons["Read French"].exists, "Every answer can be read aloud")
+        answerCheckingTheCard(app, picking: "French", thenNext: false)
+        // "The right answer", or "a right answer" when Lingala or Swahili,
+        // also spoken there, is on a button too: which ones are varies.
+        let right = NSPredicate(format: "label BEGINSWITH 'French, ' AND label ENDSWITH 'right answer'")
+        XCTAssertTrue(app.buttons.matching(right).firstMatch.waitForExistence(timeout: patient), "French is right")
+        tap(app.buttons["Next question"])
         pickAFlagFromFour(app)
         app.buttons["Done"].tap()
         assertEndScreenButtonsInView(app)
@@ -605,13 +619,14 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(turned, "The iPad didn't turn", file: file, line: line)
     }
 
-    /// Answers a question in words with its first answer, right or wrong.
-    private func answerCheckingTheCard(_ app: XCUIApplication, thenNext: Bool = true) {
+    /// Answers a question in words with `picking`, or else its first answer,
+    /// right or wrong.
+    private func answerCheckingTheCard(_ app: XCUIApplication, picking: String? = nil, thenNext: Bool = true) {
         assertInView(app.buttons["Pick an answer"], in: app)
         let answers = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH 'Read ' AND label != 'Read the question'"))
-        let first = String(answers.element(boundBy: 0).label.dropFirst("Read ".count))
-        tap(app.scrollViews.buttons[first])
+        let pick = picking ?? String(answers.element(boundBy: 0).label.dropFirst("Read ".count))
+        tap(app.scrollViews.buttons[pick])
         let check = app.buttons["Check my answer"]
         assertInView(check, in: app)
         check.tap()
