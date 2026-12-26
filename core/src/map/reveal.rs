@@ -26,6 +26,10 @@ const FILLS_THE_MAP: f64 = 0.05;
 /// How far apart the places tried for a name are, in points.
 const NAME_STEP: f64 = 16.0;
 
+/// Most places tried for a name along one side of the screen: enough for
+/// 4,000 points, so it never cuts a real screen short, only a broken sum.
+const MOST_NAME_PLACES: i64 = 256;
+
 #[uniffi::export]
 impl World {
     /// Where to look to show both countries of a wrong answer. None: the
@@ -278,7 +282,8 @@ fn name_on_land(
     let grid = |low: f64, high: f64, origin: f64| {
         let first = ((low - origin) / NAME_STEP).ceil();
         let count = ((high - origin) / NAME_STEP).floor() - first;
-        (0..=count.max(-1.0) as i64).map(move |i| origin + (first + i as f64) * NAME_STEP)
+        (0..=(count.max(-1.0) as i64).min(MOST_NAME_PLACES))
+            .map(move |i| origin + (first + i as f64) * NAME_STEP)
     };
     let (half_w, half_h) = (name.width / 2.0, name.height / 2.0);
     let origin_x = screen.mid_x() - at.camera.center_x * k;
@@ -924,6 +929,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The limit on places tried leaves a big screen whole, and stops a
+    /// broken size from hanging the map.
+    #[test]
+    fn a_name_is_looked_for_in_only_so_many_places() {
+        let (mut view, at) = plain();
+        let all = land(&[(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]);
+        (view.width, view.height) = (4000.0, 4100.0);
+        let p = name_on_land(view, at, &[], &all, NAME).expect("room");
+        assert!(
+            (p.x - 2000.0).abs() <= 17.0 && (p.y - 2100.0).abs() <= 17.0,
+            "{p:?}"
+        );
+        (view.width, view.height) = (1e12, 1e12);
+        assert!(name_on_land(view, at, &[], &all, NAME).is_some());
     }
 
     /// Dragging the map takes the name along, rather than making it hop.
