@@ -96,7 +96,7 @@ now; `ci.yml` names the ones PRs run, and main and nightly run them all.
   cases) and the map data check (~2 min); the Swift build, unit tests and
   four UI smoke flows (~12 min). Nightly (02:12 UTC, aiming at 1–2 h):
   all UI flows, 1024-case property tests, coverage, and `cargo
-  mutants` over the whole core in 4 parallel shards, with a fixed proptest
+  mutants` over the whole core in 5 parallel shards, with a fixed proptest
   seed; a mutant no test catches fails that shard. Run it by hand from the
   Actions tab before merging a big Rust change.
 - **`full-ui` label:** put it on any PR that adds or changes a UI test
