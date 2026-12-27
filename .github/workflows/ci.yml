@@ -97,9 +97,8 @@ jobs:
   # mutants) and check a test notices each one. Rules belong in Rust
   # (docs/ARCHITECTURE.md), so their tests should catch real mistakes.
   # Mutants that can't change behaviour are listed in
-  # core/.cargo/mutants.toml. ~1,400 mutants in 4 shards side by side (with
-  # ~1,850, before the build tools were left out, they took 44–66 min); too
-  # slow for every PR (it was 30 of a PR run's 31 min).
+  # core/.cargo/mutants.toml. ~2,235 mutants in 5 shards side by side (in 4
+  # they took 86–113 min of the 120); too slow for every PR.
   mutants:
     name: Rust mutation tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -108,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
 
@@ -131,10 +130,10 @@ jobs:
           PROPTEST_CASES: "32"
           PROPTEST_RNG_SEED: "20261221"
         run: |
-          cargo mutants --shard ${{ matrix.shard }}/4 -j 3 -o "$RUNNER_TEMP" || status=$?
+          cargo mutants --shard ${{ matrix.shard }}/${{ strategy.job-total }} -j 3 -o "$RUNNER_TEMP" || status=$?
           # 2 = mutants missed, 3 = timeouts, 4 = the unmutated tests failed.
           {
-            echo "**Shard ${{ matrix.shard }}/4: cargo mutants exit ${status:-0}**"
+            echo "**Shard ${{ matrix.shard }}/${{ strategy.job-total }}: cargo mutants exit ${status:-0}**"
             for list in missed timeout; do
               if [[ -s "$RUNNER_TEMP/mutants.out/$list.txt" ]]; then
                 echo "$list:"
