@@ -565,9 +565,9 @@
  },
  "hn": {
   "colors": [
-   "lightblue",
+   "blue",
    "white",
-   "lightblue"
+   "blue"
   ],
   "emblem": true,
   "layout": "h3"
