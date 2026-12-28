@@ -8,3 +8,4 @@
 ### Changed
 - Kids no longer see fractions. What a try is worth shows as coins out of four on their home button (in portrait too) and end screen, and flag help shows the points it leaves ("7 points") instead of "half points" and "costs ¼ of the points". Parent screens keep the fractions.
 - The question card keeps room for the result from the start, so it no longer jumps when an answer is checked.
+- The orange points text ("+10 this quiz") is lighter in dark mode, where it was hard to read.

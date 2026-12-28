@@ -5,7 +5,10 @@ import SwiftUI
 /// Colours for quiz text and buttons, dark enough for white text and for
 /// text on the light material (WCAG AA): plain `.orange` and `.green` aren't.
 enum QuizColor {
-    static let points = Color(red: 0.70, green: 0.35, blue: 0.0)
+    static let points = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.72, blue: 0.35, alpha: 1)
+            : UIColor(red: 0.70, green: 0.35, blue: 0.0, alpha: 1)
+    })
     static let button = Color(red: 0.72, green: 0.36, blue: 0.0)
     static let right = Color(red: 0.08, green: 0.48, blue: 0.20)
     static let wrong = Color(red: 0.76, green: 0.18, blue: 0.14)
@@ -227,7 +230,9 @@ struct QuizPlayView: View {
         .onAppear(perform: start)
         .onChange(of: atlasStore.atlas == nil) { _, _ in start() }
         .onDisappear { speaker.stop() }
-        .task(id: idleWatch) { await remindWhenIdle() }
+        // Its own view, as it reads the camera: read here, this whole screen
+        // would be redrawn on every frame of a map drag.
+        .background { IdleTimer(running: canRemind, taps: mapTaps, camera: $camera, onIdle: remind) }
         .alert("That answer didn't save", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -267,26 +272,12 @@ struct QuizPlayView: View {
         return answered.isEmpty ? QuizPrompts.start : nil
     }
 
-    /// Changes with anything the kid does, which starts the wait again.
-    private struct IdleWatch: Equatable {
-        let waiting: Bool
-        /// On screen: coming back to the app starts the wait again.
-        let active: Bool
-        let stopping: Bool
-        let reading: Bool
-        let camera: MapCamera
-        let taps: Int
+    /// Nothing is in the way of the reminder: only time is missing.
+    private var canRemind: Bool {
+        waitingForAPick && scenePhase == .active && !confirmingStop && !speaker.isSpeaking && !remindingToTap
     }
 
-    private var idleWatch: IdleWatch {
-        IdleWatch(waiting: waitingForAPick, active: scenePhase == .active, stopping: confirmingStop, reading: speaker.isSpeaking, camera: camera,
-                  taps: mapTaps)
-    }
-
-    private func remindWhenIdle() async {
-        guard waitingForAPick, scenePhase == .active, !confirmingStop, !speaker.isSpeaking, !remindingToTap else { return }
-        try? await Task.sleep(for: QuizPrompts.idle)
-        guard !Task.isCancelled else { return }
+    private func remind() {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { remindingToTap = true }
         // One voice at a time.
         if readingAloud, !UIAccessibility.isVoiceOverRunning {

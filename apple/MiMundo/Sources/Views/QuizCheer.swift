@@ -134,6 +134,32 @@ enum QuizPrompts {
     static let idle: Duration = .seconds(8)
 }
 
+/// Calls back once nothing has been touched for a while. Invisible. Moving the
+/// map or tapping it starts the wait again, and so does pausing.
+struct IdleTimer: View {
+    let running: Bool
+    let taps: Int
+    @Binding var camera: MapCamera
+    let onIdle: () -> Void
+
+    private struct Touched: Equatable {
+        let running: Bool
+        let taps: Int
+        let camera: MapCamera
+    }
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: Touched(running: running, taps: taps, camera: camera)) {
+                guard running else { return }
+                try? await Task.sleep(for: QuizPrompts.idle)
+                guard !Task.isCancelled else { return }
+                onIdle()
+            }
+    }
+}
+
 /// One of the prompts, with its own read-aloud button. Taps on the words go
 /// through to the map: a country may be under them.
 struct QuizPromptStrip: View {
