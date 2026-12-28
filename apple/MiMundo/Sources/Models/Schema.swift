@@ -38,7 +38,8 @@ enum SchemaV3: VersionedSchema {
 /// offered and picked, when it was asked, a snapshot of the quiz) and makes
 /// an answer unique per sitting, country and question. SchemaV3's quiz
 /// models are frozen copies in SchemaV3Frozen.swift, and this version's
-/// answer model (used up to version 7) in SchemaV4Frozen.swift.
+/// sitting model (used up to version 9) and answer model (up to version 7)
+/// in SchemaV4Frozen.swift.
 enum SchemaV4: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(4, 0, 0) }
     static var models: [any PersistentModel.Type] {
@@ -71,12 +72,28 @@ enum SchemaV9: VersionedSchema {
     }
 }
 
+/// Version 10 records what a sitting asks, for "Try the missed ones", and
+/// the flag help shown in it, so stopping the quiz doesn't forget either.
+/// The new fields are lists that start empty (the whole quiz, no help), so
+/// version 9 stores open with a lightweight migration.
+enum SchemaV10: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(10, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        SchemaV1.models + [SchemaV9.QuizSet.self, SchemaV2.QueueRecord.self, SchemaV10.QuizAttempt.self,
+                           SchemaV8.QuizAnswer.self, SchemaV6.FlagDrawing.self, SchemaV7.Reward.self,
+                           SchemaV7.Redemption.self]
+    }
+}
+
+/// The version this build reads and writes.
+typealias CurrentSchema = SchemaV10
+
 typealias Profile = SchemaV1.Profile
 typealias Visit = SchemaV1.Visit
 typealias Session = SchemaV1.Session
 typealias QuizSet = SchemaV9.QuizSet
 typealias QueueRecord = SchemaV2.QueueRecord
-typealias QuizAttempt = SchemaV4.QuizAttempt
+typealias QuizAttempt = SchemaV10.QuizAttempt
 typealias QuizAnswer = SchemaV8.QuizAnswer
 typealias FlagDrawing = SchemaV6.FlagDrawing
 typealias Reward = SchemaV7.Reward
@@ -84,7 +101,7 @@ typealias Redemption = SchemaV7.Redemption
 
 enum MiMundoMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self,
-                                                       SchemaV7.self, SchemaV8.self, SchemaV9.self] }
+                                                       SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self] }
     static var stages: [MigrationStage] {
         [.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self),
          .lightweight(fromVersion: SchemaV2.self, toVersion: SchemaV3.self),
@@ -94,7 +111,8 @@ enum MiMundoMigrationPlan: SchemaMigrationPlan {
          .lightweight(fromVersion: SchemaV5.self, toVersion: SchemaV6.self),
          .lightweight(fromVersion: SchemaV6.self, toVersion: SchemaV7.self),
          .lightweight(fromVersion: SchemaV7.self, toVersion: SchemaV8.self),
-         .lightweight(fromVersion: SchemaV8.self, toVersion: SchemaV9.self)]
+         .lightweight(fromVersion: SchemaV8.self, toVersion: SchemaV9.self),
+         .lightweight(fromVersion: SchemaV9.self, toVersion: SchemaV10.self)]
     }
 }
 
@@ -161,7 +179,7 @@ enum Persistence {
         #if DEBUG
         if url == nil, let container = UITestLaunch.makeContainer() { return container } // UI tests: in-memory store
         #endif
-        let schema = Schema(versionedSchema: SchemaV9.self)
+        let schema = Schema(versionedSchema: CurrentSchema.self)
         let configuration = url.map { ModelConfiguration(schema: schema, url: $0) } ?? ModelConfiguration(schema: schema)
         do {
             return try open(schema, configuration)

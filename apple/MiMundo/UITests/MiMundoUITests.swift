@@ -296,6 +296,44 @@ final class MiMundoUITests: XCTestCase {
         expect(map, toSay: NSPredicate(format: "value == %@", zoom ?? ""), "Next should go back to the same view")
     }
 
+    // Main and nightly only: a name got wrong can be tried again on its own,
+    // and the end screen then counts the whole quiz.
+    func testTryTheMissedOnesAsksOnlyThoseAndShowsTheWholeQuiz() {
+        let app = launch(seeded: true)
+        startQuiz(app)
+        let names = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Read ' AND label != 'Read the question' AND label != 'Read France'"))
+        XCTAssertTrue(names.firstMatch.waitForExistence(timeout: patient))
+        answer(app.scrollViews.buttons[String(names.firstMatch.label.dropFirst("Read ".count))], in: app)
+        tap(app.buttons["Next question"])
+        answer(app.buttons["Paris"], in: app)
+        tap(app.buttons["Next question"])
+        pickAFlagFromFour(app)
+        // The first of four is right only some of the time.
+        let flagRight = app.staticTexts["verdictRight"].exists
+        tap(app.buttons["Done"])
+
+        let tryMissed = app.buttons["Try the missed ones"]
+        tap(tryMissed)
+        tap(app.buttons["Find one for me"])
+        answer(app.scrollViews.buttons["France"], in: app)
+        var allRight = true
+        if !flagRight {
+            // The flag next: the capital was right, so it isn't asked.
+            tap(app.buttons["Next question"])
+            XCTAssertTrue(app.buttons["Pick it from four instead"].waitForExistence(timeout: patient))
+            XCTAssertFalse(app.buttons["Paris"].exists)
+            pickAFlagFromFour(app)
+            allRight = app.staticTexts["verdictRight"].exists
+        }
+        XCTAssertFalse(app.buttons["Next question"].exists, "Something else is asked")
+        tap(app.buttons["Done"])
+
+        let tally = allRight ? "3 right" : "2 right \u{00B7} 1 to learn"
+        XCTAssertTrue(app.staticTexts[tally].waitForExistence(timeout: patient), "Not the whole quiz's tally")
+        XCTAssertEqual(tryMissed.exists, !allRight)
+    }
+
     private func expect(_ element: XCUIElement, toSay value: NSPredicate, _ message: String,
                         file: StaticString = #filePath, line: UInt = #line) {
         let said = XCTNSPredicateExpectation(predicate: value, object: element)

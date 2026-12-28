@@ -12,8 +12,13 @@ enum PointsStyle {
     static let ratingSymbol = "star.fill"
 
     /// The quiz's top bar: what this sitting has won so far.
-    static func thisQuiz(_ points: Int) -> String { "+\(points) this quiz" }
-    static func thisQuizSpoken(_ points: Int) -> String { "\(points) points this quiz" }
+    /// Trying the missed ones (`tryOnly`) starts from 0 again.
+    static func thisQuiz(_ points: Int, tryOnly: Bool = false) -> String {
+        "+\(points) this \(tryOnly ? "try" : "quiz")"
+    }
+    static func thisQuizSpoken(_ points: Int, tryOnly: Bool = false) -> String {
+        "\(points) points this \(tryOnly ? "try" : "quiz")"
+    }
 
     /// The end of a sitting.
     static func earned(_ points: Int) -> String { "+\(points) points" }

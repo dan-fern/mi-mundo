@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// Writes the migration fixtures (`Fixtures/v1.store` … `v8.store`): one real
+/// Writes the migration fixtures (`Fixtures/v1.store` … `v9.store`): one real
 /// store per shipped schema version. They are committed as binaries and
 /// never regenerated for an old version, so that editing a model in place
 /// (instead of adding a new schema version) makes the migration tests fail
@@ -18,7 +18,8 @@ import XCTest
 /// the time version 5 was added, which only added a model; v5 when version
 /// 6 added part credit to drawings; v6 when version 7 added the rewards
 /// shop; v7 when version 8 added the flag help to answers; v8 when version 9
-/// added the language question to quizzes.)
+/// added the language question to quizzes; v9 when version 10 added what a
+/// sitting asks and the flag help shown in it.)
 enum FixtureWriter {
     static let parentID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
     static let kidID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
@@ -32,7 +33,8 @@ enum FixtureWriter {
     @MainActor
     static func write(version: Int, to url: URL) throws {
         let schemas: [any VersionedSchema.Type] = [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self,
-                                                   SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self]
+                                                   SchemaV5.self, SchemaV6.self, SchemaV7.self, SchemaV8.self, SchemaV9.self,
+                                                   SchemaV10.self]
         let schema = Schema(versionedSchema: schemas[version - 1])
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
         let context = container.mainContext
@@ -52,6 +54,8 @@ enum FixtureWriter {
             draft.countryIDs = ["FRA", "ESP"]
             draft.asksFlag = true
             if version >= 9 {
+                draft.asksLanguage = true
+                draft.languagePoints = 6
                 let quiz = QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
                 quiz.id = quizID
                 context.insert(quiz)
@@ -82,17 +86,14 @@ enum FixtureWriter {
                                                correct: true, basePoints: 10, attemptNumber: 2,
                                                usedMultipleChoice: false, pointsAwarded: 5, answeredAt: when))
         }
-        if version == 8 {
+        if version >= 8 {
             try writeUnfinishedSitting(by: kid, in: context)
         }
         if (4...7).contains(version) {
-            let quiz = try storedQuiz(in: context)
-            let attempt = SchemaV4.QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2,
-                                               startedAt: when, targets: [])
-            attempt.id = attemptID
+            let attempt = SchemaV4.QuizAttempt(id: attemptID, profileID: kidID, roleRaw: "child", quizSetID: quizID,
+                                               run: 3, day: day, number: 2, startedAt: when,
+                                               quizCountryIDs: ["FRA", "ESP"], questionCount: 3, perfectPoints: 40)
             attempt.finishedAt = when.addingTimeInterval(120)
-            attempt.questionCount = 3
-            attempt.perfectPoints = 40
             context.insert(attempt)
             context.insert(SchemaV4.QuizAnswer(attemptID: attemptID, profileID: kidID, countryID: "FRA", kindRaw: "name",
                                                chosen: "France", chosenCountryID: "FRA", correctAnswer: "France",
@@ -147,30 +148,20 @@ enum FixtureWriter {
         try checkpoint(url)
     }
 
-    /// The stored quiz as a sitting takes it today (its id and countries);
-    /// never saved, so the store keeps only the old model.
-    @MainActor
-    private static func storedQuiz(in context: ModelContext) throws -> QuizSet {
-        let stored = try XCTUnwrap(try context.fetch(FetchDescriptor<SchemaV2.QuizSet>()).first)
-        var draft = QuizDraft()
-        draft.countryIDs = stored.countryIDs
-        let quiz = QuizSet(draft: draft, position: 0, createdBy: nil)
-        quiz.id = stored.id
-        return quiz
-    }
-
-    /// Version 8: a kid half-way through a sitting (France answered, Spain
+    /// Versions 8 and 9: a kid half-way through a sitting (France answered, Spain
     /// still to do), a nearly right drawing with both kinds of flag help,
     /// and something bought in the shop.
     @MainActor
     private static func writeUnfinishedSitting(by kid: Profile, in context: ModelContext) throws {
-        let quiz = try storedQuiz(in: context)
-        let attempt = SchemaV4.QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2,
-                                           startedAt: when, targets: [])
+        context.insert(SchemaV4.QuizAttempt(id: attemptID, profileID: kidID, roleRaw: "child", quizSetID: quizID,
+                                            run: 3, day: day, number: 2, startedAt: when,
+                                            quizCountryIDs: ["FRA", "ESP"], questionCount: 6, perfectPoints: 70))
+        // Answers take their sitting's ids and number from today's model;
+        // this one is never saved.
+        let quiz = QuizSet(draft: QuizDraft(), position: 0, createdBy: nil)
+        quiz.id = quizID
+        let attempt = QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2, startedAt: when, targets: [])
         attempt.id = attemptID
-        attempt.questionCount = 6
-        attempt.perfectPoints = 70
-        context.insert(attempt)
         context.insert(SchemaV8.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
                                            chosenCountryID: "FRA", correctAnswer: "France",
                                            choices: ["France", "Spain", "Italy", "Peru"], basePoints: 10,

@@ -2,9 +2,9 @@
 //! D3 and D10): each answer is right, so close or one to learn, and each
 //! finished country of a quiz gets one result for the map.
 //!
-//! This only sorts answers into groups for showing. Points and stars are
-//! [`crate::scoring`] and [`crate::quiz::quiz_stars`], and stay as they are:
-//! a "so close" answer still isn't counted as right for the stars.
+//! This only sorts answers into groups for showing: "so close" keeps its own
+//! count. Points and stars are [`crate::scoring`] and
+//! [`crate::quiz::credit_stars`], where it counts by its share.
 
 /// One answer, by the share of its points it earned (its credit, in
 /// percent: 100 for a right answer, 75 for a mirror-image flag, 50 for a
