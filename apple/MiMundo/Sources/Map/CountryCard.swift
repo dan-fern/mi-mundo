@@ -135,7 +135,7 @@ struct CountryCard: View {
         if let facts = country.facts {
             switch facts.capitals.count {
             case 0: break
-            case 1: sentences.append("The capital is \(facts.capitals[0]).")
+            case 1: sentences.append("The capital is \(facts.capitals[0])".endingInFullStop)
             default: sentences.append("The capitals are \(facts.capitals.formatted(.list(type: .and))).")
             }
             if let population = facts.population {
@@ -319,4 +319,10 @@ final class CardSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didPause utterance: AVSpeechUtterance) {
         Task { @MainActor in self.stop() }
     }
+}
+
+extension String {
+    /// A sentence with its full stop, without doubling one that's already
+    /// there: "The capital is Washington, D.C."
+    var endingInFullStop: String { hasSuffix(".") ? self : self + "." }
 }

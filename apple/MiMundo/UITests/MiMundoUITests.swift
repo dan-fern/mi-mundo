@@ -147,7 +147,7 @@ final class MiMundoUITests: XCTestCase {
 
         // It ignores taps for a moment after it appears (it comes up where
         // "Next question" was), so wait like a person would.
-        let pickFromFour = app.buttons["Pick it from four instead, half points"]
+        let pickFromFour = app.buttons["Pick it from four instead"]
         XCTAssertTrue(pickFromFour.waitForExistence(timeout: patient))
         Thread.sleep(forTimeInterval: 1)
         tap(pickFromFour)
@@ -162,6 +162,39 @@ final class MiMundoUITests: XCTestCase {
         XCTAssertTrue(points.waitForExistence(timeout: patient), "Summary should show the points")
         let earned = Int(points.label.dropFirst().prefix { $0.isNumber }) ?? -1
         XCTAssertGreaterThanOrEqual(earned, 20, "Name + capital are 10 points each")
+    }
+
+    // Main and nightly only: the map says what to do, then reminds, and
+    // answering doesn't move the card.
+    func testTheMapSaysWhatToDoAndAnsweringKeepsTheCardStill() {
+        let app = launch(seeded: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["Play today's quiz"])
+        let start = app.staticTexts["Tap a country with a blue line to start"]
+        XCTAssertTrue(start.waitForExistence(timeout: patient))
+        let reminder = app.staticTexts["Tap a country with a blue line, or tap \u{201C}Find one for me\u{201D}"]
+        XCTAssertTrue(reminder.waitForExistence(timeout: patient), "No reminder after a while")
+        tap(app.buttons["Find one for me"])
+        XCTAssertTrue(app.staticTexts["Which country is this?"].waitForExistence(timeout: patient))
+        XCTAssertTrue(start.waitForNonExistence(timeout: patient))
+        XCTAssertTrue(reminder.waitForNonExistence(timeout: patient))
+
+        tap(app.scrollViews.buttons["France"])
+        let check = app.buttons["Check my answer"]
+        XCTAssertTrue(check.waitForExistence(timeout: patient))
+        // The card stands on the bottom of the screen, so growing would push
+        // the question up, not the button down.
+        let question = app.staticTexts["Which country is this?"]
+        let before = [question.frame, check.frame]
+        check.tap()
+        XCTAssertTrue(app.staticTexts["verdictRight"].waitForExistence(timeout: patient))
+        let next = app.buttons["Next question"]
+        XCTAssertTrue(next.waitForExistence(timeout: patient))
+        Thread.sleep(forTimeInterval: 1) // anything that was going to move has
+        for (now, then) in zip([question.frame, next.frame], before) {
+            XCTAssertEqual(now.minY, then.minY, accuracy: 2)
+            XCTAssertEqual(now.height, then.height, accuracy: 2)
+        }
     }
 
     // Main and nightly only: a parent turns the language question on and it
@@ -579,7 +612,7 @@ final class MiMundoUITests: XCTestCase {
 
     /// The flag question, picked from four. It ignores taps for a moment at first.
     private func pickAFlagFromFour(_ app: XCUIApplication) {
-        let pickFromFour = app.buttons["Pick it from four instead, half points"]
+        let pickFromFour = app.buttons["Pick it from four instead"]
         assertInView(pickFromFour, in: app)
         assertInView(app.buttons["Start drawing"], in: app)
         Thread.sleep(forTimeInterval: 1)
@@ -651,8 +684,7 @@ final class MiMundoUITests: XCTestCase {
     private func assertVerdictIsAbove(_ button: XCUIElement, in app: XCUIApplication,
                                       file: StaticString = #filePath, line: UInt = #line) {
         assertInView(button, in: app, file: file, line: line)
-        let verdict = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS 'Good try!' OR label CONTAINS 'Yes!'"))
+        let verdict = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'verdict'"))
         assertOneInTheScrollingPart(verdict, "verdict", in: app, file: file, line: line)
     }
 
@@ -663,7 +695,7 @@ final class MiMundoUITests: XCTestCase {
         let flags = app.descendants(matching: .any).matching(NSPredicate(
             format: "label CONTAINS 'the right answer' OR label BEGINSWITH 'The right flag' OR label BEGINSWITH 'The flag of'"))
         // A flag picked right needs no second look.
-        let right = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Yes!'")).firstMatch
+        let right = app.staticTexts["verdictRight"]
         if !right.exists { assertOneInTheScrollingPart(flags, "right flag", in: app, file: file, line: line) }
     }
 

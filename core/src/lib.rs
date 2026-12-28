@@ -57,7 +57,9 @@ pub use rewards::{
     Purchase, RewardBalance, RewardForm, RewardLimits, reward_affordable, reward_balance,
     reward_balance_of, reward_form, reward_form_typed, reward_limits,
 };
-pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
+pub use scoring::{
+    attempt_worth_quarters, points_for_attempt, points_with_credit, points_with_help,
+};
 pub use stats::{
     CountryStats, EarnedPoints, FlagHelp, HelpUse, KidStats, KindStats, Learning, LearningCounts,
     LearningQuestion, Mastery, MixUp, QuestionRound, RoundLabel, SpentPoints, StatsAnswer,
