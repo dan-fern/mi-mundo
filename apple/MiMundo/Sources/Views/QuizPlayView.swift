@@ -690,15 +690,15 @@ struct QuestionCard: View {
                 : "Good try! It needs \(ListFormatter.localizedString(byJoining: missing)) too. Here's the flag of \(country.nameInSentence)."
         }
         if question.kind == .language { return "Good try! \(spokenThere(question))" }
-        if question.kind == .name { return "Good try! It's \(country.nameInSentence)." }
-        guard question.kind == .flag else { return "Good try! It's \(question.correct)." }
+        if question.kind == .name { return "Good try! It's \(country.nameInSentence)".endingInFullStop }
+        guard question.kind == .flag else { return "Good try! It's \(question.correct)".endingInFullStop }
         let picked = question.picked.flatMap { question.namesInSentence[$0] }
         return picked.map { "Good try! That's the flag of \($0)." } ?? "Good try!"
     }
 
     /// Flags are read out by number: their names would give the answer.
     private var spokenChoices: [String] {
-        question.kind == .flag ? [] : question.choices.map { $0 + "." }
+        question.kind == .flag ? [] : question.choices.map(\.endingInFullStop)
     }
 
     private var asksForAPick: Bool { question.picked == nil && !question.isFreehand }

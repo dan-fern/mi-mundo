@@ -168,6 +168,26 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(verdict(.flag, picked: "PHL"), "Good try! That's the flag of the Philippines.")
     }
 
+    /// Washington, D.C. ends in a full stop of its own: one is enough, on
+    /// screen and read aloud.
+    func testWashingtonDCDoesNotEndInTwoFullStops() throws {
+        let usa = try XCTUnwrap(atlas.countries.first { $0.meta.id == "USA" })
+        let capital = try XCTUnwrap(usa.facts?.capitals.first)
+        XCTAssertEqual(capital, "Washington, D.C.")
+        func verdict(_ correct: String) -> String {
+            var asked = QuizPlayView.ActiveQuestion(
+                target: usa.id, kind: .capital, correct: correct, right: [correct],
+                choices: [correct, "Ottawa"], countryIDs: [:], names: [:], namesInSentence: [:], flags: [:],
+                askedAt: TestSupport.morning, leading: false)
+            asked.picked = "Ottawa"
+            return QuestionCard.verdictText(asked, country: usa)
+        }
+        XCTAssertEqual(verdict(capital), "Good try! It's Washington, D.C.")
+        XCTAssertEqual(verdict("Paris"), "Good try! It's Paris.")
+        XCTAssertEqual([capital, "Ottawa"].map(\.endingInFullStop), ["Washington, D.C.", "Ottawa."])
+        XCTAssertTrue(CountryCard.spokenSentences(for: usa).contains("The capital is Washington, D.C."))
+    }
+
     func testEitherRightButtonCountsOnTheQuestionCard() {
         var asked = QuizPlayView.ActiveQuestion(
             target: chad.id, kind: .language, correct: "Arabic", right: ["Arabic", "French"],
