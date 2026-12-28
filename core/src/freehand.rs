@@ -114,6 +114,7 @@ const SHADES: [&[(u8, u8, u8)]; 9] = [
         (0, 106, 78),
         (20, 181, 58),
         (0, 150, 57),
+        (1, 65, 28),
     ],
     &[
         (180, 215, 244),
@@ -1763,6 +1764,21 @@ mod tests {
                     PALETTE[i]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn pakistans_dark_green_is_green_and_black_is_not() {
+        // The green of Pakistan's picture, and the paint box's black.
+        assert_eq!(nearest_paint(1, 65, 28), idx("green"));
+        assert_eq!(nearest_paint(0, 0, 0), idx("black"));
+        assert_eq!(nearest_paint(35, 31, 32), idx("black"));
+        // Darker greens than that one stay black.
+        assert_eq!(nearest_paint(0, 30, 10), idx("black"));
+        let flag = vec![nearest_paint(1, 65, 28); W * H];
+        for (paint, right) in [("green", true), ("black", false), ("blue", false)] {
+            let grade = grade(&flag, &vec![idx(paint); W * H], &[]);
+            assert_eq!(grade.correct, right, "{paint}");
         }
     }
 

@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RAW="$ROOT/data/raw"
 NE_BASE="https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson"
-FLAG_ICONS_VERSION="7.2.3"
+FLAG_ICONS_VERSION="7.10.0"
 
 mkdir -p "$RAW/naturalearth" "$RAW/flag-icons"
 
