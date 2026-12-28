@@ -5,7 +5,8 @@ on:
     branches: [main]
   pull_request:
   # Nightly: the slow, thorough checks that would bloat every PR (mutation
-  # tests of the whole core, 1024-case property tests; also every UI test
+  # tests of the whole core, 1024-case property tests, a Release build for a
+  # device; also every UI test
   # and coverage, which pushes to main run too). PRs keep to the quick
   # ones (~12 min).
   schedule:
@@ -368,6 +369,23 @@ jobs:
           path: build/*.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+      # Nightly (and by hand): the app as it is installed, optimised, for a
+      # device and unsigned. Everything above is a Debug build, so code that
+      # only fails to compile without `#if DEBUG`, or under the optimiser,
+      # showed up at install time. Too slow for every PR (it builds the Rust
+      # core a second time).
+      - name: Release build for a device (unsigned)
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          xcodebuild build \
+            -quiet \
+            -project apple/MiMundo/MiMundo.xcodeproj \
+            -scheme MiMundo \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/release" \
+            CODE_SIGNING_ALLOWED=NO
 
   # Rust coverage: main and nightly only (not PRs). Runs in parallel with the
   # build job, so it adds no wall-clock time. No thresholds. Pure Rust, so it
