@@ -118,7 +118,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
     country if that's more (Australia, Tonga). Distance wraps around ±180°.
   - The random pick follows the same rules as any wrong answer: independent
     countries only, no look-alike flag, no capital that's arguably right, no
-    language spoken there. No two wrong flags are look-alikes either.
+    language spoken there. No two wrong flags are look-alikes either
+    (the groups are in core/src/choices.rs; Egypt and Iraq are one).
   - Its place among the buttons is as random as the others'.
   - Late in a long quiz: once the nearest eight have been answered, the next
     nearest take their place. If no far-away country is left, a third neighbour
@@ -588,7 +589,9 @@ So a parent can set up practice ahead of time (e.g. before work travel):
 - **Shuffle**: the queue's toolbar has a Shuffle button (three quizzes or
   more) that puts the queue in a random order after a confirmation.
   Today's quiz stays today's; the rest of the cycle follows the new order.
-- An empty queue means no quiz of the day (explore mode still works).
+- An empty queue means no quiz of the day (explore mode still works). Parent
+  home then shows "No quiz today. Add one to the queue." as a button that
+  opens the quiz editor.
 
 ## 6. Open questions
 
