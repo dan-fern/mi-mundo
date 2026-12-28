@@ -41,10 +41,18 @@ struct QuizPlayView: View {
     @State private var attempt: QuizAttempt?
     @State private var targets: [QuizTarget] = []
     @State private var nothingToAsk = false
-    /// What has been answered this sitting: country → kind → the share of
-    /// its points it earned, in percent (100 right, 75 or 50 for a nearly
-    /// right drawing, 0 to learn).
+    /// What has been answered: country → kind → the share of its points it
+    /// earned, in percent (100 right, 75 or 50 for a nearly right drawing,
+    /// 0 to learn). When trying the missed ones it starts with everything
+    /// that isn't asked again, so the map and the end screen show the quiz
+    /// as it now stands (§3.2).
     @State private var answered: [UInt32: [QuestionKind: Int]] = [:]
+    /// Trying the missed ones: how the questions asked again stood before.
+    @State private var stoodAt: [QuizQuestion: Int] = [:]
+    /// Trying the missed ones: something came out better than before.
+    @State private var gotBetter = false
+    /// Something has been answered in this sitting itself.
+    @State private var hasAnswered = false
     @State private var points = 0
     /// Help shown for each country's flag this sitting, so leaving the
     /// question and coming back doesn't forget it.
@@ -76,6 +84,8 @@ struct QuizPlayView: View {
     @State private var summaryAnnounced = false
     @State private var confirmingStop = false
     @State private var saveFailed = false
+    /// "Try the missed ones" was tapped too late: today's quiz has changed.
+    @State private var cannotTryMissed = false
     /// The full-screen pad for drawing a flag freehand.
     @State private var drawingPad = false
     /// Once the player uses a read-aloud button, verdicts are read too.
@@ -238,6 +248,11 @@ struct QuizPlayView: View {
         } message: {
             Text("Please try it again.")
         }
+        .alert(QuizSummaryWords.tooLate, isPresented: $cannotTryMissed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Go back to see today's quiz.")
+        }
         .fullScreenCover(isPresented: $drawingPad) {
             if let asked = question, let target = targets.first(where: { $0.id == asked.target }) {
                 FreehandPad(country: target.country, spec: asked.outline,
@@ -269,7 +284,7 @@ struct QuizPlayView: View {
     private var whatToDo: String? {
         guard waitingForAPick else { return nil }
         if remindingToTap { return QuizPrompts.reminder }
-        return answered.isEmpty ? QuizPrompts.start : nil
+        return hasAnswered ? nil : QuizPrompts.start
     }
 
     /// Nothing is in the way of the reminder: only time is missing.
@@ -366,6 +381,8 @@ struct QuizPlayView: View {
         }
     }
 
+    private var triesMissedOnes: Bool { attempt?.isMissedOnes == true }
+
     private var topBar: some View {
         HStack(spacing: 14) {
             Button {
@@ -392,12 +409,12 @@ struct QuizPlayView: View {
                     .contentTransition(.numericText())
             }
 
-            Label(PointsStyle.thisQuiz(points), systemImage: PointsStyle.earnedSymbol)
+            Label(PointsStyle.thisQuiz(points, tryOnly: triesMissedOnes), systemImage: PointsStyle.earnedSymbol)
                 .font(.title3.bold())
                 .foregroundStyle(QuizColor.points)
                 .lineLimit(1)
                 .contentTransition(.numericText())
-                .accessibilityLabel(PointsStyle.thisQuizSpoken(points))
+                .accessibilityLabel(PointsStyle.thisQuizSpoken(points, tryOnly: triesMissedOnes))
 
             Spacer(minLength: 8)
 
@@ -436,11 +453,15 @@ struct QuizPlayView: View {
 
     private var remaining: Int { targets.count { !isDone($0) } }
     private var totalQuestions: Int { targets.reduce(0) { $0 + $1.kinds.count } }
-    /// Every answer's credit this sitting, in percent.
-    private var credits: [Int] { answered.values.flatMap(\.values) }
-    /// Right answers, for the stars: a nearly right drawing doesn't count
-    /// (that's a scoring rule; UX review D10 left it as it is).
-    private var correctCount: Int { credits.count { $0 >= 100 } }
+    /// Every question's credit as the quiz now stands, in percent.
+    private var credits: [UInt32] {
+        answered.values.flatMap(\.values).map { UInt32(clamping: $0) }
+    }
+
+    /// Something for "Try the missed ones" (`is_missed` in the Rust core).
+    private var somethingMissed: Bool {
+        credits.contains { (credit: UInt32) -> Bool in isMissed(creditPercent: credit) }
+    }
 
     private func start() {
         guard attempt == nil, !nothingToAsk, let atlas = atlasStore.atlas else { return }
@@ -453,7 +474,19 @@ struct QuizPlayView: View {
             dismiss() // no longer today's quiz
             return
         }
+        play(attempt)
+    }
+
+    /// Shows a sitting: what it asks, and what's already answered.
+    private func play(_ attempt: QuizAttempt) {
         self.attempt = attempt
+        if attempt.isMissedOnes { carryOver(to: attempt) }
+        for target in targets {
+            let id = target.country.meta.id
+            let shown = FlagHelpShown(colours: attempt.coloursShownFor.contains(id),
+                                      outline: attempt.outlineShownFor.contains(id))
+            if shown != FlagHelpShown() { flagHelp[target.id] = shown }
+        }
         // Carry on a sitting that was left part-way.
         let attemptID = attempt.id
         let earlier = (try? context.fetch(FetchDescriptor<QuizAnswer>(
@@ -462,11 +495,75 @@ struct QuizPlayView: View {
         let drawingCredit = QuizPlay.drawingCredits(for: earlier, in: context)
         for answer in earlier {
             guard let id = idOf[answer.countryID], let kind = answer.kind else { continue }
-            answered[id, default: [:]][kind] = answer.correct ? 100 : (drawingCredit[answer.id] ?? 0)
             points += answer.pointsAwarded
+            // A parent may have taken the question out since.
+            guard let target = targets.first(where: { $0.id == id }), target.kinds.contains(kind) else { continue }
+            settle(id, answer.question, kind, credit: QuizPlay.credit(of: answer, drawn: drawingCredit))
         }
         fit = wholeQuiz() ?? fit
         if remaining == 0 { finish() }
+    }
+
+    /// Trying the missed ones: the rest of the quiz is already done, at the
+    /// result it stands at.
+    private func carryOver(to attempt: QuizAttempt) {
+        let standing = QuizPlay.standing(of: targets, after: QuizPlay.earlierSittings(before: attempt, in: context),
+                                         in: context)
+        let asked = Set(attempt.askedQuestions)
+        for target in targets {
+            for kind in target.kinds {
+                let question = target.question(kind)
+                if asked.contains(question.name) {
+                    stoodAt[question] = standing[question]
+                } else {
+                    answered[target.id, default: [:]][kind] = standing[question] ?? 0
+                }
+            }
+        }
+    }
+
+    /// An answer in this sitting: the question now stands at it, or at what
+    /// it was before if that's better (`standing_credit` in the Rust core).
+    private func settle(_ target: UInt32, _ question: QuizQuestion, _ kind: QuestionKind, credit: Int) {
+        let before = stoodAt[question].map { UInt32(clamping: $0) }
+        let stands = standingCredit(before: before, now: UInt32(clamping: credit))
+        if stands > before ?? 0 { gotBetter = true }
+        answered[target, default: [:]][kind] = Int(stands)
+        hasAnswered = true
+    }
+
+    /// From the end screen: a new sitting of only what isn't right yet.
+    private func tryMissedOnes() {
+        guard showingSummary, let finished = attempt else { return }
+        QuizPlay.finish(finished, in: context) // in case that didn't save
+        // Before anything is cleared: after 11 pm there may be another quiz.
+        guard let next = QuizPlay.begin(quiz, targets: targets, for: profile, missedOnes: true,
+                                        ofRun: finished.run, in: context) else {
+            cannotTryMissed = true
+            return
+        }
+        speaker.stop()
+        (answered, stoodAt, flagHelp) = ([:], [:], [:])
+        (points, hasAnswered, gotBetter) = (0, false, false)
+        (versus, celebrated, summaryAnnounced) = (nil, false, false)
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+            showingSummary = false
+            play(next)
+        }
+        sayMissedOnesStart()
+    }
+
+    /// The end screen has gone and the map is back: say what's next.
+    private func sayMissedOnesStart() {
+        guard waitingForAPick else { return }
+        AccessibilityNotification.ScreenChanged().post()
+        // One voice at a time.
+        if UIAccessibility.isVoiceOverRunning {
+            let countries = remaining == 1 ? "1 country" : "\(remaining) countries"
+            AccessibilityNotification.Announcement("\(countries) to try again. \(QuizPrompts.start).").post()
+        } else if readingAloud {
+            speaker.say([QuizPrompts.start])
+        }
     }
 
     /// Box around some countries' main landmasses (France without French
@@ -525,7 +622,14 @@ struct QuizPlayView: View {
 
     /// The drawing pad showed the flag's colours or its outline.
     private func helpShown(_ help: WritableKeyPath<FlagHelpShown, Bool>) {
-        guard var asked = question, asked.picked == nil else { return }
+        guard var asked = question, asked.picked == nil, let attempt,
+              let target = targets.first(where: { $0.id == asked.target }) else { return }
+        // Saved now, not with the answer: stopping first mustn't undo it.
+        // Colours that couldn't be saved stay hidden, or coming back would
+        // offer full points again; the outline costs nothing.
+        let saved = QuizPlay.helpShown(help == \.colours ? \.coloursShownFor : \.outlineShownFor,
+                                       for: target.country.meta.id, attempt: attempt, in: context)
+        guard saved || help == \.outline else { return }
         var shown = flagHelp[asked.target] ?? FlagHelpShown()
         shown[keyPath: help] = true
         flagHelp[asked.target] = shown
@@ -596,7 +700,7 @@ struct QuizPlayView: View {
         }
         withAnimation(reduceMotion ? nil : .snappy) {
             question = asked
-            answered[target.id, default: [:]][asked.kind] = asked.creditPercent
+            settle(target.id, target.question(asked.kind), asked.kind, credit: asked.creditPercent)
             points += asked.earned
             // Show where the wrong pick is: the country tapped by name, or
             // the country whose flag was picked.
@@ -639,14 +743,17 @@ struct QuizPlayView: View {
     }
 
     private func summary(attemptNumber: Int) -> some View {
-        QuizSummary(quizTitle: quiz.title, attemptNumber: attemptNumber,
-                    correct: correctCount, total: totalQuestions,
-                    tally: resultTally(creditPercents: credits.map { UInt32(clamping: max($0, 0)) }),
-                    countries: targets.count, points: points, versus: versus,
+        let stars = creditStars(creditPercents: credits, total: UInt32(clamping: totalQuestions))
+        return QuizSummary(quizTitle: quiz.title, attemptNumber: attemptNumber,
+                    stars: Int(stars),
+                    tally: resultTally(creditPercents: credits),
+                    countries: targets.count, points: points,
+                    noneBetter: triesMissedOnes && !gotBetter, versus: versus,
                     isGrownUp: profile.isParent, celebrate: !celebrated,
                     onCelebrated: { celebrated = true }, speaker: speaker,
                     readAloud: readingAloud, announce: !summaryAnnounced,
                     onAnnounced: { summaryAnnounced = true },
+                    onTryMissed: somethingMissed ? { tryMissedOnes() } : nil,
                     onSeeMap: { setLookingAtMap(true) },
                     onDone: { dismiss() })
     }
@@ -1279,13 +1386,14 @@ private struct NothingToAsk: View {
 private struct QuizSummary: View {
     let quizTitle: String
     let attemptNumber: Int
-    /// Right answers, for the stars (a rule in Rust; nearly right isn't right).
-    let correct: Int
-    let total: Int
-    /// How the answers went: right, so close, to learn (UX review D10).
+    /// Out of 3, for the whole quiz as it now stands (`credit_stars` in Rust).
+    let stars: Int
+    /// How the answers went, for the whole quiz too: right, so close, to learn (UX review D10).
     let tally: ResultTally
     let countries: Int
     let points: Int
+    /// A try of the missed ones that left every one as it was.
+    let noneBetter: Bool
     /// Kid vs. grown-ups (§3.8), only when a grown-up played this quiz.
     let versus: VersusQuiz?
     /// A grown-up's own sitting: says it's only for comparing instead of
@@ -1298,13 +1406,18 @@ private struct QuizSummary: View {
     let readAloud: Bool
     let announce: Bool
     let onAnnounced: () -> Void
+    /// Nil when everything is right.
+    let onTryMissed: (() -> Void)?
     let onSeeMap: () -> Void
     let onDone: () -> Void
 
-    private var stars: Int { Int(quizStars(correct: UInt32(clamping: correct), total: UInt32(clamping: total))) }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var cheer: String {
-        switch stars {
+        // The stars are the whole quiz's, so "Great job!" could be for
+        // answers from an earlier try.
+        if noneBetter { return QuizSummaryWords.stillTricky }
+        return switch stars {
         case 3: "Amazing!"
         case 2: "Great job!"
         case 1: "Nice work! You're learning."
@@ -1323,16 +1436,23 @@ private struct QuizSummary: View {
             buttons
                 .padding([.horizontal, .bottom], 32)
         }
-        .frame(maxWidth: 440)
+        // Wider for large text, so the buttons take fewer lines and leave
+        // room for the results above them.
+        .frame(maxWidth: typeSize.isAccessibilitySize ? 640 : 440)
         .background(.regularMaterial, in: .rect(cornerRadius: 32))
         .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.vertical, 12)
         .onAppear {
             guard announce else { return }
-            let words = [cheer, QuizSummaryWords.tally(tally) + ".", "\(points) points.", worthNote]
-            // VoiceOver hears the percentages; the read-aloud doesn't.
-            if readAloud { speaker.say(words + (versus.map { VersusWords.spoken($0, percent: false) } ?? [])) }
+            let starWords = BoardWords.starsSpoken(UInt32(clamping: stars)) + "."
+            let words = [cheer] + (stars > 0 ? [starWords] : [])
+                + [QuizSummaryWords.tally(tally) + ".", "\(points) points.", worthNote]
+            // VoiceOver hears the percentages; the read-aloud doesn't. The
+            // read-aloud says what the orange button is, for a kid who can't read it.
+            let grownUps = versus.map { VersusWords.spoken($0, percent: false) } ?? []
+            let button = onTryMissed == nil ? [] : [QuizSummaryWords.tryMissedSpoken]
+            if readAloud { speaker.say(words + grownUps + button) }
             let announced = words + (versus.map { VersusWords.spoken($0) } ?? [])
             AccessibilityNotification.Announcement(announced.joined(separator: " ")).post()
             onAnnounced()
@@ -1379,20 +1499,80 @@ private struct QuizSummary: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            Button(action: onSeeMap) {
-                Label(QuizSummaryWords.seeMap, systemImage: "map.fill")
-                    .font(.title3.bold())
-                    .frame(maxWidth: .infinity, minHeight: 52)
+            if let onTryMissed {
+                TryMissedButton(attempt: attemptNumber + 1, isGrownUp: isGrownUp, action: onTryMissed)
+                // One row, so that the card stays as tall as with two buttons.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { seeMap; done }
+                    VStack(spacing: 10) { seeMap; done }
+                }
+            } else {
+                seeMap
+                done
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.roundedRectangle(radius: 16))
-            Button(action: onDone) {
-                Text("Done")
-                    .font(.title3.bold())
-                    .frame(maxWidth: .infinity, minHeight: 52)
+        }
+    }
+
+    private var seeMap: some View {
+        Button(action: onSeeMap) {
+            Label(QuizSummaryWords.seeMap, systemImage: "map.fill")
+                .font(.title3.bold())
+                .lineLimit(1)
+                // Beside "Done", which has room to spare, it isn't cut off.
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: 16))
+    }
+
+    private var done: some View {
+        Button(action: onDone) {
+            Text("Done")
+                .font(.title3.bold())
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: 16))
+    }
+}
+
+/// "Try the missed ones", with what that try is worth: the next one's value,
+/// as coins for a kid and in words for a grown-up.
+private struct TryMissedButton: View {
+    let attempt: Int
+    let isGrownUp: Bool
+    let action: () -> Void
+
+    private var showsCoins: Bool { !isGrownUp && QuizWorth.coins(forAttempt: attempt) > 0 }
+
+    var body: some View {
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { words }
+                VStack(spacing: 2) { words }
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.roundedRectangle(radius: 16))
+            .frame(maxWidth: .infinity, minHeight: 52)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(QuizColor.button)
+        .buttonBorderShape(.roundedRectangle(radius: 16))
+        .accessibilityLabel(QuizSummaryWords.tryMissed)
+        .accessibilityValue(isGrownUp ? QuizWorth.short(forAttempt: attempt) : QuizWorth.spoken(forAttempt: attempt))
+    }
+
+    @ViewBuilder private var words: some View {
+        // The arrow is the home button's "Play again".
+        Label(QuizSummaryWords.tryMissed, systemImage: "arrow.counterclockwise")
+            .font(.title3.bold())
+            .fixedSize()
+        if showsCoins {
+            WorthCoins(attempt: attempt, onColour: true).font(.title3)
+        } else {
+            Text(isGrownUp ? QuizWorth.short(forAttempt: attempt) : QuizWorth.justForFun)
+                .font(.subheadline.weight(.semibold))
+                .fixedSize()
         }
     }
 }
@@ -1430,6 +1610,10 @@ private struct ResultsMapBar: View {
 /// The end screen's words (UX review D10). The counts are Rust's
 /// `result_tally`; this is only how they read.
 enum QuizSummaryWords {
+    static let tryMissed = "Try the missed ones"
+    static let tryMissedSpoken = "Tap the orange button to try the missed ones."
+    static let tooLate = "You can't try these again now"
+    static let stillTricky = "Good try! Those are tricky ones."
     static let seeMap = "See my map"
     static let backToResults = "My results"
 

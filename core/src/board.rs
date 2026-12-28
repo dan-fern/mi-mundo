@@ -5,14 +5,16 @@
 //! Owner's decisions (Dec 2026):
 //! - **Strength** is first-sitting accuracy: only answers from the first
 //!   sitting each time a quiz comes up (attempt 1), since a retake comes
-//!   straight after the first try. Part credit ("so close", a ¾ mirror
-//!   flag) isn't right, as for the stars: Swift passes each answer's stored
-//!   right or not (a parent's verdict included), and its points.
+//!   straight after the first try. A "so close" flag counts by its share
+//!   (¾ or ½ of a right answer), as for the end screen's stars and by the
+//!   same code (`Share` in [`crate::quiz`]): Swift passes each answer's
+//!   credit (a parent's verdict included), and its points.
 //! - A country ranks after [`COUNTRY_MIN_ANSWERS`] such answers, a
 //!   continent after [`CONTINENT_MIN_ANSWERS`] from at least
 //!   [`CONTINENT_MIN_COUNTRIES`] countries. The board shows the top
 //!   [`TOP_COUNTRIES`] and [`TOP_CONTINENTS`], each as 1–3 stars
-//!   ([`crate::quiz::quiz_stars`]), and only places with something right.
+//!   ([`crate::quiz::credit_stars`]), and only places with something right
+//!   or nearly.
 //! - **Most improved** compares first tries in the last
 //!   [`IMPROVEMENT_WINDOW_DAYS`] game days with the same length before
 //!   that, needing [`IMPROVEMENT_MIN_ANSWERS`] answers in each. For each
@@ -31,7 +33,7 @@ use std::ops::RangeInclusive;
 
 use crate::attendance::{AttendanceSummary, attendance_summary, best_day_streak};
 use crate::days::game_day;
-use crate::quiz::quiz_stars;
+use crate::quiz::Share;
 use crate::rewards::earned_total;
 
 /// First-sitting answers a country needs before it can rank.
@@ -60,10 +62,9 @@ pub struct BoardAnswer {
     pub area: String,
     /// Its continent ("Europe"), or empty if unknown.
     pub continent: String,
-    /// Whether it was right, as stored (a parent's verdict on a drawn flag
-    /// included). A nearly right drawing isn't right; its part credit only
-    /// shows in `points`.
-    pub right: bool,
+    /// The share of a right answer it was, in percent: 100 right, 75 or 50
+    /// for a nearly right drawing, 0 wrong (a parent's verdict included).
+    pub credit_percent: u32,
     /// Which sitting of the quiz this was, counted from 1 each time the
     /// quiz comes up.
     pub attempt_number: u32,
@@ -79,9 +80,9 @@ pub struct BoardAnswer {
 pub struct BoardStrength {
     /// The country id or the continent name.
     pub key: String,
-    /// 1–3 ([`crate::quiz::quiz_stars`]).
+    /// 1–3 ([`crate::quiz::credit_stars`]).
     pub stars: u32,
-    /// First-sitting answers that were right, and how many there were.
+    /// First-sitting answers that were fully right, and how many there were.
     pub right: u32,
     pub answered: u32,
 }
@@ -183,7 +184,7 @@ struct FirstTry<'a> {
     country: &'a str,
     area: &'a str,
     continent: &'a str,
-    right: bool,
+    credit: u32,
     day: i32,
 }
 
@@ -204,35 +205,40 @@ impl<'a> From<&'a BoardAnswer> for FirstTry<'a> {
             country: &answer.country_id,
             area: &answer.area,
             continent: &answer.continent,
-            right: answer.right,
+            credit: answer.credit_percent,
             day: game_day(answer.answered_at),
         }
     }
 }
 
-/// Right answers out of all, for one place.
+/// How one place's answers went.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Tally {
+    /// Fully right answers.
     right: u32,
-    answered: u32,
+    share: Share,
 }
 
 impl Tally {
-    fn add(&mut self, right: bool) {
-        self.answered = self.answered.saturating_add(1);
-        if right {
+    fn add(&mut self, credit_percent: u32) {
+        self.share.add(credit_percent);
+        if credit_percent >= 100 {
             self.right = self.right.saturating_add(1);
         }
     }
 
-    fn stars(self) -> u32 {
-        quiz_stars(self.right, self.answered)
+    fn answered(self) -> u32 {
+        self.share.answered
     }
 
-    /// Compares accuracy exactly (no floating point): right/answered.
+    fn stars(self) -> u32 {
+        self.share.stars()
+    }
+
+    /// Compares accuracy exactly (no floating point): credit/answered.
     fn cmp_accuracy(self, other: Tally) -> Ordering {
-        (u64::from(self.right) * u64::from(other.answered))
-            .cmp(&(u64::from(other.right) * u64::from(self.answered)))
+        (u128::from(self.share.credit) * u128::from(other.answered()))
+            .cmp(&(u128::from(other.share.credit) * u128::from(self.answered())))
     }
 }
 
@@ -246,7 +252,7 @@ fn tally_by<'a>(
     for first_try in first_tries {
         let k = key(first_try);
         if !k.is_empty() {
-            tallies.entry(k).or_default().add(first_try.right);
+            tallies.entry(k).or_default().add(first_try.credit);
         }
     }
     tallies
@@ -254,12 +260,16 @@ fn tally_by<'a>(
 
 /// The strongest places: best accuracy first, then more answers (a 6 of 6
 /// beats a 3 of 3), then by key so the order is stable. Places with
-/// nothing right are left out: a kid's "best" should be something they know.
+/// nothing right, or nearly, are left out: a kid's "best" should be something
+/// they know.
 fn ranked(tallies: BTreeMap<&str, Tally>, top: usize) -> Vec<BoardStrength> {
-    let mut places: Vec<(&str, Tally)> = tallies.into_iter().filter(|(_, t)| t.right > 0).collect();
+    let mut places: Vec<(&str, Tally)> = tallies
+        .into_iter()
+        .filter(|(_, t)| t.share.credit > 0)
+        .collect();
     places.sort_by(|(ka, a), (kb, b)| {
         b.cmp_accuracy(*a)
-            .then(b.answered.cmp(&a.answered))
+            .then(b.answered().cmp(&a.answered()))
             .then(ka.cmp(kb))
     });
     places
@@ -269,14 +279,14 @@ fn ranked(tallies: BTreeMap<&str, Tally>, top: usize) -> Vec<BoardStrength> {
             key: key.to_string(),
             stars: tally.stars(),
             right: tally.right,
-            answered: tally.answered,
+            answered: tally.answered(),
         })
         .collect()
 }
 
 fn strongest_countries(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
     let mut tallies = tally_by(first_tries.iter(), |f| f.key(BoardLevel::Country));
-    tallies.retain(|_, t| t.answered >= COUNTRY_MIN_ANSWERS);
+    tallies.retain(|_, t| t.answered() >= COUNTRY_MIN_ANSWERS);
     ranked(tallies, TOP_COUNTRIES)
 }
 
@@ -288,7 +298,7 @@ fn strongest_continents(first_tries: &[FirstTry]) -> Vec<BoardStrength> {
     }
     let mut tallies = tally_by(first_tries.iter(), |f| f.key(BoardLevel::Continent));
     tallies.retain(|continent, t| {
-        t.answered >= CONTINENT_MIN_ANSWERS
+        t.answered() >= CONTINENT_MIN_ANSWERS
             && countries.get(continent).map_or(0, BTreeSet::len) >= CONTINENT_MIN_COUNTRIES
     });
     ranked(tallies, TOP_CONTINENTS)
@@ -354,8 +364,8 @@ struct Gain<'a> {
 impl Gain<'_> {
     /// Enough answers in both windows, and more stars than before.
     fn counts(&self) -> bool {
-        self.before.answered >= IMPROVEMENT_MIN_ANSWERS
-            && self.after.answered >= IMPROVEMENT_MIN_ANSWERS
+        self.before.answered() >= IMPROVEMENT_MIN_ANSWERS
+            && self.after.answered() >= IMPROVEMENT_MIN_ANSWERS
             && self.after.stars() > self.before.stars()
     }
 
@@ -365,7 +375,7 @@ impl Gain<'_> {
         stars_up(self)
             .cmp(&stars_up(other))
             .then_with(|| accuracy_gain_cmp((self.before, self.after), (other.before, other.after)))
-            .then(self.after.answered.cmp(&other.after.answered))
+            .then(self.after.answered().cmp(&other.after.answered()))
             // Reversed, so that the alphabetically first key is the bigger.
             .then(other.key.cmp(self.key))
     }
@@ -373,11 +383,11 @@ impl Gain<'_> {
 
 /// Compares two accuracy gains (after − before) exactly, as fractions.
 fn accuracy_gain_cmp(x: (Tally, Tally), y: (Tally, Tally)) -> Ordering {
-    // gain = r_a/n_a − r_b/n_b = (r_a·n_b − r_b·n_a) / (n_a·n_b)
+    // gain = c_a/n_a − c_b/n_b = (c_a·n_b − c_b·n_a) / (n_a·n_b)
     let gain = |(before, after): (Tally, Tally)| {
-        let num = i128::from(after.right) * i128::from(before.answered)
-            - i128::from(before.right) * i128::from(after.answered);
-        let den = i128::from(after.answered) * i128::from(before.answered);
+        let num = i128::from(after.share.credit) * i128::from(before.answered())
+            - i128::from(before.share.credit) * i128::from(after.answered());
+        let den = i128::from(after.answered()) * i128::from(before.answered());
         (num, den.max(1))
     };
     let (nx, dx) = gain(x);
@@ -388,6 +398,7 @@ fn accuracy_gain_cmp(x: (Tally, Tally), y: (Tally, Tally)) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quiz::{credit_stars, quiz_stars};
     use chrono::{Days, NaiveDate, TimeZone};
     use chrono_tz::America::New_York;
     use proptest::prelude::*;
@@ -405,7 +416,7 @@ mod tests {
             country_id: country.into(),
             area: area_of(country).into(),
             continent: continent_of(country).into(),
-            right,
+            credit_percent: if right { 100 } else { 0 },
             attempt_number: 1,
             points: if right { 10 } else { 0 },
             answered_at: NOON_TODAY - days_ago * 86_400,
@@ -537,17 +548,22 @@ mod tests {
     }
 
     #[test]
-    fn a_nearly_right_flag_counts_its_points_but_not_as_right() {
+    fn a_nearly_right_flag_counts_by_its_share_but_not_as_right() {
         let mut answers = many("FR", 2, 0, 1);
         answers.push(BoardAnswer {
+            credit_percent: 50,
             points: 7,
             ..answer("FR", false, 1)
         });
-        let b = board(answers);
+        let b = board(answers.clone());
         assert_eq!(b.strongest_countries[0].right, 2);
         assert_eq!(b.strongest_countries[0].stars, 2);
-        // Its points still count.
         assert_eq!(b.points_ever, 27);
+        // A mirror image's ¾ makes 91.7%.
+        answers[2].credit_percent = 75;
+        assert_eq!(board(answers.clone()).strongest_countries[0].stars, 3);
+        answers[2].credit_percent = 0;
+        assert_eq!(board(answers).strongest_countries[0].stars, 2);
     }
 
     #[test]
@@ -729,6 +745,88 @@ mod tests {
             .find(|i| i.level == BoardLevel::Country)
             .unwrap();
         assert_eq!(country.key, "BE");
+    }
+
+    /// First tries `days_ago` for a country that earned these credits.
+    fn credited(country: &str, credits: &[u32], days_ago: i64) -> Vec<BoardAnswer> {
+        credits
+            .iter()
+            .map(|&credit_percent| BoardAnswer {
+                credit_percent,
+                ..answer(country, false, days_ago)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn board_stars_change_exactly_at_90_and_60_percent_with_part_credit() {
+        for (credits, stars) in [
+            ([100, 100, 100, 100, 50], 3),
+            ([100, 100, 100, 100, 49], 2),
+            ([100, 100, 50, 50, 0], 2),
+            ([100, 100, 50, 49, 0], 1),
+        ] {
+            let b = board(credited("FR", &credits, 1));
+            assert_eq!(b.strongest_countries[0].stars, stars, "{credits:?}");
+        }
+    }
+
+    #[test]
+    fn a_place_with_only_so_close_answers_is_listed() {
+        let mut answers = credited("FR", &[50, 0, 0], 1);
+        answers.extend(credited("DE", &[75, 0, 0], 1));
+        let b = board(answers);
+        let only_so_close = |key: &str, answered| BoardStrength {
+            key: key.into(),
+            stars: 1,
+            right: 0,
+            answered,
+        };
+        assert_eq!(
+            b.strongest_countries,
+            vec![only_so_close("DE", 3), only_so_close("FR", 3)]
+        );
+        assert_eq!(b.strongest_continents, vec![only_so_close("Europe", 6)]);
+    }
+
+    #[test]
+    fn part_credit_decides_the_ranking_of_countries_and_continents() {
+        // As many fully right in each; only the part credit differs, and it
+        // goes against the alphabet.
+        let mut answers = credited("FR", &[100, 100, 75], 1);
+        answers.extend(credited("DE", &[100, 100, 50], 1));
+        answers.extend(credited("NG", &[100, 100, 50], 1));
+        answers.extend(credited("KE", &[100, 100, 50], 1));
+        let b = board(answers);
+        assert_eq!(keys(&b.strongest_countries), vec!["FR", "DE", "KE", "NG"]);
+        assert_eq!(keys(&b.strongest_continents), vec!["Europe", "Africa"]);
+    }
+
+    #[test]
+    fn so_close_answers_alone_can_be_an_improvement() {
+        let mut answers = many("FR", 0, 3, 40);
+        answers.extend(credited("FR", &[50, 50, 50], 5));
+        let b = board(answers);
+        assert_eq!(b.most_improved.len(), 3);
+        for i in &b.most_improved {
+            assert_eq!((i.stars_before, i.stars_after), (0, 1), "{i:?}");
+        }
+    }
+
+    #[test]
+    fn part_credit_decides_between_equal_star_gains() {
+        // Both 0 -> 2 stars with 2 fully right: FR's flag makes its gain bigger.
+        let mut answers = many("BE", 0, 3, 40);
+        answers.extend(credited("BE", &[100, 100, 0], 5));
+        answers.extend(many("FR", 0, 3, 40));
+        answers.extend(credited("FR", &[100, 100, 50], 5));
+        let b = board(answers);
+        let country = b
+            .most_improved
+            .iter()
+            .find(|i| i.level == BoardLevel::Country)
+            .unwrap();
+        assert_eq!(country.key, "FR");
     }
 
     #[test]
@@ -918,15 +1016,15 @@ mod tests {
     fn arb_answer() -> impl Strategy<Value = BoardAnswer> {
         (
             prop::sample::select(vec!["FR", "DE", "BE", "NG", "KE", "JP", "XX"]),
-            any::<bool>(),
+            prop::sample::select(vec![0u32, 50, 75, 100]),
             1u32..4,
             -5i64..200,
             0i64..90,
             0i64..86_400,
         )
             .prop_map(
-                |(country, right, attempt, points, days_ago, secs)| BoardAnswer {
-                    right,
+                |(country, credit_percent, attempt, points, days_ago, secs)| BoardAnswer {
+                    credit_percent,
                     attempt_number: attempt,
                     points,
                     answered_at: NOON_TODAY - days_ago * 86_400 + secs - 43_200,
@@ -947,8 +1045,9 @@ mod tests {
             prop_assert_eq!(b.has_answers, !answers.is_empty());
             for s in b.strongest_countries.iter().chain(&b.strongest_continents) {
                 prop_assert!((1..=3).contains(&s.stars));
-                prop_assert!(s.right >= 1 && s.right <= s.answered);
-                prop_assert_eq!(s.stars, quiz_stars(s.right, s.answered));
+                prop_assert!(s.right <= s.answered);
+                // Part credit can only add to the strict stars.
+                prop_assert!(s.stars >= quiz_stars(s.right, s.answered));
             }
             for c in &b.strongest_countries {
                 prop_assert!(c.answered >= COUNTRY_MIN_ANSWERS);
@@ -963,15 +1062,28 @@ mod tests {
         }
 
         #[test]
-        fn strongest_are_sorted_by_accuracy(answers in prop::collection::vec(arb_answer(), 0..80)) {
-            let b = board(answers);
-            for list in [&b.strongest_countries, &b.strongest_continents] {
+        fn strongest_places_are_sorted_by_their_share(answers in prop::collection::vec(arb_answer(), 0..80)) {
+            let b = board(answers.clone());
+            type PlaceOf = fn(&BoardAnswer) -> &str;
+            let lists: [(&[BoardStrength], PlaceOf); 2] = [
+                (&b.strongest_countries, |a| a.country_id.as_str()),
+                (&b.strongest_continents, |a| a.continent.as_str()),
+            ];
+            for (list, place_of) in lists {
+                let credits = |key: &str| -> Vec<u32> {
+                    answers
+                        .iter()
+                        .filter(|a| a.attempt_number == 1 && place_of(a) == key)
+                        .map(|a| a.credit_percent)
+                        .collect()
+                };
+                for s in list {
+                    prop_assert_eq!(s.stars, credit_stars(credits(&s.key), s.answered));
+                }
                 for pair in list.windows(2) {
+                    let sum = |s: &BoardStrength| credits(&s.key).iter().sum::<u32>();
                     let (x, y) = (&pair[0], &pair[1]);
-                    prop_assert!(
-                        u64::from(x.right) * u64::from(y.answered)
-                            >= u64::from(y.right) * u64::from(x.answered)
-                    );
+                    prop_assert!(sum(x) * y.answered >= sum(y) * x.answered);
                 }
             }
         }
@@ -1031,7 +1143,11 @@ mod tests {
     }
 
     fn tally(right: u32, answered: u32) -> Tally {
-        Tally { right, answered }
+        let mut tally = Tally::default();
+        for i in 0..answered {
+            tally.add(if i < right { 100 } else { 0 });
+        }
+        tally
     }
 
     #[test]
@@ -1058,7 +1174,7 @@ mod tests {
             counts in prop::array::uniform4((1u32..13, 0u32..13)),
         ) {
             let [a, b, c, d] = counts.map(|(n, r)| tally(r % (n + 1), n));
-            let share = |t: Tally| f64::from(t.right) / f64::from(t.answered);
+            let share = |t: Tally| f64::from(t.right) / f64::from(t.answered());
             let difference = (share(b) - share(a)) - (share(d) - share(c));
             let expected = if difference.abs() < 1e-9 {
                 Ordering::Equal

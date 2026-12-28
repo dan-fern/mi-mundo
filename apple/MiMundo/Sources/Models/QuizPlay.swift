@@ -70,7 +70,7 @@ struct FlagPoints: Equatable {
     private static func words(_ points: Int) -> String { points == 1 ? "1 point" : "\(points) points" }
 }
 
-extension SchemaV4 {
+extension SchemaV10 {
     /// One quiz sitting by anyone, kid or parent (requirements §3.4, §7).
     /// Attempt numbers count within a run, so they start again at 1 when
     /// the quiz comes back around in the queue.
@@ -91,12 +91,21 @@ extension SchemaV4 {
         var finishedAt: Date?
         /// The quiz as it was when the sitting started, so later edits
         /// don't change what an old result meant (§3.8 comparisons, §5.2).
+        /// The last two are of what this sitting asks.
         var quizCountryIDs: [String] = []
         var questionCount: Int = 0
         var perfectPoints: Int = 0
+        /// "Try the missed ones": the questions it asks (`QuizQuestion`
+        /// names). Empty for the whole quiz.
+        var askedQuestions: [String] = []
+        /// Countries whose flag's colours, or tracing outline, the kid has
+        /// had shown in this sitting. Saved as they're shown, so stopping
+        /// before answering doesn't give the points back (§3.3).
+        var coloursShownFor: [String] = []
+        var outlineShownFor: [String] = []
 
         init(profile: Profile, quiz: QuizSet, run: Int, day: Int32, number: Int, startedAt: Date,
-             targets: [QuizTarget]) {
+             targets: [QuizTarget], askedQuestions: [String] = []) {
             self.id = UUID()
             self.profileID = profile.id
             self.roleRaw = profile.roleRaw
@@ -105,12 +114,15 @@ extension SchemaV4 {
             self.day = day
             self.number = number
             self.startedAt = startedAt
+            self.askedQuestions = askedQuestions
             takeSnapshot(of: quiz, targets: targets)
         }
 
-        /// Records the quiz as it is now: its countries, question count and
-        /// perfect score.
+        /// Records the quiz as it is now: its countries, and how many
+        /// questions this sitting asks and what they're worth. `targets` is
+        /// the whole quiz.
         func takeSnapshot(of quiz: QuizSet, targets: [QuizTarget]) {
+            let targets = asked(of: targets)
             quizCountryIDs = quiz.countryIDs
             questionCount = targets.reduce(0) { $0 + $1.kinds.count }
             perfectPoints = targets.reduce(0) { total, target in
@@ -121,7 +133,30 @@ extension SchemaV4 {
         }
 
         var isKid: Bool { roleRaw == Role.child.rawValue }
+
+        /// A "Try the missed ones" sitting, not the whole quiz.
+        var isMissedOnes: Bool { !askedQuestions.isEmpty }
+
+        /// The part of the quiz this sitting asks.
+        func asked(of targets: [QuizTarget]) -> [QuizTarget] {
+            guard isMissedOnes else { return targets }
+            let asked = Set(askedQuestions)
+            return targets.compactMap { target in
+                let kinds = target.kinds.filter { asked.contains(target.question($0).name) }
+                return kinds.isEmpty ? nil : QuizTarget(country: target.country, kinds: kinds)
+            }
+        }
     }
+}
+
+/// One question of a quiz: which country, and what's asked about it.
+struct QuizQuestion: Hashable {
+    let countryID: String
+    let kindRaw: String
+
+    /// What it's called in a sitting's list and in the Rust core's
+    /// `quiz_standing`: "FRA|flag". Stored, so never change it.
+    var name: String { "\(countryID)|\(kindRaw)" }
 }
 
 extension SchemaV8 {
@@ -203,6 +238,7 @@ extension SchemaV8 {
         }
 
         var kind: QuestionKind? { QuestionKind(rawValue: kindRaw) }
+        var question: QuizQuestion { QuizQuestion(countryID: countryID, kindRaw: kindRaw) }
     }
 }
 
@@ -237,8 +273,10 @@ enum QuizPlay {
     static func drawingCredits(for answers: [QuizAnswer], in context: ModelContext) -> [UUID: Int] {
         let ids = Set(answers.map(\.id))
         guard let profileID = answers.first?.profileID else { return [:] }
-        let drawings = (try? context.fetch(FetchDescriptor<FlagDrawing>(
-            predicate: #Predicate { $0.profileID == profileID }))) ?? []
+        // Not the drawings themselves: their strokes can be big.
+        var descriptor = FetchDescriptor<FlagDrawing>(predicate: #Predicate { $0.profileID == profileID })
+        descriptor.propertiesToFetch = [\.id, \.answerID, \.autoCorrect, \.autoCreditPercent, \.parentVerdict]
+        let drawings = (try? context.fetch(descriptor)) ?? []
         var credits: [UUID: Int] = [:]
         for drawing in drawings where ids.contains(drawing.answerID) {
             credits[drawing.answerID] = drawing.creditPercent
@@ -251,13 +289,20 @@ enum QuizPlay {
     /// kid's sitting locks today's quiz against edits for the rest of its
     /// run (§5.4); a parent trying it out doesn't. Nil if the quiz is no
     /// longer today's or has nothing to ask.
+    ///
+    /// `missedOnes` starts a sitting of only the questions not fully right
+    /// as the quiz now stands (§3.2), nil if there are none. An unfinished
+    /// sitting carries on as what it was, whichever was asked for. `ofRun` is
+    /// the run whose misses those are: a lone quiz comes round again the
+    /// next game day, and then nothing in it has been missed yet.
     @MainActor
     static func begin(_ quiz: QuizSet, targets: [QuizTarget], for profile: Profile,
+                      missedOnes: Bool = false, ofRun: Int? = nil,
                       in context: ModelContext, now: Date = .now) -> QuizAttempt? {
         guard !targets.isEmpty else { return nil }
         QuizQueue.refresh(in: context, now: now)
         guard let record = try? context.fetch(FetchDescriptor<QueueRecord>()).first,
-              record.currentQuizID == quiz.id else { return nil }
+              record.currentQuizID == quiz.id, ofRun == nil || ofRun == record.run else { return nil }
         let (profileID, quizID, run) = (profile.id, quiz.id, record.run)
         let descriptor = FetchDescriptor<QuizAttempt>(
             predicate: #Predicate { $0.profileID == profileID && $0.quizSetID == quizID && $0.run == run },
@@ -267,6 +312,20 @@ enum QuizPlay {
         let attempt: QuizAttempt
         if let unfinished = earlier.last(where: { $0.finishedAt == nil }) {
             attempt = unfinished
+            // A parent's own sitting doesn't lock the quiz, so an edit may
+            // have taken out every question it was going to ask.
+            // Or put in some that were never asked: they're asked now.
+            var changed = false
+            if unfinished.isMissedOnes {
+                let before = standing(of: targets, after: earlier.filter { $0.number < unfinished.number }, in: context)
+                let already = Set(unfinished.askedQuestions)
+                let new = targets.flatMap { target in target.kinds.map(target.question) }
+                    .filter { before[$0] == nil && !already.contains($0.name) }
+                unfinished.askedQuestions += new.map(\.name)
+                changed = !new.isEmpty
+            }
+            let emptied = unfinished.asked(of: targets).isEmpty
+            if emptied { unfinished.askedQuestions = [] }
             // Opened before but nothing answered: a parent may have edited
             // the quiz since (it isn't locked until a kid answers), so the
             // snapshot is taken again and kid vs. grown-ups (§3.8) compares
@@ -274,17 +333,81 @@ enum QuizPlay {
             let unfinishedID = unfinished.id
             let answered = (try? context.fetchCount(FetchDescriptor<QuizAnswer>(
                 predicate: #Predicate { $0.attemptID == unfinishedID }))) ?? 1
-            if answered == 0 { unfinished.takeSnapshot(of: quiz, targets: targets) }
+            if answered == 0 || emptied || changed { unfinished.takeSnapshot(of: quiz, targets: targets) }
         } else {
+            var asked: [String] = []
+            if missedOnes {
+                asked = missed(in: standing(of: targets, after: earlier, in: context), of: targets)
+                guard !asked.isEmpty else { return nil }
+            }
             attempt = QuizAttempt(profile: profile, quiz: quiz, run: run, day: Attendance.today(now: now),
                                   number: (earlier.map(\.number).max() ?? 0) + 1, startedAt: now,
-                                  targets: targets)
+                                  targets: targets, askedQuestions: asked)
             context.insert(attempt)
         }
         // Opening the quiz doesn't lock it: only a kid's first answer does
         // (record), so a parent can still swap or remove a quiz nobody has
         // really attempted.
         return context.saveOrRollback("start quiz attempt") ? attempt : nil
+    }
+
+    // MARK: Try the missed ones (§3.2)
+
+    /// Where each of the quiz's questions stands after some sittings of one
+    /// run, as a credit in percent: the last whole try, and every
+    /// missed-ones try since (`quiz_standing` in core/src/standing.rs).
+    /// Questions not answered since are left out.
+    @MainActor
+    static func standing(of targets: [QuizTarget], after sittings: [QuizAttempt],
+                         in context: ModelContext) -> [QuizQuestion: Int] {
+        let ids = sittings.map(\.id)
+        let answers = (try? context.fetch(FetchDescriptor<QuizAnswer>(
+            predicate: #Predicate { ids.contains($0.attemptID) }))) ?? []
+        let drawn = drawingCredits(for: answers, in: context)
+        let questions = targets.flatMap { target in target.kinds.map(target.question) }
+        let credits = quizStanding(
+            questions: questions.map(\.name),
+            wholeTries: sittings.filter { !$0.isMissedOnes }.map { UInt32(clamping: $0.number) },
+            answers: answers.map {
+                TryAnswer(tryNumber: UInt32(clamping: $0.attemptNumber), question: $0.question.name,
+                          creditPercent: UInt32(clamping: credit(of: $0, drawn: drawn)))
+            })
+        return zip(questions, credits).reduce(into: [:]) { standing, pair in
+            if let credit = pair.1 { standing[pair.0] = Int(credit) }
+        }
+    }
+
+    /// The share of a right answer it was, in percent. `drawn` is from
+    /// `drawingCredits`.
+    static func credit(of answer: QuizAnswer, drawn: [UUID: Int]) -> Int {
+        answer.correct ? 100 : drawn[answer.id] ?? 0
+    }
+
+    /// The names of the questions a missed-ones try would ask, in order.
+    static func missed(in standing: [QuizQuestion: Int], of targets: [QuizTarget]) -> [String] {
+        targets.flatMap { target in target.kinds.map(target.question) }
+            .filter { isMissed(creditPercent: standing[$0].map { UInt32(clamping: $0) }) }
+            .map(\.name)
+    }
+
+    /// This player's sittings of the same quiz, the same time it came up,
+    /// before this one.
+    @MainActor
+    static func earlierSittings(before attempt: QuizAttempt, in context: ModelContext) -> [QuizAttempt] {
+        let (profileID, quizID, run, number) = (attempt.profileID, attempt.quizSetID, attempt.run, attempt.number)
+        return (try? context.fetch(FetchDescriptor<QuizAttempt>(predicate: #Predicate {
+            $0.profileID == profileID && $0.quizSetID == quizID && $0.run == run && $0.number < number }))) ?? []
+    }
+
+    /// Remembers that a flag's colours, or its outline, were shown, for the
+    /// rest of this sitting (§3.3). False if that couldn't be saved.
+    @MainActor
+    @discardableResult
+    static func helpShown(_ help: ReferenceWritableKeyPath<QuizAttempt, [String]>, for countryID: String,
+                          attempt: QuizAttempt, in context: ModelContext) -> Bool {
+        guard !attempt[keyPath: help].contains(countryID) else { return true }
+        attempt[keyPath: help].append(countryID)
+        return context.saveOrRollback("remember flag help")
     }
 
     /// Saves one answer; nil if it couldn't be saved (nothing changes then,
@@ -355,6 +478,10 @@ struct QuizTarget: Identifiable {
     let kinds: [QuestionKind]
 
     var id: UInt32 { country.id }
+
+    func question(_ kind: QuestionKind) -> QuizQuestion {
+        QuizQuestion(countryID: country.meta.id, kindRaw: kind.rawValue)
+    }
 
     static func all(for quiz: QuizSet, in atlas: Atlas) -> [QuizTarget] {
         all(countryIDs: quiz.countryIDs, asks: quiz.asks, in: atlas)

@@ -52,7 +52,8 @@ final class BoardTests: XCTestCase {
 
     private func board(_ answers: [QuizAnswer], visitDays: [Int32] = [],
                        now: Date = TestSupport.morning) -> PersonalBoard {
-        Board.board(answers: answers, visitDays: visitDays, today: Attendance.today(now: now), places: places)
+        Board.board(answers: answers, drawn: QuizPlay.drawingCredits(for: answers, in: context),
+                    visitDays: visitDays, today: Attendance.today(now: now), places: places)
     }
 
     // MARK: - Records
@@ -60,12 +61,12 @@ final class BoardTests: XCTestCase {
     func testRecordsCarryEverythingTheRustCoreNeeds() throws {
         let right = try answer("FRA", attempt: 2)
         let unknown = try answer("XXX", credit: 0)
-        let records = Board.records(answers: [right, unknown], places: places)
+        let records = Board.records(answers: [right, unknown], drawn: [:], places: places)
         XCTAssertEqual(records, [
-            BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe", right: true,
+            BoardAnswer(countryId: "FRA", area: "Western Europe", continent: "Europe", creditPercent: 100,
                         attemptNumber: 2, points: Int64(right.pointsAwarded),
                         answeredAt: Int64(TestSupport.morning.timeIntervalSince1970)),
-            BoardAnswer(countryId: "XXX", area: "", continent: "", right: false,
+            BoardAnswer(countryId: "XXX", area: "", continent: "", creditPercent: 0,
                         attemptNumber: 1, points: 0,
                         answeredAt: Int64(TestSupport.morning.timeIntervalSince1970)),
         ])
@@ -110,16 +111,15 @@ final class BoardTests: XCTestCase {
         XCTAssertEqual(board.pointsThisWeek, board.pointsEver)
     }
 
-    func testASoCloseDrawingEarnsPointsButIsNotRightUntilAParentSaysSo() throws {
+    func testASoCloseDrawingCountsByItsShareUntilAParentDecides() throws {
         let answers = [try answer("FRA"), try answer("FRA"), try answer("FRA", credit: 75)]
         let soClose = answers[2]
         let drawing = try drawing(for: soClose, credit: 75)
         let fullPoints = Int64(answers[0].pointsAwarded)
 
-        // The board reads only the answers: a parent's verdict on the drawing
-        // reaches it through the answer's right-or-not and points.
-        func check(right: UInt32, line: UInt = #line) {
+        func check(right: UInt32, stars: UInt32, line: UInt = #line) {
             let board = board(answers)
+            XCTAssertEqual(board.strongestCountries.first?.stars, stars, line: line)
             XCTAssertEqual(board.strongestCountries.first?.right, right, line: line)
             XCTAssertEqual(board.strongestCountries.first?.answered, 3, line: line)
             XCTAssertEqual(board.pointsEver, 2 * fullPoints + Int64(soClose.pointsAwarded), line: line)
@@ -127,15 +127,15 @@ final class BoardTests: XCTestCase {
 
         XCTAssertGreaterThan(soClose.pointsAwarded, 0)
         XCTAssertLessThan(Int64(soClose.pointsAwarded), fullPoints)
-        check(right: 2)
+        check(right: 2, stars: 3) // 2¾ of 3 is 91.7%
 
         XCTAssertTrue(DrawingReview.setVerdict(true, on: drawing, in: context))
         XCTAssertEqual(Int64(soClose.pointsAwarded), fullPoints)
-        check(right: 3)
+        check(right: 3, stars: 3)
 
         XCTAssertTrue(DrawingReview.setVerdict(false, on: drawing, in: context))
         XCTAssertEqual(soClose.pointsAwarded, 0)
-        check(right: 2)
+        check(right: 2, stars: 2)
     }
 
     /// `PersonalBoardView` fetches with `Board`'s predicates: a sibling's

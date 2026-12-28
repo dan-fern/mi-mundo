@@ -21,7 +21,7 @@
 //! - **Beat** means more first-try points. A tie is a tie (a warm word,
 //!   no big celebration). "% right" is shown too but doesn't decide.
 //!   Part credit ("so close", a ¾ mirror flag) earns its points but isn't
-//!   right, as for the stars and the board.
+//!   counted in "8 of 10 right".
 //! - Grown-ups are listed in a fixed order (oldest profile first), not
 //!   ranked; the kid always comes first.
 //!
