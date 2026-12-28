@@ -10,10 +10,6 @@ enum DrawingsLooked {
     /// At launch: the first run starts counting from now, so drawings from
     /// before don't all show up as new.
     static func start(defaults: UserDefaults = .standard, now: Date = .now) {
-        #if DEBUG
-        // UI tests start each launch afresh, like their store.
-        if CommandLine.arguments.contains(UITestLaunch.flag) { defaults.removeObject(forKey: key) }
-        #endif
         if defaults.object(forKey: key) == nil { mark(defaults: defaults, now: now) }
     }
 

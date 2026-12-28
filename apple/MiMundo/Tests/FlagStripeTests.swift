@@ -12,11 +12,12 @@ import XCTest
 /// one, fails here.
 @MainActor
 final class FlagStripeTests: XCTestCase {
-    /// Flag codes (the asset name without "flag-"): Greece, Liberia,
+    /// Flag codes (the asset name without "flag-"): Greece, Kiribati (six
+    /// wavy stripes, since flag-icons 7.10.0 drew them bolder), Liberia,
     /// Malaysia, Uganda, Uruguay, the US and Zimbabwe. Measured on the 48×36
     /// grid; flags with a Union Jack, a cross, rays or an emblem change
     /// colour both ways about equally and are not on the list.
-    static let stripeFlags: Set<String> = ["gr", "lr", "my", "ug", "us", "uy", "zw"]
+    static let stripeFlags: Set<String> = ["gr", "ki", "lr", "my", "ug", "us", "uy", "zw"]
 
     private func flagCodes() throws -> [String] {
         let assets = URL(fileURLWithPath: #filePath)
