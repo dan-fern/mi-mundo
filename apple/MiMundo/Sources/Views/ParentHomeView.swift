@@ -17,6 +17,7 @@ struct ParentHomeView: View {
     @State private var showDiagnostics = false
     @Query(filter: Redemption.waiting)
     private var waitingRedemptions: [Redemption]
+    @AppStorage(DrawingsLooked.key) private var lastLookedAtDrawings = 0.0
     @State private var movedAside = UserDefaults.standard.object(forKey: Persistence.movedAsideKey) as? Date
 
     private var kids: [Profile] { profiles.filter { !$0.isParent && !$0.isArchived } }
@@ -39,7 +40,8 @@ struct ParentHomeView: View {
                         }
                     }
                 }
-                WaitingSection(redemptions: waitingRedemptions, profiles: profiles)
+                WaitingSection(redemptions: waitingRedemptions, profiles: profiles,
+                               lastLooked: lastLookedAtDrawings)
 
                 Section {
                     NavigationLink {
@@ -180,9 +182,19 @@ private struct WaitingSection: View {
 
     let redemptions: [Redemption]
     let profiles: [Profile]
+    let lastLooked: Double
 
+    /// Only those that could be new: each drawing carries all its strokes,
+    /// and the history only grows. `new_drawings` is still the rule.
     @Query private var drawings: [FlagDrawing]
-    @AppStorage(DrawingsLooked.key) private var lastLooked = 0.0
+
+    init(redemptions: [Redemption], profiles: [Profile], lastLooked: Double) {
+        self.redemptions = redemptions
+        self.profiles = profiles
+        self.lastLooked = lastLooked
+        let since = Date(timeIntervalSinceReferenceDate: lastLooked)
+        _drawings = Query(filter: #Predicate<FlagDrawing> { $0.drawnAt > since && $0.parentVerdict == nil })
+    }
 
     private var found: NewDrawings {
         let seen = drawings.map { drawing in

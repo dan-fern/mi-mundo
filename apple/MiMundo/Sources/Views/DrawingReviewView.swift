@@ -8,9 +8,11 @@ enum DrawingsLooked {
     static let key = "flagDrawingsLastLooked"
 
     /// At launch: the first run starts counting from now, so drawings from
-    /// before don't all show up as new.
+    /// before don't all show up as new. A date in the future (the drawings
+    /// were opened while the clock was ahead) counts as now.
     static func start(defaults: UserDefaults = .standard, now: Date = .now) {
-        if defaults.object(forKey: key) == nil { mark(defaults: defaults, now: now) }
+        let ahead = defaults.double(forKey: key) > now.timeIntervalSinceReferenceDate
+        if ahead || defaults.object(forKey: key) == nil { mark(defaults: defaults, now: now) }
     }
 
     static func mark(defaults: UserDefaults = .standard, now: Date = .now) {

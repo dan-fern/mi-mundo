@@ -17,5 +17,9 @@ final class DrawingsLookedTests: XCTestCase {
         XCTAssertEqual(defaults.double(forKey: DrawingsLooked.key), 1_000, "A relaunch isn't a look")
         DrawingsLooked.mark(defaults: defaults, now: first.addingTimeInterval(120))
         XCTAssertEqual(defaults.double(forKey: DrawingsLooked.key), 1_120)
+
+        // The clock was ahead when they were opened, and is right again.
+        DrawingsLooked.start(defaults: defaults, now: first.addingTimeInterval(30))
+        XCTAssertEqual(defaults.double(forKey: DrawingsLooked.key), 1_030)
     }
 }
