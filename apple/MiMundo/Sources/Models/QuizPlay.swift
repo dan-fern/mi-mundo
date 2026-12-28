@@ -30,6 +30,46 @@ enum QuizScoring {
     }
 }
 
+/// What a flag question can still earn on this try, as the kid sees it on
+/// the buttons: real points, no fractions. Each number is what the Rust
+/// core's `points_with_help` pays for a right answer given that way.
+struct FlagPoints: Equatable {
+    /// Drawing it (less the colour hint, once that's been shown).
+    let draw: Int
+    /// Drawing it after having the colours shown.
+    let drawWithColours: Int
+    /// Picking it from four.
+    let pick: Int
+
+    init(base: Int, attempt: Int, colourHint: Bool) {
+        func points(pick: Bool, hint: Bool) -> Int {
+            Int(pointsWithHelp(basePoints: UInt32(clamping: max(base, 0)),
+                               attempt: UInt32(clamping: max(attempt, 1)),
+                               usedMultipleChoice: pick, creditPercent: 100, colourHint: hint))
+        }
+        draw = points(pick: false, hint: colourHint)
+        drawWithColours = points(pick: false, hint: true)
+        pick = points(pick: true, hint: colourHint)
+    }
+
+    /// Under "Start drawing"; nil when there's nothing to earn. "Up to",
+    /// as a nearly right drawing earns part of it.
+    var drawWords: String? { draw > 0 ? "up to \(Self.words(draw))" : nil }
+    /// Under "Pick it from four instead".
+    var pickWords: String? { pick > 0 ? Self.words(pick) : nil }
+
+    private var hintIsFree: Bool { drawWithColours >= draw }
+    /// Beside "Show colours".
+    var hintNote: String { hintIsFree ? "costs no points" : "then up to \(Self.words(drawWithColours))" }
+    /// Asked before showing them.
+    var hintQuestion: String {
+        hintIsFree ? "It doesn't cost any points."
+            : "This flag will then be worth up to \(Self.words(drawWithColours)), not \(draw)."
+    }
+
+    private static func words(_ points: Int) -> String { points == 1 ? "1 point" : "\(points) points" }
+}
+
 extension SchemaV4 {
     /// One quiz sitting by anyone, kid or parent (requirements §3.4, §7).
     /// Attempt numbers count within a run, so they start again at 1 when

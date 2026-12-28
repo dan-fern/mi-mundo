@@ -5,7 +5,18 @@ pub const LAST_SCORED_ATTEMPT: u32 = 3;
 
 /// Share of the question's points each scored sitting is worth, in quarters:
 /// the 1st sitting full, the 2nd three quarters, the 3rd half.
-const QUARTERS_BY_ATTEMPT: [u64; LAST_SCORED_ATTEMPT as usize] = [4, 3, 2];
+const QUARTERS_BY_ATTEMPT: [u32; LAST_SCORED_ATTEMPT as usize] = [4, 3, 2];
+
+/// What a try at a quiz is worth, in quarters of the full points: 4, 3, 2,
+/// then 0 (just for fun). Kids see it as that many coins out of four.
+/// `0` is not a valid attempt and is worth 0.
+#[uniffi::export]
+pub fn attempt_worth_quarters(attempt: u32) -> u32 {
+    let scored = attempt
+        .checked_sub(1)
+        .and_then(|i| QUARTERS_BY_ATTEMPT.get(i as usize));
+    scored.copied().unwrap_or(0)
+}
 
 /// Points earned for a correct answer.
 ///
@@ -66,11 +77,11 @@ pub fn points_with_help(
     credit_percent: u32,
     colour_hint: bool,
 ) -> u32 {
-    if base_points == 0 || attempt == 0 || attempt > LAST_SCORED_ATTEMPT || credit_percent == 0 {
+    let quarters = u64::from(attempt_worth_quarters(attempt));
+    if base_points == 0 || quarters == 0 || credit_percent == 0 {
         return 0;
     }
     // Widened so the largest base can't overflow before dividing.
-    let quarters = QUARTERS_BY_ATTEMPT[(attempt - 1) as usize];
     let credit = u64::from(credit_percent.min(100));
     let halves = if used_multiple_choice { 2 } else { 1 };
     let hint = if colour_hint {
@@ -270,6 +281,43 @@ mod tests {
     #[test]
     fn second_attempt_with_the_right_colours_and_the_hint_is_28() {
         assert_eq!(points_with_help(100, 2, false, 50, true), 28);
+    }
+
+    #[test]
+    fn a_try_is_worth_four_three_two_coins_then_none() {
+        for (attempt, coins) in [
+            (0, 0),
+            (1, 4),
+            (2, 3),
+            (3, 2),
+            (4, 0),
+            (5, 0),
+            (u32::MAX, 0),
+        ] {
+            assert_eq!(attempt_worth_quarters(attempt), coins, "attempt {attempt}");
+        }
+    }
+
+    /// What the flag buttons show for a 15-point flag, on tries 1 to 4.
+    #[test]
+    fn a_fifteen_point_flag_offers_these_points_on_each_try() {
+        for (picked_from_four, hint, want) in [
+            (false, false, [15, 11, 7, 0]),
+            (true, false, [7, 5, 3, 0]),
+            (false, true, [11, 8, 5, 0]),
+            (true, true, [5, 4, 2, 0]),
+        ] {
+            let shown = [1, 2, 3, 4].map(|a| points_with_help(15, a, picked_from_four, 100, hint));
+            assert_eq!(shown, want, "from four {picked_from_four} hint {hint}");
+        }
+    }
+
+    proptest! {
+        /// The coins a kid sees are what a 100-point question pays.
+        #[test]
+        fn coins_agree_with_what_is_paid(attempt in prop_oneof![0u32..=5, any::<u32>()]) {
+            prop_assert_eq!(points_for_attempt(100, attempt, false), attempt_worth_quarters(attempt) * 25);
+        }
     }
 
     /// Every rule at once for a 100-point question, so any change to one
