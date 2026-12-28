@@ -750,6 +750,8 @@ struct MapCanvas: View, Animatable {
 
     var body: some View {
         Canvas { context, _ in turned().draw(in: &context) }
+            // A wrapped label's lines are centred on its spot.
+            .multilineTextAlignment(.center)
     }
 
     /// This canvas with its countries, features and labels slid round to
@@ -887,7 +889,15 @@ struct MapCanvas: View, Animatable {
     /// rounding can't put it a hair over the edge.
     nonisolated static let nameMargin = labelPadding + 1
 
-    /// The room a country's name takes on the map.
+    /// A label wider than this goes on a second line, so a very long name
+    /// still fits beside the card at the largest map text. Labels are
+    /// measured and drawn with the same width, so what's checked is what shows.
+    nonisolated static let labelWrapWidth: CGFloat = 280
+    nonisolated static let labelWrapSize = CGSize(width: labelWrapWidth, height: 1000)
+
+    /// The room a country's name takes on one line, for the camera's framing
+    /// of a wrong answer. On purpose more than a wrapped long name needs: the
+    /// map then moves to show both countries rather than stay put.
     static func nameRoom(_ name: String, typeSize: DynamicTypeSize) -> NameSize {
         let category = UIContentSizeCategory(min(typeSize, largestType))
         let plain = UIFont.preferredFont(forTextStyle: .subheadline,
@@ -974,7 +984,7 @@ struct MapCanvas: View, Animatable {
         let reach = screen.insetBy(dx: -160, dy: -60)
         var placed: [CGRect] = covered
         var named: Set<String> = []
-        var labels: [(text: GraphicsContext.ResolvedText, at: CGPoint, angle: Angle)] = []
+        var labels: [(text: GraphicsContext.ResolvedText, size: CGSize, at: CGPoint, angle: Angle)] = []
         var pinDots: [CGRect] = []
         var starBoxes: [CGRect] = []
         let memory = atlas.labelMemory
@@ -1000,7 +1010,7 @@ struct MapCanvas: View, Animatable {
 
         func place(_ text: Text, at point: CGPoint, angle: Angle = .zero, padding: CGFloat = Self.labelPadding) -> Bool {
             let resolved = context.resolve(text)
-            let size = resolved.measure(in: CGSize(width: 320, height: 100))
+            let size = resolved.measure(in: Self.labelWrapSize)
             let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
                               width: size.width, height: size.height)
             // Rotated text: test against its axis-aligned bounds.
@@ -1009,7 +1019,7 @@ struct MapCanvas: View, Animatable {
                 .insetBy(dx: -padding, dy: -padding)
             guard free(bounds) else { return false }
             placed.append(bounds)
-            labels.append((resolved, point, angle))
+            labels.append((resolved, size, point, angle))
             return true
         }
 
@@ -1036,7 +1046,7 @@ struct MapCanvas: View, Animatable {
                     // Solid black where the stats fill the country darker.
                     .foregroundStyle(isChosen ? Self.chosenEdge : .black.opacity(marks[country.id]?.isMastery == true ? 1 : 0.75))
                 if inMistake {
-                    let size = context.resolve(text).measure(in: CGSize(width: 320, height: 100))
+                    let size = context.resolve(text).measure(in: Self.labelWrapSize)
                     let room = CGSize(width: size.width + 2 * Self.nameMargin, height: size.height + 2 * Self.nameMargin)
                     // Clear of both rings if it can be.
                     let spots = [placed + rings, placed].lazy.compactMap { blocked in
@@ -1181,7 +1191,9 @@ struct MapCanvas: View, Animatable {
                 var l = layer
                 l.translateBy(x: label.at.x, y: label.at.y)
                 l.rotate(by: label.angle)
-                l.draw(label.text, at: .zero, anchor: .center)
+                // In the box it was measured in, so it wraps the same way.
+                l.draw(label.text, in: CGRect(x: -label.size.width / 2, y: -label.size.height / 2,
+                                              width: label.size.width, height: label.size.height))
             }
         }
         for dot in pinDots {
