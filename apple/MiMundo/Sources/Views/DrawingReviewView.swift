@@ -1,6 +1,27 @@
 import SwiftData
 import SwiftUI
 
+/// When a grown-up last opened the flag drawings on this iPad. Drawings made
+/// since are "new" (the Rust core's `new_drawings`). Kept in `UserDefaults`,
+/// not the store, so it's per iPad rather than per grown-up.
+enum DrawingsLooked {
+    static let key = "flagDrawingsLastLooked"
+
+    /// At launch: the first run starts counting from now, so drawings from
+    /// before don't all show up as new.
+    static func start(defaults: UserDefaults = .standard, now: Date = .now) {
+        #if DEBUG
+        // UI tests start each launch afresh, like their store.
+        if CommandLine.arguments.contains(UITestLaunch.flag) { defaults.removeObject(forKey: key) }
+        #endif
+        if defaults.object(forKey: key) == nil { mark(defaults: defaults, now: now) }
+    }
+
+    static func mark(defaults: UserDefaults = .standard, now: Date = .now) {
+        defaults.set(now.timeIntervalSinceReferenceDate, forKey: key)
+    }
+}
+
 /// Parent review of flag drawings (requirements §5.3): every drawing with
 /// the app's verdict, newest first; a parent can mark any of them right or
 /// wrong, which rescores the answer.
@@ -79,6 +100,7 @@ struct DrawingReviewView: View {
             }
         }
         .navigationTitle("Flag drawings")
+        .onAppear { DrawingsLooked.mark() }
         .alert("That change didn't save", isPresented: $saveFailed) {
             Button("OK", role: .cancel) {}
         }

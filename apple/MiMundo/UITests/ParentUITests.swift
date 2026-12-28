@@ -47,7 +47,8 @@ extension MiMundoUITests {
         let confirm = app.popovers.buttons["Switch player"]
         tap(confirm.waitForExistence(timeout: 5) ? confirm : app.sheets.buttons["Switch player"])
         enterParentHome(app)
-        tap(app.buttons["Flag drawings"])
+        let waiting = app.buttons.matching(NSPredicate(format: "label CONTAINS '1 new flag drawing'")).firstMatch
+        tap(waiting)
         let byApp = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Not right (the app)'")).firstMatch
         XCTAssertTrue(byApp.waitForExistence(timeout: patient), "The app's verdict is shown")
@@ -56,6 +57,32 @@ extension MiMundoUITests {
         let byParent = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Right (you)'")).firstMatch
         XCTAssertTrue(byParent.waitForExistence(timeout: patient), "The parent's verdict replaces it")
+        tap(app.navigationBars["Flag drawings"].buttons.firstMatch)
+        XCTAssertTrue(app.buttons["Rewards"].waitForExistence(timeout: patient), "Parent home")
+        XCTAssertFalse(waiting.exists, "Looked at, so no longer waiting")
+    }
+
+    /// A bought reward waits at the top of parent home, and the screen it
+    /// opens stays open once that row has gone.
+    func testABoughtRewardWaitsForAGrownUp() {
+        let app = launch(seeded: true, rewards: true)
+        tap(app.buttons["Kit"])
+        tap(app.buttons["Rewards shop, 20 points to spend"])
+        tap(app.buttons["Sticker, 15 points"])
+        tap(app.buttons["Yes, get it!"])
+        tap(app.buttons["Yay!"])
+        tap(app.buttons["Done"])
+        tap(app.buttons["Switch player"])
+        let confirm = app.popovers.buttons["Switch player"]
+        tap(confirm.waitForExistence(timeout: 5) ? confirm : app.sheets.buttons["Switch player"])
+        enterParentHome(app)
+
+        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Kit bought Sticker'")).firstMatch)
+        tap(app.buttons["Kit's Sticker given"])
+        let empty = app.staticTexts["Nothing to hand out right now."]
+        XCTAssertTrue(empty.waitForExistence(timeout: patient))
+        sleep(2)
+        XCTAssertTrue(app.navigationBars["Rewards"].exists && empty.exists, "Still on Rewards")
     }
 
     /// The Explore map: tap a country, read its card, close it. About 15–45 s.

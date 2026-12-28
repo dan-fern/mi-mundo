@@ -39,6 +39,8 @@ struct ParentHomeView: View {
                         }
                     }
                 }
+                WaitingSection(redemptions: waitingRedemptions, profiles: profiles)
+
                 Section {
                     NavigationLink {
                         ParentMapView(parent: parent)
@@ -119,6 +121,14 @@ struct ParentHomeView: View {
             // here, SwiftUI could rebuild the page for ever as one opened,
             // and the app hung.
             .navigationDestination(for: Profile.self) { KidPageView(kid: $0) }
+            // By value too: a "Waiting for you" row goes away once its
+            // screen has dealt with it, and the screen must stay open.
+            .navigationDestination(for: WaitingSection.Destination.self) { destination in
+                switch destination {
+                case .rewards: RewardsParentView()
+                case .drawings: DrawingReviewView()
+                }
+            }
             .navigationTitle("Hi, \(parent.name)")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -160,6 +170,70 @@ struct ParentHomeView: View {
     private func deleteForever(_ kid: Profile) {
         Profiles.deleteForever(kid, in: context)
         kidToDelete = nil
+    }
+}
+
+/// Bought rewards not handed over yet, and drawings no grown-up has looked
+/// at (UX review B2). Nothing at all when there's neither.
+private struct WaitingSection: View {
+    enum Destination: Hashable { case rewards, drawings }
+
+    let redemptions: [Redemption]
+    let profiles: [Profile]
+
+    @Query private var drawings: [FlagDrawing]
+    @AppStorage(DrawingsLooked.key) private var lastLooked = 0.0
+
+    private var found: NewDrawings {
+        let seen = drawings.map { drawing in
+            DrawingSeen(artistId: drawing.profileID.uuidString,
+                        drawnAt: drawing.drawnAt.timeIntervalSinceReferenceDate,
+                        hasVerdict: drawing.parentVerdict != nil)
+        }
+        let kids = profiles.filter { !$0.isParent && !$0.isArchived }.map(\.id.uuidString)
+        return newDrawings(drawings: seen, kidIds: kids, lastLooked: lastLooked)
+    }
+
+    private var oldestFirst: [Redemption] {
+        redemptions.sorted { $0.redeemedAt < $1.redeemedAt }
+    }
+
+    var body: some View {
+        let found = found
+        if !redemptions.isEmpty || found.count > 0 {
+            Section("Waiting for you") {
+                ForEach(oldestFirst) { redemption in
+                    NavigationLink(value: Destination.rewards) {
+                        WaitingRow(title: "\(name(redemption.profileID.uuidString)) bought \(redemption.rewardName)",
+                                   detail: "To hand over · bought \(redemption.redeemedAt.formatted(.dateTime.month(.abbreviated).day()))")
+                    }
+                }
+                if found.count > 0 {
+                    NavigationLink(value: Destination.drawings) {
+                        let who = found.artistIds.map(name).formatted(.list(type: .and))
+                        WaitingRow(title: found.count == 1 ? "1 new flag drawing" : "\(found.count) new flag drawings",
+                                   detail: "From \(who) · have a look")
+                    }
+                }
+            }
+        }
+    }
+
+    private func name(_ id: String) -> String {
+        profiles.first { $0.id.uuidString == id }?.name ?? "Someone"
+    }
+}
+
+private struct WaitingRow: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

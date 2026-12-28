@@ -6,6 +6,7 @@ struct MiMundoApp: App {
     private let container = Persistence.makeContainer()
 
     init() {
+        DrawingsLooked.start()
         #if DEBUG
         FreehandSelfCheck.run()
         #endif
