@@ -119,7 +119,7 @@ Age-agnostic — fun for a young child, still useful for an adult.
   - The random pick follows the same rules as any wrong answer: independent
     countries only, no look-alike flag, no capital that's arguably right, no
     language spoken there. No two wrong flags are look-alikes either
-    (the groups are in core/src/choices.rs; Egypt and Iraq are one).
+    (the groups are in core/src/choices.rs; Egypt, Iraq and Yemen are one).
   - Its place among the buttons is as random as the others'.
   - Late in a long quiz: once the nearest eight have been answered, the next
     nearest take their place. If no far-away country is left, a third neighbour
@@ -197,8 +197,8 @@ from a nine-colour paint box (red, maroon, orange, yellow, green, light blue,
 blue, white, black) and tapped each part to fill it. The shapes and colours of
 ~160 flags stay in tools/flag-layouts.txt: they draw the tracing outline and
 tell the grader where the emblem is. tools/check-flag-layouts.py checks them
-against the flag pictures (from flag-icons; one that has changed since, like
-Syria's in 2025, is replaced in tools/flags/), including which way a diagonal band runs
+against the flag pictures (from flag-icons; one it has wrong or not yet
+right, like New Caledonia's, is replaced in tools/flags/), including which way a diagonal band runs
 (Trinidad and Tobago's runs the other way from Tanzania's). Flags no outline
 can describe (Union Jack ensigns, the USA, Nepal, South Africa, …) have no
 tracing outline.
@@ -304,6 +304,9 @@ Grading:
 - The kid confirms before spending ("Spend 15 points on Sticker?"), then
   sees "Show a grown-up to get it." What hasn't been handed over yet is
   listed in the shop as waiting for a grown-up.
+- Parent home opens with **Waiting for you**, when there is anything: a row
+  for each bought reward not handed over (it opens Rewards) and one row for
+  new flag drawings (§5.3). With neither, the section isn't there.
 - In parent mode, Rewards lists what's waiting (a badge shows how many),
   with **Given** to mark it handed over and **Undo** to cancel it and give
   the points back. A reward marked given by mistake can be swiped back to
@@ -527,6 +530,11 @@ core/src/stats.rs):
   app's verdict restores the part. A drawing made with the colour hint says
   ", colours shown", and its quarter stays off whatever the verdict: the
   parent judges the drawing, not the help.)
+- A drawing is **new** until a grown-up opens "Flag drawings": drawn by a
+  kid who isn't archived, since the last time it was opened on this iPad,
+  and with no verdict from a parent. It's remembered per iPad, not per
+  grown-up, and opening the screen counts for every drawing on it. Drawings
+  from before this was added don't count as new.
 - Override any verdict and award any lost points. An overturned answer earns
   what that question was worth on that attempt, so each answer stores its
   scoring inputs (base points, attempt, multiple choice) when it's made.
