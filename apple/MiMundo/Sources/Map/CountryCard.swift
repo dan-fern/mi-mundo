@@ -14,13 +14,13 @@ struct CountryCard: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        // Scrolls rather than clipping at the largest text sizes; text is
-        // capped at accessibility-2 so the card can't outgrow the iPad mini.
-        ScrollView {
-            content
+        // Takes its own height when that fits, and otherwise the height it's
+        // given, scrolling under Close. Text is capped at accessibility-2 so
+        // there's always room to scroll in.
+        ViewThatFits(in: .vertical) {
+            wholeCard
+            scrollingCard
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: 380)
         .background(.regularMaterial, in: .rect(cornerRadius: 28))
         .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
@@ -33,30 +33,57 @@ struct CountryCard: View {
         }
     }
 
-    private var content: some View {
+    private var wholeCard: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 12) {
-                if let flag = country.flagAsset {
-                    Image(flag)
-                        .resizable()
-                        .aspectRatio(4 / 3, contentMode: .fit)
-                        .frame(width: 160)
-                        .clipShape(.rect(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.black.opacity(0.15)))
-                        .accessibilityLabel("Flag of \(country.nameInSentence)")
-                }
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.largeTitle)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Color(uiColor: .secondaryLabel))
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-            }
+            flagAndClose
+            details
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
+    private var scrollingCard: some View {
+        VStack(spacing: 0) {
+            flagAndClose
+                .padding([.horizontal, .top], 24)
+                .padding(.bottom, 12)
+            ScrollView {
+                details
+                    .padding(.top, 8)
+                    .padding([.horizontal, .bottom], 24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicatorsFlash(onAppear: true)
+        }
+        .clipShape(.rect(cornerRadius: 28))
+    }
+
+    private var flagAndClose: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let flag = country.flagAsset {
+                Image(flag)
+                    .resizable()
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                    .frame(width: 160)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.black.opacity(0.15)))
+                    .accessibilityLabel("Flag of \(country.nameInSentence)")
+            }
+            Spacer()
+            Button(action: onClose) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.largeTitle)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 20) {
             // Read aloud sits by the name, well away from Close, and is the
             // biggest target on the card: pre-readers rely on it.
             HStack(alignment: .center, spacing: 12) {
@@ -110,8 +137,6 @@ struct CountryCard: View {
                 }
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "About 68 million" — kids don't need every digit.

@@ -39,41 +39,43 @@ struct ExploreMapView<TopBar: View>: View {
                     .font(.title3)
             }
 
-            VStack {
+            // The card gets only the room under the top bar, so a long one
+            // can't push the bar off the screen.
+            VStack(spacing: 8) {
                 topBar()
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                         topBarBottom = $0
                     }
-                Spacer()
+                if let selection {
+                    cardRow(selection)
+                } else {
+                    Spacer()
+                }
             }
             .padding(20)
-
-            if let selection {
-                // On the side away from the country so it's never covered;
-                // on the left it clears the zoom buttons.
-                HStack {
-                    if !cardOnLeadingSide { Spacer() }
-                    VStack {
-                        Spacer(minLength: topBarBottom)
-                        CountryCard(country: selection) {
-                            withAnimation(.easeInOut(duration: 0.2)) { self.selection = nil }
-                        }
-                        .id(selection.id)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                            cardFrame = $0
-                        }
-                        .transition(.move(edge: cardOnLeadingSide ? .leading : .trailing)
-                            .combined(with: .opacity))
-                    }
-                    if cardOnLeadingSide { Spacer() }
-                }
-                .padding(.vertical, 20)
-                .padding(.leading, cardOnLeadingSide ? 100 : 20)
-                .padding(.trailing, 20)
-            }
         }
         .onAppear { camera = cameraStore.camera(for: profileID) }
         .onChange(of: camera) { _, new in cameraStore.set(new, for: profileID) }
+    }
+
+    /// At the bottom, on the side away from the country so it's never
+    /// covered; on the left it clears the zoom buttons.
+    private func cardRow(_ country: AtlasCountry) -> some View {
+        HStack {
+            if !cardOnLeadingSide { Spacer() }
+            CountryCard(country: country) {
+                withAnimation(.easeInOut(duration: 0.2)) { selection = nil }
+            }
+            .id(country.id)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                cardFrame = $0
+            }
+            .transition(.move(edge: cardOnLeadingSide ? .leading : .trailing)
+                .combined(with: .opacity))
+            if cardOnLeadingSide { Spacer() }
+        }
+        .padding(.leading, cardOnLeadingSide ? 80 : 0)
+        .frame(maxHeight: .infinity, alignment: .bottom)
     }
 }
 
