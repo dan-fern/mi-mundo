@@ -211,7 +211,16 @@ fn suggest(
     upcoming: &[&QueuedQuiz],
 ) -> PracticeSuggestion {
     due.sort_by_key(|d| (Reverse(d.overdue), d.country.id.as_str()));
+    let most_overdue = kinds_to_ask(&due[..due.len().min(MAX_COUNTRIES)]);
+    // A country none of these questions is due for waits for a later
+    // suggestion, unless that leaves too few for a quiz.
+    let needs = |d: &DueCountry| d.kinds.iter().any(|k| most_overdue.contains(&KINDS[*k]));
+    if due.iter().filter(|d| needs(d)).count() >= MIN_COUNTRIES {
+        due.retain(needs);
+    }
     due.truncate(MAX_COUNTRIES);
+    // Again: those that took the free places may make it three for another
+    // kind. It never drops one, so everyone in it still needs something.
     let kinds = kinds_to_ask(&due);
     let waiting = (0..KINDS.len())
         .filter(|kind| due.iter().any(|d| d.kinds.contains(kind)))
@@ -469,15 +478,44 @@ mod tests {
             suggestions(answers.clone(), &balkans(), 1)[0].kinds,
             vec![Capital]
         );
-        // Three need flags: only those. All four countries are in it still.
+        // Three need flags: only those, and BGR, which only needs its
+        // capital, waits.
         answers.push(miss("ALB", Flag));
         let suggestion = &suggestions(answers.clone(), &balkans(), 1)[0];
         assert_eq!(suggestion.kinds, vec![Flag]);
-        assert_eq!(suggestion.missed.len(), 4);
+        assert_eq!(suggestion.missed, ["ALB", "GRC", "SRB"]);
+        assert_eq!(suggestion.waiting, vec![Capital]);
         answers.push(miss("SRB", Capital));
+        let suggestion = &suggestions(answers, &balkans(), 1)[0];
+        assert_eq!(suggestion.kinds, vec![Capital, Flag]);
+        assert_eq!(suggestion.missed, ["ALB", "BGR", "GRC", "SRB"]);
+    }
+
+    #[test]
+    fn countries_past_the_tenth_take_the_places_of_those_that_wait() {
+        let countries: Vec<PracticeCountry> = (0..13)
+            .map(|i| country(&format!("c{i:02}"), "Big"))
+            .collect();
+        let miss = |i: usize, kind| answer(&format!("c{i:02}"), kind, 0, "x", 1, false);
+        // Of the first ten, eight need names and two only flags.
+        let mut answers: Vec<StatsAnswer> = (0..8).map(|i| miss(i, Name)).collect();
+        answers.extend([miss(8, Flag), miss(9, Flag), miss(0, Capital)]);
+        answers.extend((10..13).map(|i| miss(i, Name)));
+        let found = &suggestions(answers.clone(), &countries, 1)[0];
+        let ids =
+            |list: &[usize]| -> Vec<String> { list.iter().map(|i| format!("c{i:02}")).collect() };
+        assert_eq!(found.missed, ids(&[0, 1, 2, 3, 4, 5, 6, 7, 10, 11]));
         assert_eq!(
-            suggestions(answers, &balkans(), 1)[0].kinds,
-            vec![Capital, Flag]
+            (&found.kinds, &found.waiting),
+            (&vec![Name], &vec![Capital])
+        );
+        // The two that joined make it three for capitals: asked too.
+        answers.extend([miss(10, Capital), miss(11, Capital)]);
+        let found = &suggestions(answers, &countries, 1)[0];
+        assert_eq!(found.missed, ids(&[0, 1, 2, 3, 4, 5, 6, 7, 10, 11]));
+        assert_eq!(
+            (&found.kinds, &found.waiting),
+            (&vec![Name, Capital], &vec![])
         );
     }
 
@@ -967,32 +1005,40 @@ mod tests {
                 };
                 let chosen: BTreeSet<&String> = s.missed.iter().chain(&s.rested).collect();
                 prop_assert_eq!(chosen.len(), s.missed.len() + s.rested.len(), "a repeat");
-                prop_assert_eq!(chosen.len(), pool.len().min(MAX_COUNTRIES));
                 prop_assert!((MIN_COUNTRIES..=MAX_COUNTRIES).contains(&chosen.len()));
                 prop_assert!(chosen.iter().all(|id| pool.contains(id)));
                 prop_assert!(s.missed.iter().all(|id| due[id].1));
                 prop_assert!(s.rested.iter().all(|id| !due[id].1));
-                // The most overdue were taken, and are listed first.
+                // Which were taken: the ten most overdue say what to ask,
+                // and, if that's for three or more, only those who need it.
                 let overdue = |id: &String| due[id].0;
-                let least = chosen.iter().map(|id| overdue(id)).min();
-                prop_assert!(pool
-                    .iter()
-                    .filter(|id| !chosen.contains(*id))
-                    .all(|id| Some(overdue(id)) <= least));
+                let asked_for = |ids: &[&String]| -> (usize, Vec<AskedAbout>) {
+                    let needed = |k: &AskedAbout| ids.iter().filter(|id| due[**id].2.contains(k)).count();
+                    let most = KINDS.iter().map(needed).max().unwrap();
+                    let enough = KINDS.into_iter().filter(|k| needed(k) >= most.min(3));
+                    (most, enough.take(if most < 3 { 1 } else { 4 }).collect())
+                };
+                let mut wanted = pool.clone();
+                wanted.sort_by_key(|id| (Reverse(overdue(id)), *id));
+                let (most, first) = asked_for(&wanted[..wanted.len().min(10)]);
+                if most >= 3 {
+                    wanted.retain(|id| due[*id].2.iter().any(|k| first.contains(k)));
+                }
+                wanted.truncate(10);
+                prop_assert_eq!(&chosen, &wanted.iter().copied().collect());
                 for list in [&s.missed, &s.rested] {
                     prop_assert!(list.is_sorted_by_key(|id| (Reverse(overdue(id)), id)));
                 }
-                let needed =
-                    |kind| chosen.iter().filter(|id| due[**id].2.contains(&kind)).count();
-                let most = KINDS.map(needed).into_iter().max().unwrap();
-                let mut kinds: Vec<AskedAbout> =
-                    KINDS.into_iter().filter(|k| needed(*k) >= most.min(3)).collect();
-                kinds.truncate(if most < 3 { 1 } else { 4 });
+                let (most, kinds) = asked_for(&wanted);
                 prop_assert_eq!(&s.kinds, &kinds);
+                // Nobody is only along for the ride, but when no kind is
+                // needed by three.
+                let gains = |id: &&String| due[*id].2.iter().any(|k| kinds.contains(k));
+                prop_assert!(most < 3 || chosen.iter().all(gains));
                 // Asked and waiting: apart, and together all that's due here.
                 let waiting: Vec<AskedAbout> = KINDS
                     .into_iter()
-                    .filter(|k| needed(*k) > 0 && !kinds.contains(k))
+                    .filter(|k| !kinds.contains(k) && chosen.iter().any(|id| due[*id].2.contains(k)))
                     .collect();
                 prop_assert_eq!(&s.waiting, &waiting);
             }

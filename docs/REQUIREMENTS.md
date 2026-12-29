@@ -500,6 +500,7 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
   queue, §5.4).
 - The app suggests areas to practise based on what each child is forgetting
   (below).
+- Add, edit and archive other parents (§2).
 
 **Practice suggestions** (owner's decisions, 28 and 29 Dec 2026;
 `practice_suggestions` in core/src/practice.rs):
@@ -527,9 +528,11 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
   to practise first, "From all over" last. Otherwise, "Nothing to practise
   right now.", and a line saying what it takes for one to appear.
 - **What it asks:** a quiz asks the same of all its countries, so it asks
-  each kind of question due for at least 3 of them, or else only the kind due
-  for the most. Some of what it asks isn't due, and something due may wait:
-  the row says which kinds do, as a country can be listed as missed for one.
+  each kind of question due for at least 3 of them. A country that needs none
+  of those waits for a later suggestion, and the next most overdue takes its
+  place. If no kind is due for 3, it asks only the kind due for the most, and
+  all of them stay in. Something due for a country in it may still wait: the
+  row says which kinds do, as a country can be listed as missed for one.
 - **Set up quiz** opens the quiz editor filled in; nothing is added until
   "Add", and then the page says it was. Two switches there are on for
   suggestions and off otherwise: **Play it next** (right after today's quiz,
@@ -539,7 +542,6 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
   instead. With a full queue, that's all a suggestion can offer.
 - Everyone plays the same quiz, so one suggested for one kid is for the
   whole family; the page says so.
-- Add, edit and archive other parents (§2).
 
 ### 5.1a World map
 - Parents can open the same explore map as the kids (with country cards),

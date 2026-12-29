@@ -6,8 +6,8 @@
   such quiz and how many quizzes the kid beat a grown-up on. Beating a
   grown-up gets a short burst of stars and "You beat Dad!" (a still trophy
   with Reduce Motion); a tie gets "You tied with Dad!"; behind says "Mom is
-  3 points ahead. Try the next one!". Nothing shows when no grown-up
-  played, which is the usual case. First tries only; beat means more
+  3 points ahead. Try to beat them next quiz!". Nothing shows when no
+  grown-up played, which is the usual case. First tries only; beat means more
   points; part credit isn't right. Every comparison is the Rust core's
   `kid_vs_grownups` and `versus_board` (core/src/versus.rs). Only the
   kid's and the non-archived grown-ups' sittings are read. A grown-up's
