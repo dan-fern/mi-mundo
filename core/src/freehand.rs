@@ -138,12 +138,41 @@ const SHADES: [&[(u8, u8, u8)]; 9] = [
     &[(0, 0, 0), (35, 31, 32)],
 ];
 
+/// Colours in particular flag pictures that the nearest shade would call
+/// something a person wouldn't, with the paint-box colour they are. Only a
+/// pixel that is all but exactly one of these counts, so the blur between
+/// two colours is named as it always was. Matches
+/// tools/check-flag-layouts.py.
+const FLAG_COLOURS: [((u8, u8, u8), &str); 11] = [
+    ((189, 61, 68), "red"),     // United States
+    ((222, 57, 8), "red"),      // Uganda
+    ((165, 25, 49), "red"),     // Thailand
+    ((255, 178, 13), "yellow"), // Nauru
+    ((254, 199, 74), "yellow"), // Kiribati
+    ((211, 174, 59), "yellow"), // Montenegro
+    ((207, 162, 55), "yellow"), // Montenegro's eagle, shaded
+    ((208, 166, 80), "yellow"), // Kosovo
+    ((62, 94, 185), "blue"),    // Eswatini
+    ((58, 117, 196), "blue"),   // Gabon
+    ((0, 115, 206), "blue"),    // Estonia
+];
+
+/// How far (squared RGB distance) a pixel may be from a [`FLAG_COLOURS`]
+/// entry and still be it: a rounding step or so in each channel.
+const FLAG_COLOUR_TOLERANCE: i32 = 100;
+
 /// The nearest paint-box colour (index into [`PALETTE`]) of an RGB colour.
 pub fn nearest_paint(r: u8, g: u8, b: u8) -> u8 {
     let dist = |(sr, sg, sb): (u8, u8, u8)| {
         let d = |a: u8, b: u8| (i32::from(a) - i32::from(b)).pow(2);
         d(r, sr) + d(g, sg) + d(b, sb)
     };
+    if let Some(&(_, name)) = FLAG_COLOURS
+        .iter()
+        .find(|(colour, _)| dist(*colour) <= FLAG_COLOUR_TOLERANCE)
+    {
+        return PALETTE.iter().position(|c| *c == name).unwrap() as u8;
+    }
     let mut best = (0u8, i32::MAX);
     for (i, shades) in SHADES.iter().enumerate() {
         for shade in *shades {
@@ -253,7 +282,9 @@ fn clean_cells(cells: Vec<u8>) -> Vec<u8> {
 /// the real flag differs from it are emblem or detail and aren't graded.
 #[uniffi::export]
 pub fn grade_freehand(
+    flag: String,
     reference: Vec<u8>,
+    main_colours: Vec<String>,
     drawing: Vec<u8>,
     outline: Vec<u8>,
     width: u32,
@@ -271,7 +302,8 @@ pub fn grade_freehand(
         clean_cells(drawing),
         clean_cells(outline),
     );
-    let mut grade = grade_as_drawn(&reference, &drawing, &outline, w, h);
+    let marking = Marking::new(&flag, &main_colours);
+    let mut grade = grade_as_drawn(&marking, &reference, &drawing, &outline, w, h);
     // A drawing or outline of the wrong size earns nothing more.
     let bad_outline = !outline.is_empty() && outline.len() != w * h;
     if grade.correct || drawing.len() != w * h || bad_outline {
@@ -284,11 +316,12 @@ pub fn grade_freehand(
     };
     let left_right = flipped(|x, y, w, _| y * w + (w - 1 - x));
     let upside_down = flipped(|x, y, w, h| (h - 1 - y) * w + x);
-    grade.credit = if grade_as_drawn(&reference, &left_right, &outline, w, h).correct
-        || grade_as_drawn(&reference, &upside_down, &outline, w, h).correct
+    grade.credit = if grade_as_drawn(&marking, &reference, &left_right, &outline, w, h).correct
+        || grade_as_drawn(&marking, &reference, &upside_down, &outline, w, h).correct
     {
         DrawCredit::Mirrored
     } else if has_the_colours(
+        &marking,
         &reference,
         &drawing,
         &emblem_mask(&reference, &outline, w, h),
@@ -307,6 +340,7 @@ pub fn grade_freehand(
 /// The emblem doesn't count (owner, Nov 2026): a colour is measured only
 /// outside it, so one that's only in the emblem needn't be drawn.
 fn has_the_colours(
+    marking: &Marking,
     reference: &[u8],
     drawing: &[u8],
     emblem: &[bool],
@@ -329,7 +363,12 @@ fn has_the_colours(
             drawn[d as usize] += 1;
         }
     }
-    let main = main_colours(&outside);
+    let main: Vec<u8> = marking
+        .main
+        .iter()
+        .copied()
+        .filter(|c| outside.contains(c))
+        .collect();
     // A flag with no main colour (bad input) has no colours to get right.
     !main.is_empty()
         && main.iter().all(|&c| {
@@ -376,8 +415,47 @@ fn colour_areas(cells: &[u8]) -> [usize; 9] {
     area
 }
 
-/// The flag's main colours (palette indices, in palette order): each
-/// covers at least [`MINOR_SHARE_PERCENT`] of it, so it's graded.
+/// The flags the thin-stripe rule may apply to: Greece, Liberia, Malaysia,
+/// Uganda, Uruguay, the US and Zimbabwe. Written down, not worked out from
+/// the picture alone: redrawn pictures put waves, rays and ensigns over the
+/// count too (Kiribati, Eswatini, Fiji, …), and there a kid's sensible
+/// drawing with fewer bands should still pass.
+const STRIPE_FLAGS: [&str; 7] = ["gr", "lr", "my", "ug", "us", "uy", "zw"];
+
+/// An emblem's colour on a flag with no outline to mark the emblem out:
+/// hinted, but it needn't be drawn. Kiribati's sun.
+const UNMARKED_COLOURS: [(&str, &str); 1] = [("ki", "yellow")];
+
+/// What the grader knows about a flag besides its grid.
+struct Marking {
+    /// Its main colours ([`flag_main_colours`]): marked however little of
+    /// the grid they keep, and the ones half points ask for.
+    main: Vec<u8>,
+    /// Never marked ([`UNMARKED_COLOURS`]).
+    unmarked: Vec<u8>,
+    /// Whether the thin-stripe rule may apply.
+    stripes: bool,
+}
+
+impl Marking {
+    /// `flag` is its two-letter code, lower case.
+    fn new(flag: &str, main_colours: &[String]) -> Self {
+        let unmarked: Vec<u8> = (0..9u8)
+            .filter(|&c| UNMARKED_COLOURS.contains(&(flag, PALETTE[c as usize])))
+            .collect();
+        Marking {
+            main: (0..9u8)
+                .filter(|&c| main_colours.iter().any(|m| m == PALETTE[c as usize]))
+                .filter(|c| !unmarked.contains(c))
+                .collect(),
+            unmarked,
+            stripes: STRIPE_FLAGS.contains(&flag),
+        }
+    }
+}
+
+/// The main colours of a picture (palette indices, in palette order): each
+/// covers at least [`MINOR_SHARE_PERCENT`] of it.
 fn main_colours(reference: &[u8]) -> Vec<u8> {
     let area = colour_areas(reference);
     (0..9u8)
@@ -389,26 +467,32 @@ fn main_colours(reference: &[u8]) -> Vec<u8> {
 }
 
 /// The colour hint on the drawing pad: the flag's main colours (paint-box
-/// names, in paint-box order), the ones the grader marks. `reference` is
-/// the real flag, classified ([`classify_pixels`]). Emblem and other
-/// small details aren't marked, so they aren't given away either.
+/// names, in paint-box order), the ones the grader marks. `picture` is the
+/// real flag at its full size, classified ([`classify_pixels`]): shrunk to
+/// the grading grid, thin bands blur into colours the flag doesn't have
+/// and drop under the share they really cover. Small details aren't
+/// marked, so they aren't given away either.
 #[uniffi::export]
-pub fn flag_main_colours(reference: Vec<u8>) -> Vec<String> {
-    main_colours(&reference)
+pub fn flag_main_colours(picture: Vec<u8>) -> Vec<String> {
+    main_colours(&picture)
         .into_iter()
         .map(|c| PALETTE[c as usize].to_string())
         .collect()
 }
 
-/// Cells that aren't graded: the emblem, and colours under
-/// [`MINOR_SHARE_PERCENT`] of the flag (details).
-fn ungraded(reference: &[u8], emblem: &[bool]) -> Vec<bool> {
-    let n = reference.len();
-    let area = colour_areas(reference);
-    let minor = |c: u8| {
-        (c as usize) >= area.len() || area[c as usize] * 100 < n * MINOR_SHARE_PERCENT as usize
-    };
-    (0..n).map(|i| emblem[i] || minor(reference[i])).collect()
+/// Cells that aren't graded: the emblem, and details. A detail is a colour
+/// under [`MINOR_SHARE_PERCENT`] of the grid that isn't a main colour of
+/// the flag either (a thin band blurred by shrinking still is one).
+fn ungraded(marking: &Marking, reference: &[u8], emblem: &[bool]) -> Vec<bool> {
+    let on_grid = main_colours(reference);
+    reference
+        .iter()
+        .zip(emblem)
+        .map(|(c, &e)| {
+            let counts = on_grid.contains(c) || marking.main.contains(c);
+            e || marking.unmarked.contains(c) || !counts
+        })
+        .collect()
 }
 
 /// Which way the lines run when counting colour changes.
@@ -513,7 +597,9 @@ pub struct StripeChanges {
 /// don't fit.
 #[uniffi::export]
 pub fn flag_stripe_changes(
+    flag: String,
     reference: Vec<u8>,
+    main_colours: Vec<String>,
     outline: Vec<u8>,
     width: u32,
     height: u32,
@@ -531,12 +617,19 @@ pub fn flag_stripe_changes(
     if !outline.is_empty() && outline.len() != reference.len() {
         return none;
     }
-    let skip = ungraded(&reference, &emblem_mask(&reference, &outline, w, h));
+    let marking = Marking::new(&flag, &main_colours);
+    let skip = ungraded(
+        &marking,
+        &reference,
+        &emblem_mask(&reference, &outline, w, h),
+    );
     let count = |d| stripe_changes(&reference, &skip, w, h, d) as u32;
     StripeChanges {
         down_columns: count(Lines::Columns),
         along_rows: count(Lines::Rows),
-        drawing_needs: stripe_demand(&reference, &skip, w, h).map_or(0, |(_, n)| n as u32),
+        drawing_needs: stripe_demand(&reference, &skip, w, h)
+            .filter(|_| marking.stripes)
+            .map_or(0, |(_, n)| n as u32),
     }
 }
 
@@ -560,6 +653,7 @@ fn failed(n: usize) -> FreehandGrade {
 
 /// Grades the drawing as it is (no flipping).
 fn grade_as_drawn(
+    marking: &Marking,
     reference: &[u8],
     drawing: &[u8],
     outline: &[u8],
@@ -589,7 +683,7 @@ fn grade_as_drawn(
     };
     // The emblem area is detail: anything drawn there is fine.
     let emblem = emblem_mask(reference, outline, w, h);
-    let skip = ungraded(reference, &emblem);
+    let skip = ungraded(marking, reference, &emblem);
 
     let mut graded = 0usize;
     let mut matched = 0usize;
@@ -630,7 +724,8 @@ fn grade_as_drawn(
         .map(|c| PALETTE[c as usize].to_string())
         .collect();
     let seen: Vec<u8> = (0..n).map(drawn).collect();
-    let stripes_drawn = stripe_demand(reference, &skip, w, h).is_none_or(|(lines, needed)| {
+    let demand = stripe_demand(reference, &skip, w, h).filter(|_| marking.stripes);
+    let stripes_drawn = demand.is_none_or(|(lines, needed)| {
         stripe_changes_at(&seen, &skip, w, h, lines, DRAWING_STRIPE_PERCENTILE) >= needed
     });
     let correct = score_percent >= PASS_PERCENT
@@ -688,7 +783,9 @@ mod tests {
 
     fn grade(reference: &[u8], drawing: &[u8], outline: &[u8]) -> FreehandGrade {
         grade_freehand(
+            "gr".into(),
             reference.to_vec(),
+            flag_main_colours(reference.to_vec()),
             drawing.to_vec(),
             outline.to_vec(),
             W as u32,
@@ -1084,7 +1181,30 @@ mod tests {
     }
 
     fn changes_of(flag: &[u8], outline: &[u8]) -> StripeChanges {
-        flag_stripe_changes(flag.to_vec(), outline.to_vec(), W as u32, H as u32)
+        flag_stripe_changes(
+            "gr".into(),
+            flag.to_vec(),
+            flag_main_colours(flag.to_vec()),
+            outline.to_vec(),
+            W as u32,
+            H as u32,
+        )
+    }
+
+    /// `changes_of`'s call with any buffers and size, for bad input.
+    fn changes_sized(flag: Vec<u8>, outline: Vec<u8>, w: u32, h: u32) -> StripeChanges {
+        flag_stripe_changes("gr".into(), flag, vec!["blue".into()], outline, w, h)
+    }
+
+    /// The inner grader, for a flag of one main colour (red).
+    fn as_drawn(f: &[u8], d: &[u8], o: &[u8]) -> FreehandGrade {
+        grade_as_drawn(&Marking::new("gr", &["red".into()]), f, d, o, 2, 2)
+    }
+
+    /// `grade_freehand` with any buffers and size, for bad input.
+    fn grade_sized(f: Vec<u8>, d: Vec<u8>, o: Vec<u8>, w: u32, h: u32) -> FreehandGrade {
+        let main = flag_main_colours(f.clone());
+        grade_freehand("gr".into(), f, main, d, o, w, h)
     }
 
     #[test]
@@ -1220,7 +1340,8 @@ mod tests {
         assert!(g.correct, "{g:?}");
         assert!(g.missing_colours.is_empty());
         // And the patch is no stripes: the flag isn't a stripe flag.
-        let skip = ungraded(&flag, &vec![false; W * H]);
+        let marking = Marking::new("gr", &flag_main_colours(flag.clone()));
+        let skip = ungraded(&marking, &flag, &vec![false; W * H]);
         assert_eq!(stripe_demand(&flag, &skip, W, H), None);
     }
 
@@ -1403,28 +1524,15 @@ mod tests {
             drawing_needs: 0,
         };
         let size = (W as u32, H as u32);
-        assert_eq!(flag_stripe_changes(f.clone(), vec![], 0, 0), zero);
-        assert_eq!(
-            flag_stripe_changes(f.clone(), vec![], size.0 + 1, size.1),
-            zero
-        );
-        assert_eq!(
-            flag_stripe_changes(f.clone(), vec![0; 5], size.0, size.1),
-            zero
-        );
-        assert_eq!(flag_stripe_changes(vec![], vec![], 3, 0), zero);
+        assert_eq!(changes_sized(f.clone(), vec![], 0, 0), zero);
+        assert_eq!(changes_sized(f.clone(), vec![], size.0 + 1, size.1), zero);
+        assert_eq!(changes_sized(f.clone(), vec![0; 5], size.0, size.1), zero);
+        assert_eq!(changes_sized(vec![], vec![], 3, 0), zero);
         assert_eq!(stripe_flag_min_changes(), MIN_STRIPE_CHANGES);
     }
 
     fn credit(reference: &[u8], drawing: &[u8]) -> DrawCredit {
-        grade_freehand(
-            reference.to_vec(),
-            drawing.to_vec(),
-            vec![],
-            W as u32,
-            H as u32,
-        )
-        .credit
+        grade(reference, drawing, &[]).credit
     }
 
     #[test]
@@ -1438,7 +1546,7 @@ mod tests {
     fn france_drawn_backwards_is_a_mirror_image() {
         let f = grid(france);
         let backwards = grid(|x, y| france(1.0 - x, y));
-        let g = grade_freehand(f.clone(), backwards, vec![], W as u32, H as u32);
+        let g = grade(&f, &backwards, &[]);
         assert!(!g.correct);
         assert_eq!(g.credit, DrawCredit::Mirrored);
         assert_eq!(draw_credit_percent(g.credit), 75);
@@ -1457,7 +1565,7 @@ mod tests {
         // France's colours as horizontal stripes.
         let f = grid(france);
         let d = grid(|_, y| france(y, 0.0));
-        let g = grade_freehand(f, d, vec![], W as u32, H as u32);
+        let g = grade(&f, &d, &[]);
         assert!(!g.correct);
         assert_eq!(g.credit, DrawCredit::Colours);
         assert_eq!(draw_credit_percent(g.credit), 50);
@@ -1524,7 +1632,7 @@ mod tests {
         let real = grid(|x, y| if emblem(x, y) { "yellow" } else { france(x, y) });
         let outline = grid(france);
         let backwards = grid(|x, y| france(1.0 - x, y));
-        let g = grade_freehand(real, backwards, outline, W as u32, H as u32);
+        let g = grade(&real, &backwards, &outline);
         assert_eq!(g.credit, DrawCredit::Mirrored, "{g:?}");
     }
 
@@ -1549,9 +1657,9 @@ mod tests {
         assert_eq!(credit(&f, &junk), DrawCredit::None);
         assert_eq!(credit(&vec![200u8; W * H], &f), DrawCredit::None);
         // Sizes that don't fit the buffers fail without a huge allocation.
-        let g = grade_freehand(f.clone(), f.clone(), vec![], u32::MAX, u32::MAX);
+        let g = grade_sized(f.clone(), f.clone(), vec![], u32::MAX, u32::MAX);
         assert!(!g.correct && g.wrong_cells.is_empty());
-        let g = grade_freehand(f.clone(), vec![0; 3], vec![], W as u32, H as u32);
+        let g = grade_sized(f.clone(), vec![0; 3], vec![], W as u32, H as u32);
         assert!(!g.correct && g.wrong_cells.is_empty());
     }
 
@@ -1626,9 +1734,9 @@ mod tests {
     #[test]
     fn mismatched_sizes_are_wrong_not_a_crash() {
         let f = grid(france);
-        let g = grade_freehand(f.clone(), f[..10].to_vec(), Vec::new(), W as u32, H as u32);
+        let g = grade_sized(f.clone(), f[..10].to_vec(), Vec::new(), W as u32, H as u32);
         assert!(!g.correct);
-        let g = grade_freehand(Vec::new(), Vec::new(), Vec::new(), 0, 0);
+        let g = grade_sized(Vec::new(), Vec::new(), Vec::new(), 0, 0);
         assert!(!g.correct);
     }
 
@@ -1969,12 +2077,12 @@ mod tests {
     #[test]
     fn grading_refuses_buffers_of_the_wrong_size_itself() {
         // `grade_freehand` checks sizes first; the inner grader must too.
-        let g = grade_as_drawn(&[0, 0, 0], &[0, 0, 0, 0], &[], 2, 2);
+        let g = as_drawn(&[0, 0, 0], &[0, 0, 0, 0], &[]);
         assert_eq!(g.score_percent, 0);
         assert!(g.wrong_cells.is_empty() && !g.correct);
-        let g = grade_as_drawn(&[0; 4], &[0; 3], &[], 2, 2);
+        let g = as_drawn(&[0; 4], &[0; 3], &[]);
         assert!(g.wrong_cells.is_empty() && !g.correct);
-        let g = grade_as_drawn(&[0; 4], &[0; 4], &[0; 2], 2, 2);
+        let g = as_drawn(&[0; 4], &[0; 4], &[0; 2]);
         assert!(g.wrong_cells.is_empty() && !g.correct);
     }
 
@@ -1994,7 +2102,8 @@ mod tests {
             .collect();
         assert_eq!(flag_main_colours(flag.clone()), ["red", "blue"]);
         let all_red = vec![idx("red"); w * h];
-        let g = grade_freehand(flag, all_red, vec![], w as u32, h as u32);
+        let main = flag_main_colours(flag.clone());
+        let g = grade_freehand("gr".into(), flag, main, all_red, vec![], w as u32, h as u32);
         assert_eq!(g.missing_colours, ["blue"]);
         assert!(!g.correct);
     }
@@ -2142,6 +2251,135 @@ mod tests {
                 let main_sized = area > 0 && area * 100 >= r.len() * MINOR_SHARE_PERCENT as usize;
                 prop_assert_eq!(positions.contains(&p), main_sized, "{} in {:?}", name, main);
             }
+        }
+    }
+
+    // ---- Main colours come from the full picture, not the grid -----------
+
+    /// Red over white, with a yellow band on the first `cells` of the grid.
+    fn banded(cells: usize) -> Vec<u8> {
+        let base = grid(|_, y| if y < 0.5 { "red" } else { "white" });
+        with_first_cells(&base, cells, "yellow")
+    }
+
+    fn marked_with(main: &[&str], reference: &[u8], drawing: &[u8]) -> FreehandGrade {
+        grade_freehand(
+            "gr".into(),
+            reference.to_vec(),
+            main.iter().map(|&c| c.into()).collect(),
+            drawing.to_vec(),
+            vec![],
+            W as u32,
+            H as u32,
+        )
+    }
+
+    #[test]
+    fn a_main_colour_is_marked_however_little_of_the_grid_it_keeps() {
+        // Under 6% of the grid: the full picture says it's a main colour.
+        let flag = banded(2 * W);
+        // Black where the yellow goes (too little black to be "extra").
+        let without = with_first_cells(&banded(0), 2 * W, "black");
+        let g = marked_with(&["red", "yellow", "white"], &flag, &without);
+        assert_eq!(g.missing_colours, ["yellow"]);
+        assert!(!g.correct);
+        assert!(marked_with(&["red", "white"], &flag, &without).correct);
+    }
+
+    #[test]
+    fn a_colour_big_on_the_grid_is_marked_but_half_points_ignore_it() {
+        // Blur between two colours can cover this much: marked where it
+        // is, but not a colour the flag has.
+        let flag = banded(4 * W);
+        let without = banded(0);
+        assert!(!marked_with(&["red", "white"], &flag, &without).correct);
+        let swapped = grid(|x, _| if x < 0.5 { "red" } else { "white" });
+        assert_eq!(
+            marked_with(&["red", "white"], &flag, &swapped).credit,
+            DrawCredit::Colours
+        );
+    }
+
+    #[test]
+    fn kiribatis_sun_is_hinted_but_need_not_be_drawn() {
+        // Big enough to be marked on any other flag, thin or not.
+        for cells in [2 * W, 4 * W] {
+            let flag = banded(cells);
+            let without = with_first_cells(&banded(0), cells, "black");
+            let grade = |code: &str| {
+                let main = ["red", "yellow", "white"].map(String::from).to_vec();
+                let (f, d) = (flag.clone(), without.clone());
+                grade_freehand(code.into(), f, main, d, vec![], W as u32, H as u32)
+            };
+            assert!(grade("ki").missing_colours.is_empty(), "{cells}");
+            assert_eq!(grade("gr").missing_colours, ["yellow"], "{cells}");
+        }
+    }
+
+    #[test]
+    fn a_flags_own_colour_is_named_only_when_all_but_exact() {
+        for (colour, name) in FLAG_COLOURS {
+            assert_eq!(
+                nearest_paint(colour.0, colour.1, colour.2),
+                idx(name),
+                "{colour:?}"
+            );
+        }
+        // The United States' red, ten and eleven steps of blue away: the
+        // nearest shade, maroon, takes over past the tolerance.
+        assert_eq!(nearest_paint(189, 61, 78), idx("red"));
+        assert_eq!(nearest_paint(189, 61, 79), idx("maroon"));
+    }
+
+    #[test]
+    fn half_points_need_every_main_colour_even_a_thin_one() {
+        let flag = banded(W);
+        // Red and white the wrong way up, with and without the yellow.
+        let swapped = grid(|x, _| if x < 0.5 { "red" } else { "white" });
+        let all = with_first_cells(&swapped, W, "yellow");
+        let main = ["red", "yellow", "white"];
+        assert_eq!(marked_with(&main, &flag, &all).credit, DrawCredit::Colours);
+        assert_eq!(marked_with(&main, &flag, &swapped).credit, DrawCredit::None);
+        // A main colour the grid lost altogether can't be asked for.
+        let lost = banded(0);
+        assert_eq!(
+            marked_with(&main, &lost, &swapped).credit,
+            DrawCredit::Colours
+        );
+    }
+
+    #[test]
+    fn only_the_written_down_flags_are_stripe_flags() {
+        let flag = grid(|_, y| {
+            if (y * 12.0) as u32 % 2 == 0 {
+                "blue"
+            } else {
+                "white"
+            }
+        });
+        let halves = grid(|_, y| if y < 0.5 { "blue" } else { "white" });
+        let of = |code: &str| {
+            let main = flag_main_colours(flag.clone());
+            let (w, h) = (W as u32, H as u32);
+            let changes =
+                flag_stripe_changes(code.into(), flag.clone(), main.clone(), vec![], w, h);
+            let grade = grade_freehand(
+                code.into(),
+                flag.clone(),
+                main,
+                halves.clone(),
+                vec![],
+                w,
+                h,
+            );
+            (changes.drawing_needs, grade.correct)
+        };
+        for code in STRIPE_FLAGS {
+            assert_eq!(of(code), (MAX_STRIPE_CHANGES_NEEDED, false), "{code}");
+        }
+        // Stripes enough in the picture, but not on the list.
+        for code in ["fj", "ki", "sz", "xx"] {
+            assert_eq!(of(code), (0, true), "{code}");
         }
     }
 }

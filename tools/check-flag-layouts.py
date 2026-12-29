@@ -105,9 +105,22 @@ def read_bmp(path):
     return width, height, pixel
 
 
+# Particular flag colours, counted only when all but exact
+# (core/src/freehand.rs FLAG_COLOURS).
+FLAG_COLOURS = {
+    (189, 61, 68): "red", (222, 57, 8): "red", (165, 25, 49): "red",
+    (255, 178, 13): "yellow", (254, 199, 74): "yellow", (211, 174, 59): "yellow", (207, 162, 55): "yellow", (208, 166, 80): "yellow",
+    (62, 94, 185): "blue", (58, 117, 196): "blue", (0, 115, 206): "blue",
+}
+FLAG_COLOUR_TOLERANCE = 100
+
+
 def nearest(rgb):
     def dist(a, b):
         return sum((p - q) ** 2 for p, q in zip(a, b))
+    for colour, name in FLAG_COLOURS.items():
+        if dist(rgb, colour) <= FLAG_COLOUR_TOLERANCE:
+            return name
     return min(PALETTE, key=lambda name: min(dist(rgb, ref) for ref in PALETTE[name]))
 
 

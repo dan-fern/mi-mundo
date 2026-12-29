@@ -215,18 +215,22 @@ tap up to the lines drawn, other colours, and the tracing outline if it's
 showing (it used to fill the whole canvas, even behind a line across it).
 Fills sit behind the lines. Grading (core/src/freehand.rs) shrinks the drawing and the real flag
 to a 48×36 grid and compares paint-box colours: emblems and detail (where the
-real flag differs from its outline, and colours under 6% of the flag) are
-never graded; a pixel matches if the colour is anywhere in the real flag's
+real flag differs from its outline, and colours under 6% of the grid that
+aren't main colours of the flag) are never graded; a pixel matches if the colour is anywhere in the real flag's
 3×3 neighbourhood; close shades count. Right = 75% of graded pixels match,
 every main colour covers half its area, and no big patch is a colour the flag
-lacks (outside the emblem). The help is "Pick it from four instead", a
+lacks (outside the emblem). A flag's **main colours** are those covering 6%
+of its picture at full size, so a thin band that blurs away on the grid
+still counts. (Kiribati's sun is hinted but needn't be drawn.) The rule for
+flags of many thin stripes applies to Greece, Liberia, Malaysia, Uganda,
+Uruguay, the US and Zimbabwe only. The help is "Pick it from four instead", a
 button as big as "Start drawing" with "half points" in small print under it.
 
 **Colour hint** (owner's request, Nov 2026): a "Show colours" tool on the
 pad, next to "Add outline", with "costs ¼ of the points" beside it. It asks
 first ("Show the flag's colours? It costs a quarter of the points for this
-flag."). Once shown, the flag's main colours (the ones graded: 6% of the
-flag or more, so an emblem's colours aren't given away) get a star in the
+flag."). Once shown, the flag's main colours (6% of the flag or more, so
+small details aren't given away) get a star in the
 paint box and the other colours fade; they can all still be used. It can't
 be hidden again, and it stays used for that question if the kid leaves the
 pad and comes back, or picks the flag from four instead. The drawing

@@ -136,7 +136,7 @@ final class DrawingPadTests: XCTestCase {
     func testTheColourHintShowsTheFlagsMainColours() async throws {
         let atlas = try await TestSupport.atlas()
         let france = try XCTUnwrap(atlas.countries.first { $0.meta.iso2 == "FR" }?.flagAsset)
-        XCTAssertEqual(flagMainColours(reference: Data(FlagGrid.reference(asset: france))), ["red", "blue", "white"])
+        XCTAssertEqual(FlagGrid.mainColours(asset: france), ["red", "blue", "white"])
     }
 
     /// Portrait puts the canvas across the top (it was about 570 pt wide

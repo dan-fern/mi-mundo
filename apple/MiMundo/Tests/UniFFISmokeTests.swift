@@ -73,11 +73,13 @@ final class UniFFISmokeTests: XCTestCase {
         XCTAssertEqual(classified.count, 3)
         XCTAssertEqual(classified.last, 255) // transparent: blank
         let flag = Data([6, 6, 7, 7, 0, 0, 6, 6, 7, 7, 0, 0])
-        let good = gradeFreehand(reference: flag, drawing: flag, outline: Data(), width: 6, height: 2)
+        let good = gradeFreehand(flag: "fr", reference: flag, mainColours: flagMainColours(picture: flag),
+                                 drawing: flag, outline: Data(), width: 6, height: 2)
         XCTAssertTrue(good.correct)
         XCTAssertEqual(good.scorePercent, 100)
         XCTAssertEqual(good.wrongCells.count, 12)
-        let blank = gradeFreehand(reference: flag, drawing: Data(repeating: 255, count: 12),
+        let blank = gradeFreehand(flag: "fr", reference: flag, mainColours: flagMainColours(picture: flag),
+                                  drawing: Data(repeating: 255, count: 12),
                                   outline: Data(), width: 6, height: 2)
         XCTAssertFalse(blank.correct)
     }

@@ -12,8 +12,11 @@ enum FlagGrid {
     static let height = 36
     static var size: CGSize { CGSize(width: width, height: height) }
 
-    /// Draws into a small RGBA bitmap and names each pixel's paint colour.
-    static func classify(_ draw: (CGContext, CGSize) -> Void) -> [UInt8] {
+    /// Draws into an RGBA bitmap, the small grading grid unless another size
+    /// is asked for, and names each pixel's paint colour.
+    static func classify(width: Int = width, height: Int = height,
+                         _ draw: (CGContext, CGSize) -> Void) -> [UInt8] {
+        let size = CGSize(width: width, height: height)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         let made: Bool = bytes.withUnsafeMutableBytes { buffer in
             guard let ctx = CGContext(data: buffer.baseAddress, width: width, height: height,
@@ -38,6 +41,18 @@ enum FlagGrid {
         guard let image = UIImage(named: asset) else { return [] }
         return classify { _, size in image.draw(in: CGRect(origin: .zero, size: size)) }
     }
+
+    /// The real flag's main colours, from the picture at its full size: the
+    /// grid blurs thin bands (`flag_main_colours`).
+    static func mainColours(asset: String) -> [String] {
+        guard let image = UIImage(named: asset), let pixels = image.cgImage else { return [] }
+        return flagMainColours(picture: Data(classify(width: pixels.width, height: pixels.height) { _, size in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }))
+    }
+
+    /// The two-letter code in a flag asset's name, as the grader knows it.
+    static func code(asset: String) -> String { String(asset.dropFirst("flag-".count)) }
 
     /// The flag's plain outline (no emblem), classified: where the real
     /// flag differs from it is detail the grader skips.
@@ -434,7 +449,7 @@ struct FreehandPad: View {
         }
         .onChange(of: colourHint, initial: true) { _, shown in
             if shown, hintColours.isEmpty, let asset = country.flagAsset {
-                hintColours = flagMainColours(reference: Data(FlagGrid.reference(asset: asset)))
+                hintColours = FlagGrid.mainColours(asset: asset)
             }
         }
         .onChange(of: touching) { _, now in
@@ -649,7 +664,9 @@ struct FreehandPad: View {
         checking = true
         var drawn = sketch
         drawn.colourHint = colourHint
-        let grade = gradeFreehand(reference: Data(FlagGrid.reference(asset: asset)),
+        let grade = gradeFreehand(flag: FlagGrid.code(asset: asset),
+                                  reference: Data(FlagGrid.reference(asset: asset)),
+                                  mainColours: FlagGrid.mainColours(asset: asset),
                                   drawing: Data(FlagGrid.drawing(drawn)),
                                   outline: Data(FlagGrid.outline(spec)),
                                   width: UInt32(FlagGrid.width), height: UInt32(FlagGrid.height))
@@ -799,14 +816,18 @@ enum FreehandSelfCheck {
             guard !reference.isEmpty else { continue }
             let spec = FlagOutlines.spec(code: code)
             let outline = FlagGrid.outline(spec)
-            let copy = gradeFreehand(reference: Data(reference), drawing: Data(reference),
+            let main = FlagGrid.mainColours(asset: "flag-\(code)")
+            let copy = gradeFreehand(flag: code, reference: Data(reference), mainColours: main,
+                                     drawing: Data(reference),
                                      outline: Data(outline), width: size.0, height: size.1)
             if !copy.correct { failures.append("\(code) copy \(copy.scorePercent)% \(copy.missingColours)") }
-            let blank = gradeFreehand(reference: Data(reference), drawing: Data([UInt8](repeating: 255, count: reference.count)),
+            let blank = gradeFreehand(flag: code, reference: Data(reference), mainColours: main,
+                                      drawing: Data([UInt8](repeating: 255, count: reference.count)),
                                       outline: Data(outline), width: size.0, height: size.1)
             if blank.correct { failures.append("\(code) blank passed") }
             if spec != nil {
-                let plain = gradeFreehand(reference: Data(reference), drawing: Data(outline),
+                let plain = gradeFreehand(flag: code, reference: Data(reference), mainColours: main,
+                                          drawing: Data(outline),
                                           outline: Data(outline), width: size.0, height: size.1)
                 if !plain.correct { failures.append("\(code) outline \(plain.scorePercent)% \(plain.missingColours)") }
             }
@@ -816,8 +837,10 @@ enum FreehandSelfCheck {
         var wrongPasses: [String] = []
         for a in codes {
             let outline = FlagGrid.outline(FlagOutlines.spec(code: a))
+            let main = FlagGrid.mainColours(asset: "flag-\(a)")
             for b in codes where b != a {
-                let g = gradeFreehand(reference: Data(refs[a]!), drawing: Data(refs[b]!), outline: Data(outline),
+                let g = gradeFreehand(flag: a, reference: Data(refs[a]!), mainColours: main,
+                                      drawing: Data(refs[b]!), outline: Data(outline),
                                       width: size.0, height: size.1)
                 if g.correct { wrongPasses.append("\(b)→\(a)") }
             }
