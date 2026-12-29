@@ -53,9 +53,8 @@ struct CountryCard: View {
                     .padding([.horizontal, .bottom], 24)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicatorsFlash(onAppear: true)
+            .fadesWhileMoreBelow(bottomPadding: 24, arrowRoom: 24)
         }
-        .clipShape(.rect(cornerRadius: 28))
     }
 
     private var flagAndClose: some View {

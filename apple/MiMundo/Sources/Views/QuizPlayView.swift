@@ -824,7 +824,6 @@ struct QuestionCard: View {
     @State private var askingHeight: CGFloat = 0
     @State private var verdictHeight: CGFloat = 0
     @State private var buttonHeight: CGFloat = 0
-    @State private var moreBelow = false
     @AccessibilityFocusState private var verdictFocused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -915,30 +914,7 @@ struct QuestionCard: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .onScrollGeometryChange(for: Bool.self) { scroll in
-                    // Not for the last few points, which are only padding.
-                    scroll.contentSize.height - scroll.visibleRect.maxY > 9
-                } action: { _, more in
-                    moreBelow = more
-                }
-                // Fades out, with an arrow, while there is more below: or the
-                // card would look complete with some answers out of sight.
-                .mask {
-                    VStack(spacing: 0) {
-                        Rectangle()
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: moreBelow ? 48 : 0)
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if moreBelow {
-                        Image(systemName: "chevron.compact.down")
-                            .font(.largeTitle.bold())
-                            .foregroundStyle(.secondary)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
+                .fadesWhileMoreBelow(bottomPadding: 8)
                 // The verdict comes in under the answers: if it doesn't fit,
                 // move down to it, or "Next" would skip past it unseen.
                 .task(id: VerdictMove(picked: question.picked, maxHeight: maxHeight)) {
