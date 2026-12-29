@@ -5,13 +5,13 @@ import XCTest
 /// and a one-country quiz about France (see UITestLaunch.swift).
 @MainActor
 final class MiMundoUITests: XCTestCase {
-    private let patient: TimeInterval = 30
+    let patient: TimeInterval = 30
 
     override func setUp() {
         continueAfterFailure = false
     }
 
-    private func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
+    func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
                         versus: Bool = false, stats: Bool = false, voiceOver: Bool = false,
                         noQuiz: Bool = false, longTitle: Bool = false, textSize: String? = nil) -> XCUIApplication {
         // A test that failed mid-turn leaves the iPad in landscape.
@@ -35,13 +35,13 @@ final class MiMundoUITests: XCTestCase {
         return app
     }
 
-    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: patient), "Missing: \(element)", file: file, line: line)
         element.tap()
     }
 
     /// Taps an element that may be moving, once it has stayed put for a second.
-    private func tapOnceStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    func tapOnceStill(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: patient), "Missing: \(element)", file: file, line: line)
         let deadline = Date.now.addingTimeInterval(patient)
         var frame = element.frame
@@ -56,7 +56,7 @@ final class MiMundoUITests: XCTestCase {
         element.tap()
     }
 
-    private func enterPIN(_ pin: String, in app: XCUIApplication) {
+    func enterPIN(_ pin: String, in app: XCUIApplication) {
         for digit in pin { tap(app.buttons[String(digit)]) }
     }
 
@@ -77,7 +77,7 @@ final class MiMundoUITests: XCTestCase {
     }
 
     /// Seeded app → kid home → today's quiz → France's first question.
-    private func startQuiz(_ app: XCUIApplication) {
+    func startQuiz(_ app: XCUIApplication) {
         tap(app.buttons["Kit"])
         tap(app.buttons["Play today's quiz"])
         tap(app.buttons["Find one for me"])
@@ -100,7 +100,7 @@ final class MiMundoUITests: XCTestCase {
     }
 
     /// Answers the name and capital questions of the seeded quiz correctly.
-    private func answerNameAndCapital(_ app: XCUIApplication) {
+    func answerNameAndCapital(_ app: XCUIApplication) {
         // In the card: with `voiceOver`, the map under the quiz lists it too.
         answer(app.scrollViews.buttons["France"], in: app)
         tap(app.buttons["Next question"])
@@ -473,7 +473,7 @@ final class MiMundoUITests: XCTestCase {
     }
 
     /// One stroke across the drawing pad.
-    private func draw(on canvas: XCUIElement) {
+    func draw(on canvas: XCUIElement) {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
     }

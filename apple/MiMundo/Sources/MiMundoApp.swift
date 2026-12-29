@@ -6,6 +6,7 @@ struct MiMundoApp: App {
     private let container = Persistence.makeContainer()
 
     init() {
+        DrawingsLooked.start()
         #if DEBUG
         FreehandSelfCheck.run()
         #endif
@@ -26,6 +27,8 @@ struct MiMundoApp: App {
                 .environment(gameDayClock)
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
+                        // A clock that was ahead is put right here too.
+                        DrawingsLooked.start()
                         gameDayClock.refresh()
                         QuizQueue.refresh(in: container.mainContext)
                     }

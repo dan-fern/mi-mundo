@@ -109,6 +109,7 @@ pub(crate) const FLAG_LOOK_ALIKE_GROUPS: &[&[&str]] = &[
     &["IE", "CI"],             // green, white, orange, either way round
     &["AU", "NZ"],             // blue ensign with stars
     &["JO", "PS", "EH"],       // black, white, green, red triangle
+    &["EG", "IQ", "YE"],       // red, white, black
 ];
 
 /// Groups of languages too alike to set against each other: none grouped
@@ -795,6 +796,7 @@ mod tests {
         assert_eq!(flag_look_alikes("MD".into()), vec!["AD", "RO", "TD"]);
         // Only Jordan's small star tells them apart.
         assert_eq!(flag_look_alikes("JO".into()), vec!["EH", "PS"]);
+        assert_eq!(flag_look_alikes("EG".into()), vec!["IQ", "YE"]);
         assert!(flag_look_alikes("FR".into()).is_empty());
         for group in FLAG_LOOK_ALIKE_GROUPS {
             for a in *group {

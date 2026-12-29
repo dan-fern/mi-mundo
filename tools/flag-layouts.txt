@@ -56,7 +56,7 @@ py h3 red white blue emblem
 lb h3 red white red emblem
 sv h3 blue white blue emblem
 ni h3 blue white blue emblem
-hn h3 lightblue white lightblue emblem
+hn h3 blue white blue emblem
 ar h3 lightblue white lightblue emblem
 gm h3 red blue green
 ke h3 black red green emblem

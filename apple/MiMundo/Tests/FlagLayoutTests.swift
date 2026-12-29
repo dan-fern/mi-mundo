@@ -72,7 +72,8 @@ final class FlagLayoutTests: XCTestCase {
 
         func grade(_ colours: [String]) -> Bool {
             let drawing = FlagGrid.outline(FlagOutlineSpec(layout: "h3", colors: colours, emblem: false))
-            return gradeFreehand(reference: Data(reference), drawing: Data(drawing), outline: Data(FlagGrid.outline(spec)),
+            return gradeFreehand(flag: "sy", reference: Data(reference), mainColours: FlagGrid.mainColours(asset: "flag-sy"),
+                                 drawing: Data(drawing), outline: Data(FlagGrid.outline(spec)),
                                  width: UInt32(FlagGrid.width), height: UInt32(FlagGrid.height)).correct
         }
         XCTAssertTrue(grade(["green", "white", "black"]))

@@ -46,7 +46,8 @@ final class FlagStripeTests: XCTestCase {
     private static func changes(_ code: String) -> StripeChanges {
         let reference = FlagGrid.reference(asset: "flag-\(code)")
         let outline = FlagGrid.outline(FlagOutlines.spec(code: code))
-        return flagStripeChanges(reference: Data(reference), outline: Data(outline),
+        return flagStripeChanges(flag: code, reference: Data(reference),
+                                 mainColours: FlagGrid.mainColours(asset: "flag-\(code)"), outline: Data(outline),
                                  width: UInt32(FlagGrid.width), height: UInt32(FlagGrid.height))
     }
 
@@ -70,7 +71,9 @@ final class FlagStripeTests: XCTestCase {
                 }
             }
             func grade(_ drawing: [UInt8]) -> FreehandGrade {
-                gradeFreehand(reference: Data(reference), drawing: Data(drawing), outline: Data(),
+                gradeFreehand(flag: code, reference: Data(reference),
+                              mainColours: FlagGrid.mainColours(asset: "flag-\(code)"),
+                              drawing: Data(drawing), outline: Data(),
                               width: UInt32(w), height: UInt32(h))
             }
             for stripes in [5, 6] {

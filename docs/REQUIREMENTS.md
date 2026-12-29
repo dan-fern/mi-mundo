@@ -137,7 +137,8 @@ Age-agnostic — fun for a young child, still useful for an adult.
     country if that's more (Australia, Tonga). Distance wraps around ±180°.
   - The random pick follows the same rules as any wrong answer: independent
     countries only, no look-alike flag, no capital that's arguably right, no
-    language spoken there. No two wrong flags are look-alikes either.
+    language spoken there. No two wrong flags are look-alikes either
+    (the groups are in core/src/choices.rs; Egypt, Iraq and Yemen are one).
   - Its place among the buttons is as random as the others'.
   - Late in a long quiz: once the nearest eight have been answered, the next
     nearest take their place. If no far-away country is left, a third neighbour
@@ -225,7 +226,7 @@ Escalating help, from hardest to easiest:
 
 Built in steps (owner decision, Nov 2026): multiple choice first (pick the
 flag from four, wrong answers as in §3.2, look-alikes that can't
-be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine/Western Sahara — never shown
+be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine/Western Sahara, Egypt/Iraq/Yemen — never shown
 together), then the layout outline, then freehand, then parent review (5.3).
 The four flags show no names until the answer is entered, even the one the
 kid has selected (that gave the answer away; fixed Nov 2026); then each says
@@ -236,8 +237,8 @@ from a nine-colour paint box (red, maroon, orange, yellow, green, light blue,
 blue, white, black) and tapped each part to fill it. The shapes and colours of
 ~160 flags stay in tools/flag-layouts.txt: they draw the tracing outline and
 tell the grader where the emblem is. tools/check-flag-layouts.py checks them
-against the flag pictures (from flag-icons; one that has changed since, like
-Syria's in 2025, is replaced in tools/flags/), including which way a diagonal band runs
+against the flag pictures (from flag-icons; one it has wrong or not yet
+right, like New Caledonia's, is replaced in tools/flags/), including which way a diagonal band runs
 (Trinidad and Tobago's runs the other way from Tanzania's). Flags no outline
 can describe (Union Jack ensigns, the USA, Nepal, South Africa, …) have no
 tracing outline.
@@ -254,19 +255,25 @@ tap up to the lines drawn, other colours, and the tracing outline if it's
 showing (it used to fill the whole canvas, even behind a line across it).
 Fills sit behind the lines. Grading (core/src/freehand.rs) shrinks the drawing and the real flag
 to a 48×36 grid and compares paint-box colours: emblems and detail (where the
-real flag differs from its outline, and colours under 6% of the flag) are
-never graded; a pixel matches if the colour is anywhere in the real flag's
+real flag differs from its outline, and colours under 6% of the grid that
+aren't main colours of the flag) are never graded; a pixel matches if the colour is anywhere in the real flag's
 3×3 neighbourhood; close shades count. Right = 75% of graded pixels match,
 every main colour covers half its area, and no big patch is a colour the flag
-lacks (outside the emblem). The help is "Pick it from four instead", a
+lacks (outside the emblem). A flag's **main colours** are those covering 6%
+of its picture at full size, so a thin band that blurs away on the grid
+still counts. (Emblem colours on flags with no outline are hinted but needn't
+be drawn: Brunei's crest, Cambodia's temple, Kiribati's sun, Eswatini's
+shield.) The rule for
+flags of many thin stripes applies to Greece, Liberia, Malaysia, Uganda,
+Uruguay, the US and Zimbabwe only. The help is "Pick it from four instead", a
 button as big as "Start drawing". Under each is what it can earn on this try,
 in points ("up to 15 points", "7 points"; nothing on a just-for-fun try).
 
 **Colour hint** (owner's request, Nov 2026): a "Show colours" tool on the
 pad, next to "Add outline", with "then up to 11 points" beside it. It asks
 first ("Show the flag's colours? This flag will then be worth up to 11
-points, not 15."). Once shown, the flag's main colours (the ones graded: 6% of the
-flag or more, so an emblem's colours aren't given away) get a star in the
+points, not 15."). Once shown, the flag's main colours (6% of the flag or
+more, so small details aren't given away) get a star in the
 paint box and the other colours fade; they can all still be used. It can't
 be hidden again, and it stays used for that question if the kid leaves the
 pad and comes back, or picks the flag from four instead. It also stays used
@@ -355,6 +362,9 @@ in words for VoiceOver ("most of the points"). Flag help shows real points
 - The kid confirms before spending ("Spend 15 points on Sticker?"), then
   sees "Show a grown-up to get it." What hasn't been handed over yet is
   listed in the shop as waiting for a grown-up.
+- Parent home opens with **Waiting for you**, when there is anything: a row
+  for each bought reward not handed over (it opens Rewards) and one row for
+  new flag drawings (§5.3). With neither, the section isn't there.
 - In parent mode, Rewards lists what's waiting (a badge shows how many),
   with **Given** to mark it handed over and **Undo** to cancel it and give
   the points back. A reward marked given by mistake can be swiped back to
@@ -579,6 +589,11 @@ core/src/stats.rs):
   app's verdict restores the part. A drawing made with the colour hint says
   ", colours shown", and its quarter stays off whatever the verdict: the
   parent judges the drawing, not the help.)
+- A drawing is **new** until a grown-up opens "Flag drawings": drawn by a
+  kid who isn't archived, since the last time it was opened on this iPad,
+  and with no verdict from a parent. It's remembered per iPad, not per
+  grown-up, and opening the screen counts for every drawing on it. Drawings
+  from before this was added don't count as new.
 - Override any verdict and award any lost points. An overturned answer earns
   what that question was worth on that attempt, so each answer stores its
   scoring inputs (base points, attempt, multiple choice) when it's made.
@@ -641,7 +656,9 @@ So a parent can set up practice ahead of time (e.g. before work travel):
 - **Shuffle**: the queue's toolbar has a Shuffle button (three quizzes or
   more) that puts the queue in a random order after a confirmation.
   Today's quiz stays today's; the rest of the cycle follows the new order.
-- An empty queue means no quiz of the day (explore mode still works).
+- An empty queue means no quiz of the day (explore mode still works). Parent
+  home then shows "No quiz today. Add one to the queue." as a button that
+  opens the quiz editor.
 
 ## 6. Open questions
 

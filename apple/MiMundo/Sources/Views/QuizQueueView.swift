@@ -17,6 +17,7 @@ struct QuizOfTheDaySection: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query(queuedQuizzes) private var quizzes: [QuizSet]
     @Query private var records: [QueueRecord]
+    @State private var adding = false
 
     private var today: QuizSet? {
         quizzes.first { $0.id == records.first?.currentQuizID }
@@ -30,8 +31,16 @@ struct QuizOfTheDaySection: View {
                 // sittings never move the queue on.
                 TodayQuizButton(profile: parent, prominent: false, onPlay: onPlay)
             } else {
-                Text("No quiz today. Add one to the queue.")
-                    .foregroundStyle(.secondary)
+                Button {
+                    adding = true
+                } label: {
+                    Label("No quiz today. Add one to the queue.", systemImage: "plus.circle.fill")
+                }
+                .sheet(isPresented: $adding) {
+                    QuizEditor(heading: "New quiz", saveTitle: "Add", draft: QuizDraft()) { draft in
+                        QuizQueue.add(draft, by: parent, in: context)
+                    }
+                }
             }
             NavigationLink {
                 QuizQueueView(parent: parent)

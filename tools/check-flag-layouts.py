@@ -29,7 +29,7 @@ PALETTE = {
     "maroon": [(138, 21, 56), (158, 49, 54), (141, 27, 61)],
     "orange": [(224, 82, 6), (255, 130, 0), (255, 153, 51), (242, 168, 0), (247, 127, 0), (217, 168, 0)],
     "yellow": [(252, 209, 22), (255, 206, 0), (254, 223, 0), (255, 221, 0), (255, 196, 0)],
-    "green": [(0, 140, 69), (0, 122, 61), (0, 155, 58), (0, 106, 78), (20, 181, 58), (0, 150, 57)],
+    "green": [(0, 140, 69), (0, 122, 61), (0, 155, 58), (0, 106, 78), (20, 181, 58), (0, 150, 57), (1, 65, 28)],
     "lightblue": [(180, 215, 244), (24, 195, 223), (116, 172, 223), (106, 206, 255), (65, 137, 221), (0, 153, 204), (0, 173, 216), (0, 119, 139), (96, 183, 223)],
     "blue": [(45, 42, 74), (0, 56, 147), (0, 40, 104), (0, 87, 183), (0, 35, 149), (0, 47, 108), (0, 82, 147), (62, 94, 185)],
     "white": [(255, 255, 255), (245, 245, 245)],
@@ -81,9 +81,8 @@ ORIENTATION = {
 }
 
 # Flags whose regions sit off the usual spots in their 4:3 picture.
-SAMPLE_OVERRIDES = {
-    "sb": {1: (0.5, 0.7)},  # its band misses the middle of the 4:3 crop
-}
+# None at present.
+SAMPLE_OVERRIDES = {}
 
 
 def read_bmp(path):
@@ -106,9 +105,22 @@ def read_bmp(path):
     return width, height, pixel
 
 
+# Particular flag colours, counted only when all but exact
+# (core/src/freehand.rs FLAG_COLOURS).
+FLAG_COLOURS = {
+    (189, 61, 68): "red", (222, 57, 8): "red", (165, 25, 49): "red",
+    (255, 178, 13): "yellow", (254, 199, 74): "yellow", (211, 174, 59): "yellow", (207, 162, 55): "yellow", (208, 166, 80): "yellow",
+    (62, 94, 185): "blue", (58, 117, 196): "blue", (0, 115, 206): "blue", (0, 119, 139): "lightblue",
+}
+FLAG_COLOUR_TOLERANCE = 100
+
+
 def nearest(rgb):
     def dist(a, b):
         return sum((p - q) ** 2 for p, q in zip(a, b))
+    for colour, name in FLAG_COLOURS.items():
+        if dist(rgb, colour) <= FLAG_COLOUR_TOLERANCE:
+            return name
     return min(PALETTE, key=lambda name: min(dist(rgb, ref) for ref in PALETTE[name]))
 
 
