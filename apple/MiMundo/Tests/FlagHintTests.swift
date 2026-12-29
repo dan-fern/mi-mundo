@@ -16,7 +16,7 @@ final class FlagHintTests: XCTestCase {
         az:red,green,lightblue ba:yellow,blue bb:yellow,blue bd:red,green be:red,yellow,black bf:red,green
         bg:red,green,white bh:red,white bi:red,green,white bj:red,yellow,green bl:red,blue,white
         bm:red,blue,white bn:red,yellow,white,black bo:red,yellow,green br:yellow,green,blue
-        bs:yellow,blue,black bt:orange,yellow,white bw:lightblue,white,black by:red,green,white
+        bs:yellow,lightblue,black bt:orange,yellow,white bw:lightblue,white,black by:red,green,white
         bz:red,blue,white ca:red,white cd:red,yellow,lightblue cf:red,yellow,green,blue,white
         cg:red,yellow,green ch:red,white ci:orange,green,white ck:red,blue,white cl:red,blue,white
         cm:red,yellow,green cn:red co:red,yellow,blue cr:red,blue,white cu:red,blue,white cv:red,blue,white
@@ -78,6 +78,51 @@ final class FlagHintTests: XCTestCase {
             return dx * dx + dy * dy < 100 ? red : green
         }
         XCTAssertEqual(grade("dm", disc).credit, .none)
+    }
+
+    /// The temple and the shield have no outline to mask them out, and
+    /// needn't be drawn: plain bands are right.
+    func testCambodiaAndEswatiniAreRightAsPlainBands() throws {
+        let red = try paint("red"), blue = try paint("blue"), yellow = try paint("yellow")
+        let cambodia = grid { _, y in y < 9 || y >= 27 ? blue : red }
+        XCTAssertEqual(grade("kh", cambodia).credit, .full)
+        // Blue 3, yellow 1, red 8, yellow 1, blue 3 of the height's 16.
+        let eswatini = grid { _, y in
+            let part = y * 16 / FlagGrid.height
+            if part < 3 || part >= 13 { return blue }
+            return part < 4 || part >= 12 ? yellow : red
+        }
+        XCTAssertEqual(grade("sz", eswatini).credit, .full)
+    }
+
+    func testBruneiIsRightWithoutItsCrest() throws {
+        let red = try paint("red"), yellow = try paint("yellow")
+        let bare = FlagGrid.reference(asset: "flag-bn").map { $0 == red ? yellow : $0 }
+        XCTAssertEqual(grade("bn", bare).credit, .full)
+    }
+
+    /// The hinted colours and a white temple: no colour the flag doesn't
+    /// have is asked for.
+    func testCambodiaWithItsTempleIsRight() throws {
+        let red = try paint("red"), blue = try paint("blue"), white = try paint("white")
+        let drawing = grid { x, y in
+            if y < 9 || y >= 27 { return blue }
+            return (16..<32).contains(x) && (13..<24).contains(y) ? white : red
+        }
+        let result = grade("kh", drawing)
+        XCTAssertEqual(result.credit, .full, "\(result.missingColours)")
+    }
+
+    /// Dominica sampled onto the grid without the blur of shrinking: every
+    /// colour is one of the flag's own, and nothing blurred is missed.
+    func testDominicaUnblurredIsRight() throws {
+        let image = try XCTUnwrap(UIImage(named: "flag-dm"))
+        let sharp = FlagGrid.classify { context, size in
+            context.interpolationQuality = .none
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        let result = grade("dm", sharp)
+        XCTAssertEqual(result.credit, .full, "\(result.missingColours)")
     }
 
     /// Kiribati's waves don't have to be counted: a red top over two or

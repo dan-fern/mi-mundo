@@ -226,7 +226,7 @@ Escalating help, from hardest to easiest:
 
 Built in steps (owner decision, Nov 2026): multiple choice first (pick the
 flag from four, wrong answers as in §3.2, look-alikes that can't
-be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine/Western Sahara — never shown
+be told apart at button size — Monaco/Indonesia, Chad/Romania/Andorra/Moldova, Colombia/Ecuador/Venezuela, El Salvador/Nicaragua/Honduras, Slovakia/Slovenia/Russia, Mali/Senegal/Guinea, Netherlands/Luxembourg, Ireland/Côte d'Ivoire, Australia/New Zealand, Jordan/Palestine/Western Sahara, Egypt/Iraq/Yemen — never shown
 together), then the layout outline, then freehand, then parent review (5.3).
 The four flags show no names until the answer is entered, even the one the
 kid has selected (that gave the answer away; fixed Nov 2026); then each says
@@ -261,7 +261,9 @@ aren't main colours of the flag) are never graded; a pixel matches if the colour
 every main colour covers half its area, and no big patch is a colour the flag
 lacks (outside the emblem). A flag's **main colours** are those covering 6%
 of its picture at full size, so a thin band that blurs away on the grid
-still counts. (Kiribati's sun is hinted but needn't be drawn.) The rule for
+still counts. (Emblem colours on flags with no outline are hinted but needn't
+be drawn: Brunei's crest, Cambodia's temple, Kiribati's sun, Eswatini's
+shield.) The rule for
 flags of many thin stripes applies to Greece, Liberia, Malaysia, Uganda,
 Uruguay, the US and Zimbabwe only. The help is "Pick it from four instead", a
 button as big as "Start drawing". Under each is what it can earn on this try,

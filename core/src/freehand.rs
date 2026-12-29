@@ -8,8 +8,11 @@
 //! - **Emblems and small details are never graded.** When the flag has an
 //!   outline (FlagLayouts.json), every pixel where the real flag differs
 //!   from its plain outline is detail, and is skipped along with its
-//!   neighbours. Colours covering under [`MINOR_SHARE_PERCENT`] of the flag
-//!   are skipped too (stars, thin stripes, fimbriations).
+//!   neighbours. Colours covering under [`MINOR_SHARE_PERCENT`] of the grid
+//!   are skipped too (stars, fimbriations), unless they are main colours of
+//!   the flag: that much of the picture at full size, so a thin band the
+//!   grid blurs still counts. Emblems with no outline to mask them out are
+//!   written down in [`UNMARKED_COLOURS`].
 //! - **Placement is approximate.** A pixel counts if the drawing's colour
 //!   is anywhere in the real flag's 3×3 neighbourhood there, so wobbly
 //!   edges are fine.
@@ -32,8 +35,8 @@
 //!   kid's 5 or 6 clear stripes for the US's 13 or Malaysia's 14 is a
 //!   sensible drawing and passes, as do 5 for Greece's 9; plain halves,
 //!   thirds or four stripes don't. Flags with a Union Jack, a cross, rays
-//!   or an emblem change colour both ways and are left alone (the bundled
-//!   flags the rule is on for are written down in `FlagStripeTests`).
+//!   or an emblem change colour both ways and are left alone. The flags the
+//!   rule may apply to are written down in [`STRIPE_FLAGS`].
 //!
 //!   How changes are counted ([`stripe_changes`]): down each column and
 //!   along each row, in the number of changes that a share of the lines
@@ -143,18 +146,19 @@ const SHADES: [&[(u8, u8, u8)]; 9] = [
 /// pixel that is all but exactly one of these counts, so the blur between
 /// two colours is named as it always was. Matches
 /// tools/check-flag-layouts.py.
-const FLAG_COLOURS: [((u8, u8, u8), &str); 11] = [
-    ((189, 61, 68), "red"),     // United States
-    ((222, 57, 8), "red"),      // Uganda
-    ((165, 25, 49), "red"),     // Thailand
-    ((255, 178, 13), "yellow"), // Nauru
-    ((254, 199, 74), "yellow"), // Kiribati
-    ((211, 174, 59), "yellow"), // Montenegro
-    ((207, 162, 55), "yellow"), // Montenegro's eagle, shaded
-    ((208, 166, 80), "yellow"), // Kosovo
-    ((62, 94, 185), "blue"),    // Eswatini
-    ((58, 117, 196), "blue"),   // Gabon
-    ((0, 115, 206), "blue"),    // Estonia
+const FLAG_COLOURS: [((u8, u8, u8), &str); 12] = [
+    ((189, 61, 68), "red"),       // United States
+    ((222, 57, 8), "red"),        // Uganda
+    ((165, 25, 49), "red"),       // Thailand
+    ((255, 178, 13), "yellow"),   // Nauru
+    ((254, 199, 74), "yellow"),   // Kiribati
+    ((211, 174, 59), "yellow"),   // Montenegro
+    ((207, 162, 55), "yellow"),   // Montenegro's eagle, shaded
+    ((208, 166, 80), "yellow"),   // Kosovo
+    ((62, 94, 185), "blue"),      // Eswatini
+    ((58, 117, 196), "blue"),     // Gabon
+    ((0, 115, 206), "blue"),      // Estonia
+    ((0, 119, 139), "lightblue"), // Bahamas
 ];
 
 /// How far (squared RGB distance) a pixel may be from a [`FLAG_COLOURS`]
@@ -189,13 +193,20 @@ pub fn nearest_paint(r: u8, g: u8, b: u8) -> u8 {
 /// colour index; mostly transparent pixels are [`BLANK`].
 #[uniffi::export]
 pub fn classify_pixels(rgba: Vec<u8>) -> Vec<u8> {
-    rgba.chunks_exact(4)
-        .map(|p| {
-            if p[3] < 128 {
+    // Flag pictures are mostly runs of one colour, and naming a colour is
+    // slow next to comparing it (full-size pictures have 76,800 pixels), so
+    // each run of one colour is named once.
+    let pixels: Vec<&[u8]> = rgba.chunks_exact(4).collect();
+    pixels
+        .chunk_by(|a, b| a == b)
+        .flat_map(|run| {
+            let p = run[0];
+            let name = if p[3] < 128 {
                 BLANK
             } else {
                 nearest_paint(p[0], p[1], p[2])
-            }
+            };
+            std::iter::repeat_n(name, run.len())
         })
         .collect()
 }
@@ -334,7 +345,7 @@ pub fn grade_freehand(
     grade
 }
 
-/// Every main colour of the flag (one big enough to be graded) is drawn
+/// Every main colour of the flag ([`flag_main_colours`]) is drawn
 /// over at least [`COLOURS_CREDIT_SHARE_PERCENT`] of its own area,
 /// anywhere, and nothing big is drawn in a colour the flag doesn't have.
 /// The emblem doesn't count (owner, Nov 2026): a colour is measured only
@@ -422,9 +433,15 @@ fn colour_areas(cells: &[u8]) -> [usize; 9] {
 /// drawing with fewer bands should still pass.
 const STRIPE_FLAGS: [&str; 7] = ["gr", "lr", "my", "ug", "us", "uy", "zw"];
 
-/// An emblem's colour on a flag with no outline to mark the emblem out:
-/// hinted, but it needn't be drawn. Kiribati's sun.
-const UNMARKED_COLOURS: [(&str, &str); 1] = [("ki", "yellow")];
+/// An emblem's colours on a flag with no outline to mark the emblem out:
+/// hinted, but they needn't be drawn.
+const UNMARKED_COLOURS: [(&str, &str); 5] = [
+    ("bn", "red"),    // Brunei's crest
+    ("kh", "white"),  // Cambodia's temple
+    ("ki", "yellow"), // Kiribati's sun
+    ("sz", "white"),  // Eswatini's shield
+    ("sz", "black"),  // Eswatini's shield
+];
 
 /// What the grader knows about a flag besides its grid.
 struct Marking {
@@ -710,6 +727,8 @@ fn grade_as_drawn(
     let missing_colours: Vec<String> = per_colour
         .iter()
         .enumerate()
+        // A colour that isn't a main one (blur) counts in the score only.
+        .filter(|(i, _)| marking.main.contains(&(*i as u8)))
         .filter(|(_, (g, m))| *g > 0 && m * 100 < g * COLOUR_PRESENT_PERCENT as usize)
         .map(|(i, _)| PALETTE[i].to_string())
         .collect();
@@ -2287,12 +2306,14 @@ mod tests {
     }
 
     #[test]
-    fn a_colour_big_on_the_grid_is_marked_but_half_points_ignore_it() {
+    fn a_colour_that_is_not_main_counts_in_the_score_only() {
         // Blur between two colours can cover this much: marked where it
         // is, but not a colour the flag has.
         let flag = banded(4 * W);
         let without = banded(0);
-        assert!(!marked_with(&["red", "white"], &flag, &without).correct);
+        let grade = marked_with(&["red", "white"], &flag, &without);
+        assert!(grade.correct && grade.missing_colours.is_empty());
+        assert!(grade.score_percent < 100);
         let swapped = grid(|x, _| if x < 0.5 { "red" } else { "white" });
         assert_eq!(
             marked_with(&["red", "white"], &flag, &swapped).credit,
@@ -2314,6 +2335,38 @@ mod tests {
             assert!(grade("ki").missing_colours.is_empty(), "{cells}");
             assert_eq!(grade("gr").missing_colours, ["yellow"], "{cells}");
         }
+    }
+
+    #[test]
+    fn emblems_with_no_outline_need_not_be_drawn() {
+        let emblems = [
+            ("bn", "red"),
+            ("kh", "white"),
+            ("ki", "yellow"),
+            ("sz", "white"),
+            ("sz", "black"),
+        ];
+        let plain = grid(|_, _| "green");
+        for (code, colour) in emblems {
+            let flag = with_first_cells(&plain, 4 * W, colour);
+            let main = ["green", colour].map(String::from).to_vec();
+            let grade = |code: &str| {
+                let (f, d, m) = (flag.clone(), plain.clone(), main.clone());
+                grade_freehand(code.into(), f, m, d, vec![], W as u32, H as u32)
+            };
+            assert!(grade(code).correct, "{code} {colour}");
+            assert_eq!(grade("gr").missing_colours, [colour], "{code}");
+        }
+    }
+
+    #[test]
+    fn a_repeated_colour_is_named_like_the_first() {
+        let red = [206, 17, 38, 255];
+        let white = [255, 255, 255, 255];
+        let clear = [255, 255, 255, 0];
+        let pixels = [red, red, clear, red, white, white, red].concat();
+        let (r, w) = (idx("red"), idx("white"));
+        assert_eq!(classify_pixels(pixels), [r, r, BLANK, r, w, w, r]);
     }
 
     #[test]

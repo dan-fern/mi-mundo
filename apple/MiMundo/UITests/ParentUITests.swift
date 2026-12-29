@@ -52,14 +52,17 @@ extension MiMundoUITests {
         let byApp = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Not right (the app)'")).firstMatch
         XCTAssertTrue(byApp.waitForExistence(timeout: patient), "The app's verdict is shown")
+        // Looking is enough: go back before giving a verdict.
+        tap(app.navigationBars["Flag drawings"].buttons.firstMatch)
+        XCTAssertTrue(app.buttons["Rewards"].waitForExistence(timeout: patient), "Parent home")
+        XCTAssertTrue(waiting.waitForNonExistence(timeout: patient), "Looked at, so no longer waiting")
+
+        tap(app.buttons["Flag drawings"])
         tap(app.buttons["Change the verdict for France"])
         tap(app.buttons["Mark right"])
         let byParent = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Right (you)'")).firstMatch
         XCTAssertTrue(byParent.waitForExistence(timeout: patient), "The parent's verdict replaces it")
-        tap(app.navigationBars["Flag drawings"].buttons.firstMatch)
-        XCTAssertTrue(app.buttons["Rewards"].waitForExistence(timeout: patient), "Parent home")
-        XCTAssertFalse(waiting.exists, "Looked at, so no longer waiting")
     }
 
     /// A bought reward waits at the top of parent home, and the screen it

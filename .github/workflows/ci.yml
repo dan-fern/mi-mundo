@@ -199,6 +199,7 @@ jobs:
       # Same path as a fresh clone: builds the XCFramework, bindings and the
       # Xcode project from scratch.
       - name: Build Rust core
+        id: core
         run: ./scripts/build-core.sh
 
       # One simulator, picked once: the newest iOS runtime's iPad mini (the
@@ -376,7 +377,7 @@ jobs:
       # showed up at install time. Too slow for every PR (it builds the Rust
       # core a second time).
       - name: Release build for a device (unsigned)
-        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ !cancelled() && steps.core.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: |
           xcodebuild build \
             -quiet \

@@ -110,7 +110,7 @@ def read_bmp(path):
 FLAG_COLOURS = {
     (189, 61, 68): "red", (222, 57, 8): "red", (165, 25, 49): "red",
     (255, 178, 13): "yellow", (254, 199, 74): "yellow", (211, 174, 59): "yellow", (207, 162, 55): "yellow", (208, 166, 80): "yellow",
-    (62, 94, 185): "blue", (58, 117, 196): "blue", (0, 115, 206): "blue",
+    (62, 94, 185): "blue", (58, 117, 196): "blue", (0, 115, 206): "blue", (0, 119, 139): "lightblue",
 }
 FLAG_COLOUR_TOLERANCE = 100
 
