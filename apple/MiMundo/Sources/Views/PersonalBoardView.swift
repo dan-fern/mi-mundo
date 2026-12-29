@@ -19,7 +19,9 @@ struct PersonalBoardView: View {
     @Query private var answers: [QuizAnswer]
     @Query private var visits: [Visit]
     @State private var speaker = CardSpeaker()
-    /// Loaded when the board opens: nobody can play while it's open.
+    /// Each drawn flag's share of a right answer. Loaded when the board opens,
+    /// like the tile below: nobody can play while it's open.
+    @State private var drawn: [UUID: Int]?
     @State private var versus: Versus.BoardTile?
 
     init(kid: Profile) {
@@ -32,8 +34,8 @@ struct PersonalBoardView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let atlas = atlasStore.atlas {
-                    content(atlas: atlas)
+                if let atlas = atlasStore.atlas, let drawn {
+                    content(atlas: atlas, drawn: drawn)
                 } else {
                     ProgressView()
                 }
@@ -50,11 +52,14 @@ struct PersonalBoardView: View {
         // portrait instead of one in a narrow form sheet.
         .presentationSizing(.page)
         .onDisappear { speaker.stop() }
-        .task { versus = Versus.boardTile(kidID: kid.id, in: context) }
+        .onAppear { drawn = QuizPlay.drawingCredits(for: answers, in: context) }
+        .task {
+            versus = Versus.boardTile(kidID: kid.id, in: context)
+        }
     }
 
-    private func content(atlas: Atlas) -> some View {
-        let board = Board.board(answers: answers, visitDays: visits.map(\.day),
+    private func content(atlas: Atlas, drawn: [UUID: Int]) -> some View {
+        let board = Board.board(answers: answers, drawn: drawn, visitDays: visits.map(\.day),
                                 today: clock.today, places: BoardPlaces(atlas: atlas))
         let names = CountryNames(atlas: atlas)
         return ScrollView {

@@ -20,6 +20,7 @@ pub mod results;
 pub mod review;
 pub mod rewards;
 pub mod scoring;
+pub mod standing;
 pub mod stats;
 pub mod versus;
 
@@ -49,7 +50,7 @@ pub use pin::{pin_lockout_seconds, pin_tries_left};
 pub use queue::{
     QueueState, queue_from_today, queue_initial_state, queue_max, queue_set_today, queue_today,
 };
-pub use quiz::quiz_stars;
+pub use quiz::{credit_stars, quiz_stars};
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};
 pub use results::{
     AnswerOutcome, CountryResult, ResultTally, answer_outcome, country_result, result_tally,
@@ -59,7 +60,10 @@ pub use rewards::{
     Purchase, RewardBalance, RewardForm, RewardLimits, reward_affordable, reward_balance,
     reward_balance_of, reward_form, reward_form_typed, reward_limits,
 };
-pub use scoring::{points_for_attempt, points_with_credit, points_with_help};
+pub use scoring::{
+    attempt_worth_quarters, points_for_attempt, points_with_credit, points_with_help,
+};
+pub use standing::{TryAnswer, is_missed, quiz_standing, standing_credit};
 pub use stats::{
     CountryStats, EarnedPoints, FlagHelp, HelpUse, KidStats, KindStats, Learning, LearningCounts,
     LearningQuestion, Mastery, MixUp, QuestionRound, RoundLabel, SpentPoints, StatsAnswer,

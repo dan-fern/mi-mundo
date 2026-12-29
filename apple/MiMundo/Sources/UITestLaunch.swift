@@ -45,7 +45,7 @@ enum UITestLaunch {
         guard args.contains(flag) else { return nil }
         // Each test launch starts afresh here too, like its store.
         UserDefaults.standard.removeObject(forKey: DrawingsLooked.key)
-        let schema = Schema(versionedSchema: SchemaV9.self)
+        let schema = Schema(versionedSchema: CurrentSchema.self)
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         // Never fall through to the real on-disk store while testing.
         guard let container = try? Persistence.open(schema, configuration) else {

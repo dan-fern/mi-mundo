@@ -318,6 +318,8 @@ struct FreehandResult: Equatable {
 struct FreehandPad: View {
     let country: AtlasCountry
     let spec: FlagOutlineSpec?
+    /// What the flag is worth, with and without the colour hint.
+    let points: FlagPoints
     /// The colour hint was shown for this question. Kept by the question,
     /// not the pad, so leaving the pad and coming back doesn't undo it.
     @Binding var colourHint: Bool
@@ -445,7 +447,7 @@ struct FreehandPad: View {
             Button("Show colours") { colourHint = true }
             Button("Not now", role: .cancel) {}
         } message: {
-            Text("It costs a quarter of the points for this flag.")
+            Text(points.hintQuestion)
         }
         .onChange(of: colourHint, initial: true) { _, shown in
             if shown, hintColours.isEmpty, let asset = country.flagAsset {
@@ -640,9 +642,10 @@ struct FreehandPad: View {
         ToolButton(title: colourHint ? "Colours shown" : "Show colours", symbol: "paintpalette.fill",
                    on: colourHint) { confirmingHint = true }
             .disabled(colourHint)
-            .accessibilityHint("Marks the flag's colours in the paint box. Costs a quarter of the points.")
+            .accessibilityHint(colourHint ? "The flag's colours are marked in the paint box."
+                : "Marks the flag's colours in the paint box: \(points.hintNote).")
         if !colourHint {
-            Text("costs ¼ of the points")
+            Text(points.hintNote)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -732,11 +735,12 @@ enum StrayTapGuard {
 }
 
 /// The question card's part for a flag drawing: start drawing, or the help
-/// (pick from four, half points), and afterwards the drawing beside the
+/// (pick from four, for fewer points), and afterwards the drawing beside the
 /// real flag.
 struct FreehandPanel: View {
     let country: AtlasCountry
     let result: FreehandResult?
+    let points: FlagPoints
     let onStart: () -> Void
     let onUseChoices: () -> Void
 
@@ -775,24 +779,29 @@ struct FreehandPanel: View {
         } else {
             VStack(spacing: 12) {
                 Button(action: onStart) {
-                    Label("Start drawing", systemImage: "pencil.and.scribble")
-                        .font(.title3.bold())
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                    VStack(spacing: 2) {
+                        Label("Start drawing", systemImage: "pencil.and.scribble")
+                            .font(.title3.bold())
+                        if let words = points.drawWords { Text(words).font(.footnote) }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
                 }
+                .accessibilityLabel("Start drawing")
+                .accessibilityValue(points.drawWords ?? "")
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
                 Button(action: guarded(onUseChoices)) {
                     VStack(spacing: 2) {
                         Label("Pick it from four instead", systemImage: "square.grid.2x2")
                             .font(.title3.bold())
-                        Text("half points")
-                            .font(.footnote)
+                        if let words = points.pickWords { Text(words).font(.footnote) }
                     }
                     .frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.roundedRectangle(radius: 16))
-                .accessibilityLabel("Pick it from four instead, half points")
+                .accessibilityLabel("Pick it from four instead")
+                .accessibilityValue(points.pickWords ?? "")
             }
             .task(id: country.id) { shownAt = .now }
         }

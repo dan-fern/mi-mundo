@@ -104,8 +104,27 @@ Age-agnostic — fun for a young child, still useful for an adult.
   (listed first: Pretoria, Mbabane, Malabo, La Paz). Every button and the
   question can be read aloud. **One try per question:** the right answer
   is then shown either way, and a miss earns nothing; to do better, retake
-  the quiz (§3.4). Retakes are the practice: there is no separate "try your
-  misses again" round (Dan's decision).
+  the quiz or try the missed ones (§3.4).
+- **"Try the missed ones"** (owner's decisions, 28 Dec 2026; this replaces
+  the earlier one, that there is no separate round for misses): when
+  anything isn't fully right, the end screen has a button for a try of only
+  those questions, "so close" flags included.
+  - It is the quiz's next try: it uses that try up, and earns its value (¾,
+    ½, then just for fun). The button shows the coins.
+  - The end screen then shows **the whole quiz as it now stands**, with
+    stars to match, so the stars can go up. The points shown are only what
+    this try won. The map shows the rest of the quiz as done throughout.
+  - As it stands means each question's latest result, except that a "so
+    close" flag that comes out worse **keeps the better result**. A try at
+    the whole quiz starts afresh (`quiz_standing` in core/src/standing.rs).
+  - Left part-way, it carries on with the same questions. "Play again" on
+    the home button is always the whole quiz.
+  - Once today's quiz has changed (11 pm), it's too late: the end screen
+    says so and stays.
+  - If nothing came out better, the end screen says "Good try! Those are
+    tricky ones." whatever the stars, which are the whole quiz's.
+  - For kids who can't read yet: once they've used a speaker button, the end
+    screen also reads out the stars and what the orange button does.
 - **The four buttons** (owner's decision, Dec 2026; built, `question_choices`
   in core/src/choices.rs): in every multiple-choice question, flags picked
   from four included, the right answer, **two neighbours and one random pick
@@ -165,11 +184,32 @@ Age-agnostic — fun for a young child, still useful for an adult.
   land fills a twentieth of the open map with room for its name (Russia, seen
   from Estonia). Next goes back to the view the kid had. With Reduce Motion
   both moves are jumps.
+- **A right answer gets a cheer** (owner's decisions, Dec 2026): one of
+  "Yes!", "You got it!", "Super!", "Hooray!", "Well done!" and "Nice one!"
+  (never the same twice in a row), the fact ("That's Egypt.") and the points,
+  on a green panel with a one-second burst of sparkles (none with Reduce
+  Motion). No sound. The card keeps room for the verdict from the start, so
+  nothing moves when the answer is checked, unless that would make it scroll
+  (large text); a drawn flag's card still changes.
+- **What to do** (owner's decision, Dec 2026): each new sitting opens with
+  "Tap a country with a blue line to start", until the kid picks a country.
+  After 8 seconds with nothing touched and no question open, "Tap a country
+  with a blue line, or tap 'Find one for me'" shows and that button gets a
+  yellow ring.
+  Both have a read-aloud button.
+- **The app speaks by itself** (verdicts, the reminder) only once the player
+  has used a read-aloud button in that sitting: speech plays even on silent.
 - **"Find one for me"** jumps to a country still to do, for tiny islands
   and city states that are hard to find or tap.
 - A quiz left part-way **carries on** where it stopped when reopened the
   same day. Finishing shows stars (three for 90% right, two for 60%, one
   for anything right), how many were right and the points earned.
+- **A "so close" flag counts towards the stars by its share** (owner's
+  decision, 28 Dec 2026): a mirror image as ¾ of a right answer, the right
+  colours as ½. So 2 right and a mirror image is 91.7%, three stars. The
+  kid's board uses the same rule (§3.6; `credit_stars` in core/src/quiz.rs).
+  "So close" still has its own count ("2 right · 1 so close"), and parent
+  stats stay strict (§5.2).
 - Kids open today's quiz from their top bar; parents from parent home.
 - **Every answer is confirmed** (beta feedback, Nov 2026: stray taps were
   answering): tapping a name, capital, language or flag only selects it (outlined);
@@ -224,16 +264,21 @@ of its picture at full size, so a thin band that blurs away on the grid
 still counts. (Kiribati's sun is hinted but needn't be drawn.) The rule for
 flags of many thin stripes applies to Greece, Liberia, Malaysia, Uganda,
 Uruguay, the US and Zimbabwe only. The help is "Pick it from four instead", a
-button as big as "Start drawing" with "half points" in small print under it.
+button as big as "Start drawing". Under each is what it can earn on this try,
+in points ("up to 15 points", "7 points"; nothing on a just-for-fun try).
 
 **Colour hint** (owner's request, Nov 2026): a "Show colours" tool on the
-pad, next to "Add outline", with "costs ¼ of the points" beside it. It asks
-first ("Show the flag's colours? It costs a quarter of the points for this
-flag."). Once shown, the flag's main colours (6% of the flag or more, so
-small details aren't given away) get a star in the
+pad, next to "Add outline", with "then up to 11 points" beside it. It asks
+first ("Show the flag's colours? This flag will then be worth up to 11
+points, not 15."). Once shown, the flag's main colours (6% of the flag or
+more, so small details aren't given away) get a star in the
 paint box and the other colours fade; they can all still be used. It can't
 be hidden again, and it stays used for that question if the kid leaves the
-pad and comes back, or picks the flag from four instead. The drawing
+pad and comes back, or picks the flag from four instead. It also stays used
+for the rest of that try if the kid stops the quiz or the app closes before
+answering (owner's decision, Dec 2026: stopping and reopening used to give
+the full points back); the next try starts without it. It's saved as the
+colours are shown, and so is having had the tracing outline. The drawing
 remembers it (`FlagSketch.colourHint`), so parent review rescores with it.
 The main colours come from the Rust core (`flag_main_colours`).
 
@@ -276,9 +321,16 @@ Grading:
 
 (Owner's change, Nov 2026; it was full, ½, ¼.)
 
+**Kids never see a fraction** (owner's decision, Dec 2026). What a try is
+worth shows as coins out of four on their home button and end screen (4, 3,
+2, then "Just for fun"; `attempt_worth_quarters` in core/src/scoring.rs), and
+in words for VoiceOver ("most of the points"). Flag help shows real points
+(§3.3). Parent screens keep the fractions.
+
 - An **attempt is one quiz sitting**. Every question is scored again on each
   retake, including ones already answered correctly. The extra points from
-  retakes are intended; the parent prices rewards to offset them.
+  retakes are intended; the parent prices rewards to offset them. Trying
+  the missed ones (§3.2) is an attempt too, but asks and scores only those.
 - Attempts are counted **per time the quiz comes up** in the queue (§5.4):
   when a quiz comes back around, its attempts reset to the 1st (full points).
 - Flag multiple choice halves the points for that attempt, on top of the
@@ -337,10 +389,11 @@ core/src/board.rs):
   red 0.
 - **Strongest** is first-try accuracy: only answers from the first sitting
   each time a quiz comes up (a retake comes straight after the first try).
-  A nearly right drawn flag (part credit) isn't right, as for the stars. A
-  country ranks after 3 such answers, a continent after 6 from at least 2
+  A nearly right drawn flag counts by its share (¾ or ½), as for the end
+  screen's stars. A country ranks after 3 such answers, a continent after 6 from at least 2
   countries; the board shows the top 5 countries and top 3 continents with
-  1–3 stars (§3.2's 90% / 60%), and only places with something right.
+  1–3 stars (§3.2's 90% / 60%), and only places with something right
+  or nearly.
   Kids see stars, never percentages.
 - **Most improved** compares first tries in the last 30 game days with the
   30 before, needing at least 3 answers in each. For each of area (the
@@ -497,8 +550,8 @@ core/src/stats.rs):
   each time the quiz came up). Each question counts once each time the quiz
   comes up, however many retakes. A country needs 3 answers, a region 6 from
   at least 2 countries. Question types are shown as plain counts, unlabelled.
-- **Right** is as on the board (§3.6): part credit isn't right and is shown
-  as "so close"; a flag picked from four counts as right.
+- **Right** is strict, unlike the kid's stars: part credit isn't right and is
+  shown as "so close"; a flag picked from four counts as right.
 - **Mix-ups:** two countries confused at least twice, either way round,
   across names, capitals and flags picked from four, on **any** try. Drawn
   flags are left out: a drawing doesn't say which flag was meant. So are
@@ -626,7 +679,7 @@ How the v0.4 features fit the on-device data (SwiftData, versioned schema):
 | `Profile` | role (parent/child), name, avatar, PIN, archivedAt | Already exists; multiple parents need no schema change. |
 | `QuizSet` | id, title, country codes, question types, point values, position, createdBy, removedAt | One quiz in the family queue (max 20), ordered by position. Removing it sets `removedAt` so old attempts can still name it. (Built; there is no separate `QueueEntry`.) |
 | `QueueRecord` | current quiz, position, run number, day last checked, attempted by a kid, started by anyone | Single record mirroring the Rust core's `QueueState`. At a new game day it advances only if at least one kid attempted it; each advance starts a new run. The "today's quiz" rule lives in the Rust core (`core/src/queue.rs`) so it's unit-tested. (Built.) |
-| `QuizAttempt` | id, profileID, role, quizSetID, run number, game day, attempt number, started/finished | One quiz sitting by anyone, kid or parent. Attempt numbers count within a run, so they reset when a quiz comes back around. An unfinished sitting is resumed, not replaced. (Built.) |
+| `QuizAttempt` | id, profileID, role, quizSetID, run number, game day, attempt number, started/finished, questions asked (empty for the whole quiz; the question count and perfect score cover only these), flags whose colours or outline were shown | One quiz sitting by anyone, kid or parent. Attempt numbers count within a run, so they reset when a quiz comes back around. An unfinished sitting is resumed, not replaced. (Built.) |
 | `QuizAnswer` | attemptID, profileID, country, question type, chosen and correct answer, correct, base points, attempt number, multiple choice, flag help shown (outline, colours), points awarded | Scoring inputs stored per answer (§5.3). A kid's first answer marks today's quiz as attempted, which lets the queue move on. (Built.) |
 
 Kid-vs-grown-up comparisons are then a query: first `Attempt` per profile

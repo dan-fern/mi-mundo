@@ -42,16 +42,16 @@ enum Board {
     static func visits(of kidID: UUID) -> Predicate<Visit> { #Predicate { $0.childID == kidID } }
 
     /// A kid's answers as `BoardAnswer` records for `personal_board`.
-    /// Right or not is the answer's own, which a parent's verdict on a drawn
-    /// flag updates; a nearly right drawing's part credit is in its points.
-    /// So the board needs no drawings (and doesn't load their strokes).
-    static func records(answers: [QuizAnswer], places: BoardPlaces) -> [BoardAnswer] {
+    /// A nearly right drawing counts by its share, which is the drawing's
+    /// (`drawn`, from `QuizPlay.drawingCredits`): the answer itself only
+    /// keeps right or not, and its points.
+    static func records(answers: [QuizAnswer], drawn: [UUID: Int], places: BoardPlaces) -> [BoardAnswer] {
         answers.map { answer in
             BoardAnswer(
                 countryId: answer.countryID,
                 area: places.area[answer.countryID] ?? "",
                 continent: places.continent[answer.countryID] ?? "",
-                right: answer.correct,
+                creditPercent: UInt32(clamping: QuizPlay.credit(of: answer, drawn: drawn)),
                 attemptNumber: UInt32(clamping: max(answer.attemptNumber, 0)),
                 points: Int64(answer.pointsAwarded),
                 answeredAt: Int64(answer.answeredAt.timeIntervalSince1970.rounded(.down)))
@@ -59,9 +59,9 @@ enum Board {
     }
 
     /// A kid's board: calls `personal_board` (core/src/board.rs).
-    static func board(answers: [QuizAnswer], visitDays: [Int32], today: Int32,
+    static func board(answers: [QuizAnswer], drawn: [UUID: Int], visitDays: [Int32], today: Int32,
                       places: BoardPlaces) -> PersonalBoard {
-        personalBoard(answers: records(answers: answers, places: places), visitDays: visitDays, today: today)
+        personalBoard(answers: records(answers: answers, drawn: drawn, places: places), visitDays: visitDays, today: today)
     }
 }
 

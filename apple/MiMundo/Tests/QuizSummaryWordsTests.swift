@@ -19,10 +19,22 @@ final class QuizSummaryWordsTests: XCTestCase {
     }
 
     func testTheWorthLineExplainsThePoints() {
-        XCTAssertEqual(QuizWorth.note(forAttempt: 1), "This was your first try, so your answers earned full points.")
-        XCTAssertTrue(QuizWorth.note(forAttempt: 2).contains("three quarters"))
-        XCTAssertTrue(QuizWorth.note(forAttempt: 3).contains("half points"))
-        XCTAssertTrue(QuizWorth.note(forAttempt: 4).contains("no points"))
+        XCTAssertEqual(QuizWorth.note(forAttempt: 1), "First try: worth all the points.")
+        XCTAssertEqual(QuizWorth.note(forAttempt: 2), "Second try: worth most of the points.")
+        XCTAssertEqual(QuizWorth.note(forAttempt: 3), "Third try: worth half of the points.")
+        XCTAssertEqual(QuizWorth.note(forAttempt: 4), "Just for fun: no points this time.")
         XCTAssertEqual(QuizSummaryWords.seeMap, "See my map")
+    }
+
+    func testATryIsWorthCoinsSaidInPlainWords() {
+        XCTAssertEqual((1...4).map { QuizWorth.coins(forAttempt: $0) }, [4, 3, 2, 0])
+        XCTAssertEqual((1...4).map { QuizWorth.spoken(forAttempt: $0) },
+                       ["Worth all the points", "Worth most of the points", "Worth half of the points",
+                        "Just for fun, no points"])
+    }
+
+    func testAGrownUpsButtonStillHasItsFraction() {
+        XCTAssertEqual((1...4).map { QuizWorth.short(forAttempt: $0) },
+                       ["Full points", "¾ points", "Half points", "Just for fun"])
     }
 }
