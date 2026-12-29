@@ -680,8 +680,8 @@ final class MiMundoUITests: XCTestCase {
         return app
     }
 
-    private func turn(_ app: XCUIApplication, to orientation: UIDeviceOrientation,
-                      file: StaticString = #filePath, line: UInt = #line) {
+    func turn(_ app: XCUIApplication, to orientation: UIDeviceOrientation,
+              file: StaticString = #filePath, line: UInt = #line) {
         XCUIDevice.shared.orientation = orientation
         let deadline = Date.now.addingTimeInterval(patient)
         var turned = false
