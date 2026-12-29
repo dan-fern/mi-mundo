@@ -2,7 +2,7 @@ import Foundation
 import MiMundoCore
 import SwiftData
 
-extension SchemaV9 {
+extension SchemaV11 {
     /// One quiz in the family queue (requirements §5.4): a set of countries,
     /// which questions to ask about each, and what they're worth.
     ///
@@ -28,6 +28,10 @@ extension SchemaV9 {
         var createdBy: UUID?
         var createdAt: Date
         var removedAt: Date?
+        /// Leaves the queue once it's been played (practice suggestions,
+        /// §5.1), instead of coming round again. When is the Rust core's
+        /// `queue_step`.
+        var playsOnce: Bool = false
 
         init(draft: QuizDraft, position: Int, createdBy: UUID?, createdAt: Date = .now) {
             self.id = UUID()
@@ -44,6 +48,7 @@ extension SchemaV9 {
             self.position = position
             self.createdBy = createdBy
             self.createdAt = createdAt
+            self.playsOnce = draft.playsOnce
         }
 
         func apply(_ draft: QuizDraft) {
@@ -57,6 +62,7 @@ extension SchemaV9 {
             capitalPoints = draft.capitalPoints
             languagePoints = draft.languagePoints
             flagPoints = draft.flagPoints
+            playsOnce = draft.playsOnce
         }
     }
 }
@@ -113,6 +119,12 @@ struct QuizDraft: Equatable {
     var capitalPoints = 10
     var languagePoints = 5
     var flagPoints = 15
+    /// Leaves the queue once it's been played. Off unless a parent turns it
+    /// on or it's a practice suggestion (§5.1).
+    var playsOnce = false
+    /// Goes right after today's quiz when it's added, not at the end. Not
+    /// saved: later it's just where the quiz is in the queue.
+    var playsNext = false
 
     static let pointsRange = 0...100
 
@@ -147,6 +159,7 @@ struct QuizDraft: Equatable {
         capitalPoints = quiz.capitalPoints
         languagePoints = quiz.languagePoints
         flagPoints = quiz.flagPoints
+        playsOnce = quiz.playsOnce
     }
 
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespaces) }
@@ -234,7 +247,14 @@ enum QuizQueue {
             return nil
         }
         let before = record.state
-        var after = queueToday(state: before, queue: quizzes.map(\.id.uuidString), today: today)
+        let step = queueStep(state: before, queue: quizzes.map(\.id.uuidString),
+                             once: quizzes.filter(\.playsOnce).map(\.id.uuidString), today: today)
+        var after = step.state
+        // Played once, and the queue has moved on: out it goes, in the same
+        // save. Like any removed quiz it keeps its row, for the history.
+        if let leaves = step.leaves {
+            quizzes.first { $0.id.uuidString == leaves }?.removedAt = now
+        }
         // Once a kid has answered in this run, today's quiz stays locked for
         // the whole run, even on later days (the core lifts `started` each
         // new day): editing it would change the questions between sittings
@@ -292,7 +312,8 @@ enum QuizQueue {
     @MainActor
     @discardableResult
     static func edit(_ quiz: QuizSet, to draft: QuizDraft, in context: ModelContext, now: Date = .now) -> Bool {
-        guard !isLocked(quiz, in: context, now: now) else { return false }
+        // Or left the queue: its row is history now.
+        guard !isLocked(quiz, in: context, now: now), quiz.removedAt == nil else { return false }
         quiz.apply(draft)
         return context.saveOrRollback("edit quiz")
     }
@@ -316,17 +337,48 @@ enum QuizQueue {
         }
     }
 
-    /// Adds a quiz at the end of the queue. Returns false if the queue is full.
+    /// Adds a quiz: at the end of the queue, or right after today's if the
+    /// draft says so. Returns false if the queue is full.
     @MainActor
     @discardableResult
     static func add(_ draft: QuizDraft, by parent: Profile?, in context: ModelContext, now: Date = .now) -> Bool {
+        // First: "right after today's" needs today's, and a quiz that was
+        // played once may have left a place free.
+        refresh(in: context, now: now)
         let quizzes = quizzes(in: context)
         guard quizzes.count < Int(queueMax()) else { return false }
         let position = (quizzes.map(\.position).max() ?? -1) + 1
-        context.insert(QuizSet(draft: draft, position: position, createdBy: parent?.id))
+        let quiz = QuizSet(draft: draft, position: position, createdBy: parent?.id)
+        context.insert(quiz)
+        if draft.playsNext { putNext(quiz, among: quizzes, in: context) }
         guard context.saveOrRollback("add quiz") else { return false }
         refresh(in: context, now: now)
         return true
+    }
+
+    /// Moves a queued quiz right after today's. Today's own stays put.
+    @MainActor
+    @discardableResult
+    static func playNext(_ quiz: QuizSet, in context: ModelContext, now: Date = .now) -> Bool {
+        refresh(in: context, now: now)
+        // It may have left the queue just now, or on another screen.
+        guard quiz.removedAt == nil else { return false }
+        putNext(quiz, among: quizzes(in: context), in: context)
+        guard context.saveOrRollback("play quiz next") else { return false }
+        refresh(in: context, now: now)
+        return true
+    }
+
+    /// The order is the Rust core's `queue_play_next`. Doesn't save.
+    @MainActor
+    private static func putNext(_ quiz: QuizSet, among quizzes: [QuizSet], in context: ModelContext) {
+        let current = (try? context.fetch(FetchDescriptor<QueueRecord>()).first)?.currentQuizID
+        let order = queuePlayNext(queue: quizzes.map(\.id.uuidString), current: current?.uuidString,
+                                  id: quiz.id.uuidString)
+        let place = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
+        for each in quizzes + [quiz] {
+            if let index = place[each.id.uuidString], each.position != index { each.position = index }
+        }
     }
 
     /// Refused (false) for today's quiz once a kid has answered in it, like

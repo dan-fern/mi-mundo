@@ -6,7 +6,11 @@
 //! current one, so a missed day never skips a quiz. Each time a quiz comes
 //! up is a new *run* (attempts reset; see `scoring`).
 //!
-//! Swift stores the [`QueueState`] and calls [`queue_today`] whenever the
+//! A quiz can be *played once* (practice suggestions, §5.1): when the queue
+//! moves on from it, it leaves the queue. As the queue only moves on once a
+//! kid has played, any kid's play counts.
+//!
+//! Swift stores the [`QueueState`] and calls [`queue_step`] whenever the
 //! app comes to the front or the queue is edited; the call is idempotent.
 
 /// Most quizzes the queue holds.
@@ -66,7 +70,8 @@ pub fn queue_initial_state(today: i32) -> QueueState {
 /// - The clock went backwards (someone corrected a clock that was set
 ///   ahead): nothing moves on, but the state takes the earlier day, so the
 ///   queue isn't stuck until real time catches up with the wrong date.
-#[uniffi::export]
+///
+/// Knows nothing of quizzes played once: the app calls [`queue_step`].
 pub fn queue_today(state: QueueState, queue: Vec<String>, today: i32) -> QueueState {
     let len = queue.len() as u32;
     let new_day = today > state.day;
@@ -115,6 +120,66 @@ pub fn queue_today(state: QueueState, queue: Vec<String>, today: i32) -> QueueSt
     }
 }
 
+/// The queue brought up to date.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QueueStep {
+    pub state: QueueState,
+    /// The played-once quiz the queue just moved on from: it must be taken
+    /// out of the queue. `state` already counts without it.
+    pub leaves: Option<String>,
+}
+
+/// [`queue_today`], with quizzes that are played once: those in `once`
+/// leave the queue when it moves on from them, and the quiz after them comes
+/// up. If it was the only one, there is no quiz until one is added.
+#[uniffi::export]
+pub fn queue_step(
+    state: QueueState,
+    queue: Vec<String>,
+    once: Vec<String>,
+    today: i32,
+) -> QueueStep {
+    let moves_on = today > state.day && state.attempted_by_kid;
+    let leaving = state
+        .current
+        .as_ref()
+        .filter(|id| moves_on && once.contains(id))
+        .and_then(|id| queue.iter().position(|q| q == id));
+    let Some(index) = leaving else {
+        return QueueStep {
+            state: queue_today(state, queue, today),
+            leaves: None,
+        };
+    };
+    let mut rest = queue;
+    let left = rest.remove(index);
+    // As if a parent had removed it: what follows it takes its place.
+    let removed = QueueState {
+        position: index as u32,
+        ..state
+    };
+    QueueStep {
+        state: queue_today(removed, rest, today),
+        leaves: Some(left),
+    }
+}
+
+/// The queue with `id` right after today's quiz (practice suggestions,
+/// §5.1), whether it was in the queue or is being added. Today's quiz
+/// itself stays where it is; with no quiz today, `id` goes first.
+#[uniffi::export]
+pub fn queue_play_next(queue: Vec<String>, current: Option<String>, id: String) -> Vec<String> {
+    if current.as_ref() == Some(&id) {
+        return queue;
+    }
+    let mut order: Vec<String> = queue.into_iter().filter(|q| *q != id).collect();
+    let after_today = current
+        .and_then(|today| order.iter().position(|q| *q == today))
+        .map_or(0, |index| index + 1);
+    order.insert(after_today, id);
+    order
+}
+
 /// The queue as a cycle starting from today's quiz: today's first, then the
 /// ones that follow it, wrapping around. With no current quiz (or one not
 /// in the queue) the queue is returned as is.
@@ -157,6 +222,198 @@ pub fn queue_set_today(state: QueueState, queue: Vec<String>, id: String) -> Que
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    /// Today's quiz is `current`, last brought up to date on day 10.
+    fn on_day_10(current: &str, position: u32, attempted: bool) -> QueueState {
+        QueueState {
+            current: Some(current.into()),
+            position,
+            run: 4,
+            day: 10,
+            attempted_by_kid: attempted,
+            started: attempted,
+        }
+    }
+
+    #[test]
+    fn a_played_once_quiz_leaves_when_the_queue_moves_on() {
+        let queue = ids(&["a", "b", "c"]);
+        let step = queue_step(on_day_10("b", 1, true), queue.clone(), ids(&["b"]), 11);
+        assert_eq!(step.leaves.as_deref(), Some("b"));
+        let expected = QueueState {
+            current: Some("c".into()),
+            position: 1, // where "c" is without "b"
+            run: 5,
+            day: 11,
+            attempted_by_kid: false,
+            started: false,
+        };
+        assert_eq!(step.state, expected.clone());
+        // With it gone, nothing more happens that day.
+        let again = queue_step(step.state, ids(&["a", "c"]), vec![], 11);
+        assert_eq!(again.state, expected);
+        assert_eq!(again.leaves, None);
+        // The last in the queue: back to the top.
+        let step = queue_step(on_day_10("c", 2, true), queue, ids(&["c"]), 11);
+        assert_eq!(step.leaves.as_deref(), Some("c"));
+        assert_eq!(step.state.current.as_deref(), Some("a"));
+        assert_eq!(step.state.position, 0);
+    }
+
+    #[test]
+    fn a_played_once_quiz_stays_until_a_kid_has_played_and_the_day_is_over() {
+        let queue = ids(&["a", "b"]);
+        let once = ids(&["a"]);
+        for (attempted, day) in [(false, 11), (false, 10), (true, 10), (true, 9)] {
+            let state = on_day_10("a", 0, attempted);
+            let step = queue_step(state.clone(), queue.clone(), once.clone(), day);
+            assert_eq!(step.leaves, None, "attempted {attempted}, day {day}");
+            assert_eq!(step.state, queue_today(state, queue.clone(), day));
+            assert_eq!(step.state.current.as_deref(), Some("a"));
+        }
+        // Another quiz being played once doesn't matter to today's.
+        let step = queue_step(on_day_10("b", 1, true), queue, once, 11);
+        assert_eq!(step.leaves, None);
+        assert_eq!(step.state.current.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn the_only_quiz_leaving_leaves_no_quiz() {
+        let step = queue_step(on_day_10("a", 0, true), ids(&["a"]), ids(&["a"]), 11);
+        assert_eq!(step.leaves.as_deref(), Some("a"));
+        assert_eq!(step.state.current, None);
+        assert_eq!((step.state.position, step.state.day), (0, 11));
+        // A quiz added later comes up as a new run.
+        let next = queue_step(step.state, ids(&["z"]), vec![], 11).state;
+        assert_eq!((next.current.as_deref(), next.run), (Some("z"), 5));
+    }
+
+    #[test]
+    fn what_follows_a_leaving_quiz_goes_by_where_it_is_now() {
+        // "a" was first when last seen; the queue has been reordered since.
+        let step = queue_step(
+            on_day_10("a", 0, true),
+            ids(&["b", "a", "c"]),
+            ids(&["a"]),
+            11,
+        );
+        assert_eq!(step.leaves.as_deref(), Some("a"));
+        assert_eq!(step.state.current.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn play_next_puts_a_quiz_right_after_todays() {
+        let queue = ids(&["a", "b", "c", "d"]);
+        let next = |current: Option<&str>, id: &str| {
+            queue_play_next(queue.clone(), current.map(Into::into), id.into())
+        };
+        assert_eq!(next(Some("b"), "new"), ids(&["a", "b", "new", "c", "d"]));
+        assert_eq!(next(Some("b"), "d"), ids(&["a", "b", "d", "c"]));
+        assert_eq!(next(Some("d"), "a"), ids(&["b", "c", "d", "a"]));
+        assert_eq!(next(Some("b"), "b"), queue);
+        assert_eq!(next(None, "c"), ids(&["c", "a", "b", "d"]));
+        assert_eq!(queue_play_next(vec![], None, "new".into()), ids(&["new"]));
+    }
+
+    /// Practice quizzes in a full queue come up once each, in their place;
+    /// the rest go on cycling.
+    #[test]
+    fn a_full_queue_sheds_its_played_once_quizzes_as_they_are_played() {
+        let mut queue: Vec<String> = (0..QUEUE_MAX).map(|i| i.to_string()).collect();
+        // Every other one, the first and the last of the queue among them.
+        let once: Vec<String> = [0, 2, 4, 6, 8, 11, 13, 15, 17, 19]
+            .map(|i| i.to_string())
+            .to_vec();
+        let kept = [1, 3, 5, 7, 9, 10, 12, 14, 16, 18].map(|i| i.to_string());
+        let mut state = queue_today(queue_initial_state(0), queue.clone(), 0);
+        let mut seen = vec![state.current.clone().unwrap()];
+        for day in 1..40 {
+            state.attempted_by_kid = true;
+            let step = queue_step(state, queue.clone(), once.clone(), day);
+            queue.retain(|q| Some(q) != step.leaves.as_ref());
+            state = step.state;
+            let current = state.current.clone().unwrap();
+            assert_eq!(queue.get(state.position as usize), Some(&current));
+            seen.push(current);
+        }
+        let mut expected: Vec<String> = (0..QUEUE_MAX).map(|i| i.to_string()).collect();
+        expected.extend(kept.iter().cycle().take(20).cloned());
+        assert_eq!(seen, expected);
+        assert_eq!(queue, kept);
+    }
+
+    /// The day it was played isn't over while the clock is behind; once it
+    /// runs on, the quiz leaves.
+    #[test]
+    fn a_clock_set_back_keeps_a_played_once_quiz_until_a_day_passes() {
+        let (queue, once) = (ids(&["a", "b"]), ids(&["a"]));
+        let back = queue_step(on_day_10("a", 0, true), queue.clone(), once.clone(), 3);
+        assert_eq!(back.leaves, None);
+        assert_eq!((back.state.day, back.state.run), (3, 4));
+        let next = queue_step(back.state, queue, once, 4);
+        assert_eq!(next.leaves.as_deref(), Some("a"));
+        assert_eq!(next.state.current.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn todays_quiz_missing_from_the_queue_takes_nothing_out() {
+        let queue = ids(&["a", "b", "c"]);
+        let state = on_day_10("gone", 1, true);
+        let step = queue_step(state.clone(), queue.clone(), ids(&["gone", "b"]), 11);
+        assert_eq!(step.leaves, None);
+        assert_eq!(step.state, queue_today(state, queue.clone(), 11));
+        assert_eq!(current(&step.state), Some("b"));
+        let gone = Some("gone".to_string());
+        assert_eq!(
+            queue_play_next(queue.clone(), gone.clone(), "c".into()),
+            ids(&["c", "a", "b"])
+        );
+        assert_eq!(queue_from_today(queue.clone(), gone), queue);
+    }
+
+    proptest! {
+        /// `id` ends up right after today's, and nothing else changes places.
+        #[test]
+        fn play_next_only_moves_the_one_quiz(len in 1usize..=20, at in 0usize..20, pick in 0usize..21) {
+            let queue: Vec<String> = (0..len).map(|i| i.to_string()).collect();
+            let (today, id) = ((at % len).to_string(), pick.to_string());
+            let next = queue_play_next(queue.clone(), Some(today.clone()), id.clone());
+            if id == today {
+                prop_assert_eq!(next, queue);
+            } else {
+                let after = queue_from_today(next.clone(), Some(today.clone()));
+                prop_assert_eq!(&after[..2], &[today, id.clone()]);
+                let others = |q: &[String]| -> Vec<String> {
+                    q.iter().filter(|q| **q != id).cloned().collect()
+                };
+                prop_assert_eq!(others(&next), others(&queue));
+                prop_assert_eq!(next.len(), others(&queue).len() + 1);
+            }
+        }
+
+        /// Without a played-once quiz due to leave, it's `queue_today`; with
+        /// one, exactly it leaves and the quiz that followed it is next.
+        #[test]
+        fn a_step_only_ever_takes_out_todays_played_once_quiz(
+            len in 1usize..8, at in 0usize..8, once in proptest::collection::vec(any::<bool>(), 8),
+            attempted: bool, days in 0i32..3,
+        ) {
+            let at = at % len;
+            let queue: Vec<String> = (0..len).map(|i| i.to_string()).collect();
+            let once_ids: Vec<String> = (0..len).filter(|i| once[*i]).map(|i| i.to_string()).collect();
+            let state = on_day_10(&at.to_string(), at as u32, attempted);
+            let step = queue_step(state.clone(), queue.clone(), once_ids, 10 + days);
+            let plain = queue_today(state, queue, 10 + days);
+            if attempted && days > 0 && once[at] {
+                prop_assert_eq!(step.leaves, Some(at.to_string()));
+                let next = (len > 1).then(|| ((at + 1) % len).to_string());
+                prop_assert_eq!(step.state.current, next);
+            } else {
+                prop_assert_eq!(step.leaves, None);
+                prop_assert_eq!(step.state, plain);
+            }
+        }
+    }
 
     /// A queue of three played through the two DST nights: a kid attempts
     /// each day's quiz, and the queue moves on exactly once per 11 pm boundary

@@ -421,13 +421,13 @@ struct Try {
 /// One question's tries in one round, in order. Never empty, and it starts
 /// with the first sitting.
 #[derive(Debug, Clone)]
-struct Round {
+pub(crate) struct Round {
     tries: Vec<Try>,
     stick: Stick,
 }
 
 impl Round {
-    fn first(&self) -> TryMark {
+    pub(crate) fn first(&self) -> TryMark {
         self.tries[0].mark
     }
 
@@ -435,11 +435,11 @@ impl Round {
         self.tries[self.tries.len() - 1].mark
     }
 
-    fn day(&self) -> i32 {
+    pub(crate) fn day(&self) -> i32 {
         self.tries[0].day
     }
 
-    fn last_day(&self) -> i32 {
+    pub(crate) fn last_day(&self) -> i32 {
         self.tries[self.tries.len() - 1].day
     }
 
@@ -464,7 +464,7 @@ impl Round {
         }
     }
 
-    fn picked_up(&self) -> bool {
+    pub(crate) fn picked_up(&self) -> bool {
         matches!(self.label(), RoundLabel::PickedUp { .. })
     }
 
@@ -479,10 +479,10 @@ impl Round {
 }
 
 /// A country and the place of the kind of question in [`KINDS`].
-type QuestionKey<'a> = (&'a str, usize);
+pub(crate) type QuestionKey<'a> = (&'a str, usize);
 
 /// The kinds of question, in the order a quiz asks them.
-const KINDS: [AskedAbout; 4] = [
+pub(crate) const KINDS: [AskedAbout; 4] = [
     AskedAbout::Name,
     AskedAbout::Capital,
     AskedAbout::Language,
@@ -511,7 +511,7 @@ fn mark(answer: &StatsAnswer) -> TryMark {
 /// Every question's rounds, oldest first, each with whether it stuck. A
 /// round whose first sitting is missing (only in damaged data) is left out:
 /// nothing says how it began.
-fn questions<'a>(
+pub(crate) fn questions<'a>(
     answers: impl Iterator<Item = &'a StatsAnswer>,
 ) -> BTreeMap<QuestionKey<'a>, Vec<Round>> {
     let mut by_round: BTreeMap<QuestionKey, BTreeMap<&str, Vec<Try>>> = BTreeMap::new();

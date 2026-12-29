@@ -13,7 +13,8 @@ final class MiMundoUITests: XCTestCase {
 
     func launch(seeded: Bool, rewards: Bool = false, twoCountries: Bool = false,
                         versus: Bool = false, stats: Bool = false, voiceOver: Bool = false,
-                        noQuiz: Bool = false, longTitle: Bool = false, textSize: String? = nil) -> XCUIApplication {
+                        noQuiz: Bool = false, longTitle: Bool = false, practice: Bool = false,
+                        textSize: String? = nil) -> XCUIApplication {
         // A test that failed mid-turn leaves the iPad in landscape.
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -24,6 +25,7 @@ final class MiMundoUITests: XCTestCase {
         if twoCountries { arguments += ["-uiTestTwoCountries", "-uiTestVoiceOver"] }
         if versus { arguments.append("-uiTestVersus") }
         if stats { arguments.append("-uiTestStats") }
+        if practice { arguments.append("-uiTestPractice") }
         if voiceOver { arguments.append("-uiTestVoiceOver") }
         if noQuiz { arguments.append("-uiTestNoQuiz") }
         if longTitle { arguments.append("-uiTestLongTitle") }

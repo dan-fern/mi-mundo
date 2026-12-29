@@ -8,6 +8,8 @@ import SwiftUI
 /// core's `kid_stats` (via `KidStatsData`); this lays it out.
 struct KidPageView: View {
     let kid: Profile
+    /// The parent looking, who a quiz added here is by.
+    let parent: Profile
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -18,12 +20,43 @@ struct KidPageView: View {
     @State private var loadFailed = false
     @State private var editing = false
     @State private var confirmingArchive = false
-    @State private var archiveFailed = false
+    @State private var changeFailed = false
+    @Query(queuedQuizzes) private var quizzes: [QuizSet]
+    @Query private var records: [QueueRecord]
+    @State private var suggestions: [PracticeSuggestion] = []
+    @State private var practising: NewQuiz?
+    @State private var addFailed = false
+    @State private var addedQuiz: String?
+
+    /// A suggested quiz in the editor.
+    private struct NewQuiz: Identifiable {
+        let id = UUID()
+        let draft: QuizDraft
+    }
+
+    /// What the suggestions are worked out from: they change only with these.
+    private struct Asked: Equatable {
+        let answers: [StatsAnswer]
+        let today: Int32
+        let current: UUID?
+        let queue: [QuizDraft]
+        let order: [UUID]
+    }
+
+    private var asked: Asked? {
+        guard let data, setup != nil else { return nil }
+        return Asked(answers: data.answers, today: clock.today, current: records.first?.currentQuizID,
+                     queue: quizzes.map(QuizDraft.init), order: quizzes.map(\.id))
+    }
 
     var body: some View {
         Group {
             if let atlas = atlasStore.atlas, let data, let setup {
-                KidStatsView(data: data, atlas: atlas, setup: setup, today: clock.today) { actions }
+                KidStatsView(data: data, atlas: atlas, setup: setup, today: clock.today) {
+                    PracticeSection(kidName: kid.name, suggestions: suggestions, quizzes: quizzes,
+                                    names: setup.names, added: addedQuiz,
+                                    onSetUp: { practising = NewQuiz(draft: $0) }, onPlayNext: playNext)
+                } actions: { actions }
             } else {
                 List {
                     if loadFailed || atlasStore.failed {
@@ -40,13 +73,50 @@ struct KidPageView: View {
         // Also when coming back from a country, or after a verdict changed.
         .onAppear(perform: load)
         .onChange(of: atlasStore.atlas != nil) { prepare() }
+        .onChange(of: asked) { _, asked in
+            guard let asked, let setup else { return }
+            suggestions = Practice.suggestions(answers: asked.answers, countries: setup.practice, quizzes: quizzes,
+                                               current: asked.current, today: asked.today)
+        }
         .sheet(isPresented: $editing) { editor }
-        .alert("That change didn't save", isPresented: $archiveFailed) {
+        .alert("That change didn't save", isPresented: $changeFailed) {
             Button("OK", role: .cancel) {}
+        }
+        .sheet(item: $practising) { quiz in
+            QuizEditor(heading: "New quiz", saveTitle: "Add", draft: quiz.draft, isNew: true) { draft in
+                if QuizQueue.add(draft, by: parent, in: context) {
+                    addedQuiz = draft.title
+                    announceAdded(draft.title)
+                } else {
+                    addFailed = true
+                }
+            }
+        }
+        .alert("The quiz wasn't added", isPresented: $addFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(quizzes.count >= Int(queueMax()) ? "The queue is full." : "Please try again.")
         }
     }
 
+    /// Said once the editor is gone: VoiceOver drops it while that closes.
+    private func announceAdded(_ title: String) {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            AccessibilityNotification.Announcement(PracticeWords.added(title)).post()
+        }
+    }
+
+    private func playNext(_ quiz: QuizSet) {
+        guard QuizQueue.playNext(quiz, in: context) else {
+            changeFailed = true
+            return
+        }
+        AccessibilityNotification.Announcement(PracticeWords.movedUp(quiz.title)).post()
+    }
+
     private func load() {
+        QuizQueue.refresh(in: context)
         do {
             data = try KidStatsData.load(kidID: kid.id, in: context)
             loadFailed = false
@@ -88,7 +158,7 @@ struct KidPageView: View {
 
     private func archive() {
         kid.archivedAt = .now
-        if context.saveOrRollback("archive kid") { dismiss() } else { archiveFailed = true }
+        if context.saveOrRollback("archive kid") { dismiss() } else { changeFailed = true }
     }
 }
 
@@ -98,11 +168,13 @@ private struct StatsSetup {
     let places: StatsPlaces
     let names: CountryNames
     let opensOn: StatsPlace
+    let practice: [PracticeCountry]
 
     init(data: KidStatsData, atlas: Atlas) {
         places = StatsPlaces(atlas: atlas)
         names = CountryNames(atlas: atlas)
         opensOn = places.latest(for: data.answers)
+        practice = Practice.countries(in: places.regions)
     }
 }
 
@@ -120,10 +192,11 @@ enum MasteryView: String, CaseIterable, Identifiable {
 /// The map and what goes with it. Side by side when the page is wide, the
 /// map on top when it's tall; the map never scrolls away, so dragging it
 /// always moves the map and dragging the list always scrolls.
-private struct KidStatsView<Actions: View>: View {
+private struct KidStatsView<Suggestions: View, Actions: View>: View {
     let data: KidStatsData
     let atlas: Atlas
     let today: Int32
+    @ViewBuilder let practice: Suggestions
     @ViewBuilder let actions: Actions
 
     /// What the numbers were worked out from: they change only with these.
@@ -142,10 +215,12 @@ private struct KidStatsView<Actions: View>: View {
     @State private var stats: KidStats?
     @State private var openCountry: String?
 
-    init(data: KidStatsData, atlas: Atlas, setup: StatsSetup, today: Int32, @ViewBuilder actions: () -> Actions) {
+    init(data: KidStatsData, atlas: Atlas, setup: StatsSetup, today: Int32,
+         @ViewBuilder practice: () -> Suggestions, @ViewBuilder actions: () -> Actions) {
         self.data = data
         self.atlas = atlas
         self.today = today
+        self.practice = practice()
         self.actions = actions()
         places = setup.places
         names = setup.names
@@ -185,6 +260,7 @@ private struct KidStatsView<Actions: View>: View {
     private var list: some View {
         List {
             Section { filters }
+            practice
             if let stats {
                 SummarySection(place: place, stats: stats, window: window)
                 LearningSections(learning: stats.learning, names: names, open: { openCountry = $0 })

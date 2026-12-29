@@ -13,6 +13,7 @@ pub mod flags;
 pub mod freehand;
 pub mod map;
 pub mod pin;
+pub mod practice;
 pub mod queue;
 pub mod quiz;
 pub mod random_quiz;
@@ -47,8 +48,12 @@ pub use freehand::{
     grade_freehand, stripe_flag_min_changes,
 };
 pub use pin::{pin_lockout_seconds, pin_tries_left};
+pub use practice::{
+    AlreadyQueued, PracticeCountry, PracticeSuggestion, QueuedQuiz, practice_suggestions,
+};
 pub use queue::{
-    QueueState, queue_from_today, queue_initial_state, queue_max, queue_set_today, queue_today,
+    QueueState, QueueStep, queue_from_today, queue_initial_state, queue_max, queue_play_next,
+    queue_set_today, queue_step, queue_today,
 };
 pub use quiz::{credit_stars, quiz_stars};
 pub use random_quiz::{QuizCandidate, RandomQuiz, RandomQuizScope, random_quiz, shuffled_queue};

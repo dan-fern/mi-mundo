@@ -85,13 +85,26 @@ enum SchemaV10: VersionedSchema {
     }
 }
 
+/// Version 11 adds "play it once" to quizzes, for practice suggestions (a
+/// switch, off for saved quizzes, so they keep coming round). It has a
+/// default, so version 10 stores open with a lightweight migration. The quiz
+/// model as versions 9 and 10 shipped it is frozen in SchemaV9Frozen.swift.
+enum SchemaV11: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(11, 0, 0) }
+    static var models: [any PersistentModel.Type] {
+        SchemaV1.models + [SchemaV11.QuizSet.self, SchemaV2.QueueRecord.self, SchemaV10.QuizAttempt.self,
+                           SchemaV8.QuizAnswer.self, SchemaV6.FlagDrawing.self, SchemaV7.Reward.self,
+                           SchemaV7.Redemption.self]
+    }
+}
+
 /// The version this build reads and writes.
-typealias CurrentSchema = SchemaV10
+typealias CurrentSchema = SchemaV11
 
 typealias Profile = SchemaV1.Profile
 typealias Visit = SchemaV1.Visit
 typealias Session = SchemaV1.Session
-typealias QuizSet = SchemaV9.QuizSet
+typealias QuizSet = SchemaV11.QuizSet
 typealias QueueRecord = SchemaV2.QueueRecord
 typealias QuizAttempt = SchemaV10.QuizAttempt
 typealias QuizAnswer = SchemaV8.QuizAnswer
@@ -101,7 +114,7 @@ typealias Redemption = SchemaV7.Redemption
 
 enum MiMundoMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self,
-                                                       SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self] }
+                                                       SchemaV7.self, SchemaV8.self, SchemaV9.self, SchemaV10.self, SchemaV11.self] }
     static var stages: [MigrationStage] {
         [.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self),
          .lightweight(fromVersion: SchemaV2.self, toVersion: SchemaV3.self),
@@ -112,7 +125,8 @@ enum MiMundoMigrationPlan: SchemaMigrationPlan {
          .lightweight(fromVersion: SchemaV6.self, toVersion: SchemaV7.self),
          .lightweight(fromVersion: SchemaV7.self, toVersion: SchemaV8.self),
          .lightweight(fromVersion: SchemaV8.self, toVersion: SchemaV9.self),
-         .lightweight(fromVersion: SchemaV9.self, toVersion: SchemaV10.self)]
+         .lightweight(fromVersion: SchemaV9.self, toVersion: SchemaV10.self),
+         .lightweight(fromVersion: SchemaV10.self, toVersion: SchemaV11.self)]
     }
 }
 

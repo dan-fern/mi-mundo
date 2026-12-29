@@ -122,7 +122,7 @@ struct ParentHomeView: View {
             // `navigationDestination`. Under a `NavigationLink { KidPageView }`
             // here, SwiftUI could rebuild the page for ever as one opened,
             // and the app hung.
-            .navigationDestination(for: Profile.self) { KidPageView(kid: $0) }
+            .navigationDestination(for: Profile.self) { KidPageView(kid: $0, parent: parent) }
             // By value too: a "Waiting for you" row goes away once its
             // screen has dealt with it, and the screen must stay open.
             .navigationDestination(for: WaitingSection.Destination.self) { destination in

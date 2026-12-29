@@ -3,7 +3,7 @@ import SwiftData
 import SwiftUI
 
 /// The live query every queue screen uses: quizzes in the queue, in order.
-private let queuedQuizzes = FetchDescriptor<QuizSet>(
+let queuedQuizzes = FetchDescriptor<QuizSet>(
     predicate: #Predicate { $0.removedAt == nil },
     sortBy: [SortDescriptor(\.position), SortDescriptor(\.createdAt)]
 )
@@ -37,7 +37,7 @@ struct QuizOfTheDaySection: View {
                     Label("No quiz today. Add one to the queue.", systemImage: "plus.circle.fill")
                 }
                 .sheet(isPresented: $adding) {
-                    QuizEditor(heading: "New quiz", saveTitle: "Add", draft: QuizDraft()) { draft in
+                    QuizEditor(heading: "New quiz", saveTitle: "Add", draft: QuizDraft(), isNew: true) { draft in
                         QuizQueue.add(draft, by: parent, in: context)
                     }
                 }
@@ -126,7 +126,7 @@ struct QuizQueueView: View {
                 if !quizzes.isEmpty { Text("\(quizzes.count) of \(queueMax()) quizzes") }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Everyone gets the same quiz each day. At 11 pm US Eastern the queue moves on to the next quiz, but only if at least one kid tried today's. After the last quiz it starts again from the top, worth full points.")
+                    Text("Everyone gets the same quiz each day. At 11 pm US Eastern the queue moves on to the next quiz, but only if at least one kid tried today's. After the last quiz it starts again from the top, worth full points. A quiz marked Once is taken out then instead of coming round again.")
                     if todayLocked {
                         Text("A kid has answered today's quiz, so it can't be changed or removed until the queue moves on.")
                     } else if quizzes.count > 1 {
@@ -150,12 +150,12 @@ struct QuizQueueView: View {
         }
         .onAppear { QuizQueue.refresh(in: context) }
         .sheet(isPresented: $adding) {
-            QuizEditor(heading: "New quiz", saveTitle: "Add", draft: QuizDraft()) { draft in
+            QuizEditor(heading: "New quiz", saveTitle: "Add", draft: QuizDraft(), isNew: true) { draft in
                 QuizQueue.add(draft, by: parent, in: context)
             }
         }
         .sheet(item: $editing) { quiz in
-            QuizEditor(heading: "Edit quiz", saveTitle: "Save", draft: QuizDraft(quiz)) { draft in
+            QuizEditor(heading: "Edit quiz", saveTitle: "Save", draft: QuizDraft(quiz), isNew: false) { draft in
                 // Checked again here: a kid may have started it while the
                 // editor was open.
                 if !QuizQueue.edit(quiz, to: draft, in: context) { editRefused = true }
@@ -180,13 +180,15 @@ struct QuizQueueView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
+        // A quiz played once can leave (at 11 pm) with a finger on the list.
+        guard destination <= quizzes.count, source.allSatisfy(quizzes.indices.contains) else { return }
         var ordered = quizzes
         ordered.move(fromOffsets: source, toOffset: destination)
         QuizQueue.reorder(ordered, in: context)
     }
 
     private func delete(at offsets: IndexSet) {
-        for quiz in offsets.map({ quizzes[$0] }) where !(quiz.id == todayID && todayLocked) {
+        for quiz in offsets.filter(quizzes.indices.contains).map({ quizzes[$0] }) where !(quiz.id == todayID && todayLocked) {
             QuizQueue.remove(quiz, in: context)
         }
     }
@@ -206,28 +208,29 @@ struct QuizRow: View {
     var locked = false
 
     @Environment(AtlasStore.self) private var atlasStore
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        // The tags go under very large text, which needs the whole width.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(quiz.title).font(.headline)
                 Text("^[\(quiz.countryIDs.count) country](inflect: true) · \(quiz.questionSummary) · \(quiz.perfectPoints(in: atlasStore.atlas)) points for a perfect first try")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            Spacer()
-            if locked {
-                Image(systemName: "lock.fill")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Started by a kid, can't be changed until the queue moves on")
-            }
-            if let badge {
-                Text(badge.text)
-                    .font(.footnote.bold())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(badge.color.opacity(0.18), in: .capsule)
-                    .foregroundStyle(badge.color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 12) {
+                if quiz.playsOnce { RowTag(text: "Once", color: .purple).accessibilityLabel("Played once") }
+                if locked {
+                    Image(systemName: "lock.fill")
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Started by a kid, can't be changed until the queue moves on")
+                }
+                if let badge { RowTag(text: badge.text, color: badge.color) }
             }
         }
         .padding(.vertical, 4)
@@ -235,10 +238,27 @@ struct QuizRow: View {
     }
 }
 
+/// A word in a coloured capsule at the end of a quiz's row.
+private struct RowTag: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.bold())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.18), in: .capsule)
+            .foregroundStyle(.primary)
+    }
+}
+
 /// Create or edit a quiz: its name, countries, questions and points.
-private struct QuizEditor: View {
+struct QuizEditor: View {
     let heading: String
     let saveTitle: String
+    /// Being added, so it can still go right after today's quiz.
+    let isNew: Bool
     let onSave: (QuizDraft) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -246,9 +266,10 @@ private struct QuizEditor: View {
     @State private var draft: QuizDraft
     @State private var pickingOnMap = false
 
-    init(heading: String, saveTitle: String, draft: QuizDraft, onSave: @escaping (QuizDraft) -> Void) {
+    init(heading: String, saveTitle: String, draft: QuizDraft, isNew: Bool, onSave: @escaping (QuizDraft) -> Void) {
         self.heading = heading
         self.saveTitle = saveTitle
+        self.isNew = isNew
         self.onSave = onSave
         _draft = State(initialValue: draft)
     }
@@ -309,6 +330,19 @@ private struct QuizEditor: View {
                     Text("Questions for each country")
                 } footer: {
                     Text("Points are for a right answer on the first try. Each time a quiz comes up in the queue, a second try is worth three quarters, a third half, and after that it's just for fun. A right answer always earns at least 1 point.")
+                }
+
+                Section("In the queue") {
+                    if isNew {
+                        Toggle(isOn: $draft.playsNext) {
+                            Text("Play it next")
+                            Text("Right after today's quiz, not at the end")
+                        }
+                    }
+                    Toggle(isOn: $draft.playsOnce) {
+                        Text("Play it once")
+                        Text("Leaves the queue at 11 pm US Eastern on a day any kid has answered a question in it")
+                    }
                 }
 
                 if draft.isValid {

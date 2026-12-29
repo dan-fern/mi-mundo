@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// Writes the migration fixtures (`Fixtures/v1.store` … `v9.store`): one real
+/// Writes the migration fixtures (`Fixtures/v1.store` … `v10.store`): one real
 /// store per shipped schema version. They are committed as binaries and
 /// never regenerated for an old version, so that editing a model in place
 /// (instead of adding a new schema version) makes the migration tests fail
@@ -19,7 +19,8 @@ import XCTest
 /// 6 added part credit to drawings; v6 when version 7 added the rewards
 /// shop; v7 when version 8 added the flag help to answers; v8 when version 9
 /// added the language question to quizzes; v9 when version 10 added what a
-/// sitting asks and the flag help shown in it.)
+/// sitting asks and the flag help shown in it; v10 when version 11 added
+/// quizzes that are played once.)
 enum FixtureWriter {
     static let parentID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
     static let kidID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
@@ -27,6 +28,8 @@ enum FixtureWriter {
     static let attemptID = UUID(uuidString: "00000000-0000-0000-0000-0000000000D1")!
     static let drawingIDs = [UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!,
                              UUID(uuidString: "00000000-0000-0000-0000-0000000000E2")!]
+    /// What the version 10 store's unfinished sitting asks.
+    static let missedOnes = ["FRA|name", "FRA|capital", "FRA|flag", "ESP|name"]
     static let day: Int32 = 20_000
     static let when = Date(timeIntervalSince1970: 1_768_392_000)
 
@@ -56,7 +59,8 @@ enum FixtureWriter {
             if version >= 9 {
                 draft.asksLanguage = true
                 draft.languagePoints = 6
-                let quiz = QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
+                // The quiz model as versions 9 and 10 stored it.
+                let quiz = SchemaV9.QuizSet(draft: draft, position: 0, createdBy: parentID, createdAt: when)
                 quiz.id = quizID
                 context.insert(quiz)
             } else {
@@ -87,7 +91,7 @@ enum FixtureWriter {
                                                usedMultipleChoice: false, pointsAwarded: 5, answeredAt: when))
         }
         if version >= 8 {
-            try writeUnfinishedSitting(by: kid, in: context)
+            try writeUnfinishedSitting(version: version, by: kid, in: context)
         }
         if (4...7).contains(version) {
             let attempt = SchemaV4.QuizAttempt(id: attemptID, profileID: kidID, roleRaw: "child", quizSetID: quizID,
@@ -148,20 +152,32 @@ enum FixtureWriter {
         try checkpoint(url)
     }
 
-    /// Versions 8 and 9: a kid half-way through a sitting (France answered, Spain
+    /// Versions 8 to 10: a kid half-way through a sitting (France answered, Spain
     /// still to do), a nearly right drawing with both kinds of flag help,
     /// and something bought in the shop.
     @MainActor
-    private static func writeUnfinishedSitting(by kid: Profile, in context: ModelContext) throws {
-        context.insert(SchemaV4.QuizAttempt(id: attemptID, profileID: kidID, roleRaw: "child", quizSetID: quizID,
-                                            run: 3, day: day, number: 2, startedAt: when,
-                                            quizCountryIDs: ["FRA", "ESP"], questionCount: 6, perfectPoints: 70))
+    private static func writeUnfinishedSitting(version: Int, by kid: Profile, in context: ModelContext) throws {
+        if version < 10 {
+            context.insert(SchemaV4.QuizAttempt(id: attemptID, profileID: kidID, roleRaw: "child", quizSetID: quizID,
+                                                run: 3, day: day, number: 2, startedAt: when,
+                                                quizCountryIDs: ["FRA", "ESP"], questionCount: 6, perfectPoints: 70))
+        }
         // Answers take their sitting's ids and number from today's model;
-        // this one is never saved.
+        // before version 10 this one is never saved.
         let quiz = QuizSet(draft: QuizDraft(), position: 0, createdBy: nil)
         quiz.id = quizID
         let attempt = QuizAttempt(profile: kid, quiz: quiz, run: 3, day: day, number: 2, startedAt: when, targets: [])
         attempt.id = attemptID
+        if version >= 10 {
+            // Trying the missed ones, with the flag's colours shown. Here
+            // it is saved: version 10's own model.
+            attempt.askedQuestions = missedOnes
+            attempt.coloursShownFor = ["FRA"]
+            attempt.quizCountryIDs = ["FRA", "ESP"]
+            attempt.questionCount = 4
+            attempt.perfectPoints = 45
+            context.insert(attempt)
+        }
         context.insert(SchemaV8.QuizAnswer(attempt: attempt, countryID: "FRA", kind: .name, chosen: "France",
                                            chosenCountryID: "FRA", correctAnswer: "France",
                                            choices: ["France", "Spain", "Italy", "Peru"], basePoints: 10,

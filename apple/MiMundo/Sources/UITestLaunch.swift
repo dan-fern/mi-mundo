@@ -21,6 +21,9 @@ import SwiftData
 ///   sticker and a 500-point trip, and 20 points already earned by Kit.
 /// - `-uiTestVersus` (with `-uiTestRewards`): Pat played that earlier
 ///   quiz too, and scored 0, so Kit's board has a kid vs. grown-ups tile.
+/// - `-uiTestPractice` (with `-uiTestSeed`): Kit has things to practise in the
+///   Balkans, Central America (asked by a quiz later in the queue) and here
+///   and there.
 /// - `-uiTestStats` (with `-uiTestSeed`): Kit has played a Balkans quiz three
 ///   times on each of two days, with misses, retakes and a mix-up.
 /// - `-uiTestLongNames` (with `-uiTestSeed`): the quiz is about the Democratic
@@ -36,6 +39,7 @@ enum UITestLaunch {
     static let longTitleFlag = "-uiTestLongTitle"
     static let versusFlag = "-uiTestVersus"
     static let statsFlag = "-uiTestStats"
+    static let practiceFlag = "-uiTestPractice"
     static let longNamesFlag = "-uiTestLongNames"
     static let noQuizFlag = "-uiTestNoQuiz"
 
@@ -56,6 +60,7 @@ enum UITestLaunch {
             seedRewards(container.mainContext, versus: args.contains(versusFlag))
         }
         if args.contains(seedFlag), args.contains(statsFlag) { seedStats(container.mainContext) }
+        if args.contains(seedFlag), args.contains(practiceFlag) { seedPractice(container.mainContext) }
         return container
     }
 
@@ -96,6 +101,42 @@ enum UITestLaunch {
             }
         }
         context.saveOrRollback("seed stats")
+    }
+
+    /// First tries missed two days ago, or right ten days ago.
+    @MainActor
+    private static func seedPractice(_ context: ModelContext) {
+        let profiles = (try? context.fetch(FetchDescriptor<Profile>())) ?? []
+        guard let kid = profiles.first(where: { !$0.isParent }),
+              let quiz = try? context.fetch(FetchDescriptor<QuizSet>()).first else { return }
+        let tries: [(ids: [String], kinds: [QuestionKind], daysAgo: Int, right: Bool)] = [
+            (["SRB", "ALB", "KOS"], [.name, .capital], 2, false),
+            (["HRV", "GRC", "BGR"], [.name], 10, true),
+            (["BLZ", "HND"], [.capital], 2, false), (["PAN", "CRI"], [.capital], 10, true),
+            (["TCD", "LAO", "PER"], [.flag], 2, false),
+        ]
+        for (index, group) in tries.enumerated() {
+            let at = Date.now.addingTimeInterval(-86_400 * Double(group.daysAgo))
+            let attempt = QuizAttempt(profile: kid, quiz: quiz, run: -20 - index, day: 0, number: 1,
+                                      startedAt: at, targets: [])
+            attempt.finishedAt = at
+            context.insert(attempt)
+            for id in group.ids {
+                for kind in group.kinds {
+                    context.insert(QuizAnswer(attempt: attempt, countryID: id, kind: kind,
+                                              chosen: group.right ? id : "wrong", chosenCountryID: nil,
+                                              correctAnswer: id, choices: [], basePoints: 10,
+                                              multipleChoice: kind == .flag, askedAt: nil, answeredAt: at))
+                }
+            }
+        }
+        context.saveOrRollback("seed practice")
+        for (title, ids) in [("Caribbean", ["CUB", "JAM", "HTI"]), ("Central America", ["BLZ", "HND", "PAN", "CRI"])] {
+            var draft = QuizDraft()
+            draft.title = title
+            draft.countryIDs = ids
+            QuizQueue.add(draft, by: nil, in: context)
+        }
     }
 
     @MainActor
