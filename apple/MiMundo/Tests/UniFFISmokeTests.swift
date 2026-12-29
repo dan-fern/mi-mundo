@@ -106,12 +106,14 @@ final class UniFFISmokeTests: XCTestCase {
         XCTAssertEqual(queueMax(), 20)
         var state = queueInitialState(today: 10)
         XCTAssertNil(state.current)
-        state = queueToday(state: state, queue: ["a", "b", "c"], today: 10)
+        state = queueStep(state: state, queue: ["a", "b", "c"], once: [], today: 10).state
         XCTAssertEqual(state.current, "a")
         XCTAssertEqual(queueSetToday(state: state, queue: ["a", "b", "c"], id: "c").current, "c")
         XCTAssertEqual(queueFromToday(queue: ["a", "b", "c"], current: "b"), ["b", "c", "a"])
         state.attemptedByKid = true
-        XCTAssertEqual(queueToday(state: state, queue: ["a", "b", "c"], today: 11).current, "b")
+        let moved = queueStep(state: state, queue: ["a", "b", "c"], once: ["a"], today: 11)
+        XCTAssertEqual(moved.state.current, "b")
+        XCTAssertEqual(moved.leaves, "a")
     }
 
     func testQuizAndScoring() {

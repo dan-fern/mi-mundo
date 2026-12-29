@@ -4,7 +4,7 @@ import SwiftData
 import XCTest
 @testable import MiMundo
 
-/// A real store from each shipped schema version (V1–V9, committed under
+/// A real store from each shipped schema version (V1–V10, committed under
 /// Fixtures/, see FixtureWriter.swift) must open with the current migration
 /// plan and keep the family's data. Each test opens a copy.
 @MainActor
@@ -46,7 +46,7 @@ final class MigrationTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["WRITE_FIXTURES_TO"], !path.isEmpty else {
             throw XCTSkip("Only runs with TEST_RUNNER_WRITE_FIXTURES_TO set")
         }
-        for version in 1...9 {
+        for version in 1...10 {
             let url = URL(fileURLWithPath: path).appendingPathComponent("v\(version).store")
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             try F.write(version: version, to: url)
@@ -88,7 +88,7 @@ final class MigrationTests: XCTestCase {
     }
 
     func testEveryOldVersionOpensAndKeepsItsData() throws {
-        for version in [1, 2, 4, 5, 6, 7, 8, 9] {
+        for version in [1, 2, 4, 5, 6, 7, 8, 9, 10] {
             let container = try openCurrent(try fixtureCopy(version))
             try assertSurvived(version: version, in: container)
             XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<FlagDrawing>()), version >= 5 ? 2 : 0)
@@ -101,6 +101,8 @@ final class MigrationTests: XCTestCase {
                 // Added in version 9, switched off for older quizzes.
                 XCTAssertEqual(quiz.asksLanguage, version >= 9, "v\(version)")
                 XCTAssertEqual(quiz.languagePoints, version >= 9 ? 6 : 5, "v\(version)")
+                // Added in version 11, off for every older quiz.
+                XCTAssertFalse(quiz.playsOnce, "v\(version)")
             }
         }
     }
@@ -247,6 +249,84 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<QuizAttempt>()), 1)
         let answers = try context.fetch(FetchDescriptor<QuizAnswer>())
         XCTAssertEqual(answers.map(\.attemptID), Array(repeating: attempt.id, count: 3), "nothing asked again")
+    }
+
+    // MARK: - Version 10
+
+    /// Version 11 adds "play it once" to quizzes, switched off, so a saved
+    /// quiz keeps coming round.
+    func testV10OpensWithPlayOnceOff() throws {
+        let store = try fixtureCopy(10)
+        XCTAssertEqual(Persistence.check(storeAt: store), .usable)
+        let container = try openCurrent(store)
+        try assertSurvived(version: 10, in: container)
+        let context = container.mainContext
+        let quiz = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizSet>()).first)
+        XCTAssertFalse(quiz.playsOnce)
+        XCTAssertEqual(quiz.id, F.quizID)
+        XCTAssertTrue(quiz.asksName && quiz.asksCapital && quiz.asksLanguage && quiz.asksFlag)
+        XCTAssertEqual([quiz.namePoints, quiz.capitalPoints, quiz.languagePoints, quiz.flagPoints], [10, 10, 6, 15])
+        XCTAssertEqual(quiz.position, 0)
+        XCTAssertEqual(quiz.createdBy, F.parentID)
+        XCTAssertEqual(quiz.createdAt, F.when)
+        XCTAssertNil(quiz.removedAt)
+
+        let attempt = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizAttempt>()).first)
+        XCTAssertEqual(attempt.askedQuestions, F.missedOnes)
+        XCTAssertEqual(attempt.coloursShownFor, ["FRA"])
+        XCTAssertEqual(attempt.outlineShownFor, [])
+        XCTAssertNil(attempt.finishedAt)
+        XCTAssertEqual([attempt.questionCount, attempt.perfectPoints], [4, 45])
+        let answers = try context.fetch(FetchDescriptor<QuizAnswer>(sortBy: [SortDescriptor(\.answeredAt)]))
+        XCTAssertEqual(answers.map(\.kindRaw), ["name", "capital", "flag"])
+        XCTAssertEqual(answers.map(\.colourHintShown), [nil, nil, true])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<FlagDrawing>()), 2)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Redemption>()), 1)
+
+        // The only quiz, played: it comes round again the next game day.
+        let tomorrow = Date(timeIntervalSince1970: Double(F.day + 1) * 86_400 + 16 * 3600)
+        XCTAssertEqual(Attendance.today(now: tomorrow), F.day + 1)
+        XCTAssertEqual(QuizQueue.refresh(in: context, now: tomorrow)?.id, F.quizID)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<QueueRecord>()).first?.run, 4)
+        XCTAssertNil(quiz.removedAt)
+    }
+
+    func testAnUnfinishedV10MissedOnesSittingCarriesOn() async throws {
+        let atlas = try await TestSupport.atlas()
+        let container = try openCurrent(try fixtureCopy(10))
+        let context = container.mainContext
+        let quiz = try XCTUnwrap(try context.fetch(FetchDescriptor<QuizSet>()).first)
+        let kid = try XCTUnwrap(try context.fetch(FetchDescriptor<Profile>()).first { $0.id == F.kidID })
+        let targets = QuizTarget.all(for: quiz, in: atlas)
+        let now = Date(timeIntervalSince1970: Double(F.day) * 86_400 + 16 * 3600)
+        XCTAssertEqual(Attendance.today(now: now), F.day)
+        // A missed-ones sitting follows a whole one, which the fixture leaves
+        // out. Without it every other question would count as new and be added.
+        let whole = QuizAttempt(profile: kid, quiz: quiz, run: 3, day: F.day, number: 1,
+                                startedAt: F.when.addingTimeInterval(-60), targets: targets)
+        whole.finishedAt = F.when.addingTimeInterval(-30)
+        context.insert(whole)
+        for target in targets {
+            for kind in target.kinds {
+                let missed = F.missedOnes.contains(target.question(kind).name)
+                context.insert(QuizAnswer(attempt: whole, countryID: target.country.meta.id, kind: kind,
+                                          chosen: missed ? "wrong" : "right", chosenCountryID: nil,
+                                          correctAnswer: "right", choices: [], basePoints: 10,
+                                          multipleChoice: false, askedAt: nil, answeredAt: whole.startedAt))
+            }
+        }
+        try context.save()
+
+        let attempt = try XCTUnwrap(QuizPlay.begin(quiz, targets: targets, for: kid, in: context, now: now))
+
+        XCTAssertEqual(attempt.id, F.attemptID)
+        XCTAssertTrue(attempt.isMissedOnes)
+        XCTAssertEqual(attempt.askedQuestions, F.missedOnes)
+        XCTAssertEqual(attempt.coloursShownFor, ["FRA"])
+        XCTAssertEqual(attempt.asked(of: targets).map(\.country.meta.id).sorted(), ["ESP", "FRA"])
+        XCTAssertEqual(attempt.asked(of: targets).reduce(0) { $0 + $1.kinds.count }, 4)
+        XCTAssertEqual([attempt.questionCount, attempt.perfectPoints], [4, 45])
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<QuizAttempt>()), 2, "no new sitting")
     }
 
     func testV6DrawingsKeepTheirPartCreditAndVerdicts() throws {

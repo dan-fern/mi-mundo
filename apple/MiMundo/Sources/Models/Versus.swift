@@ -154,7 +154,7 @@ enum VersusWords {
         case .behind(let nearestAhead):
             let ahead = quiz.grownUps.first { $0.id == nearestAhead }
             let who = ahead.map { "\($0.name) is \(pointsWord($0.gap)) ahead. " } ?? ""
-            return who + "Try the next one!"
+            return who + "Try to beat them next quiz!"
         }
     }
 

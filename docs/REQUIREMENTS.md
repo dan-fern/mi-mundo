@@ -453,7 +453,7 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
   and "8 of 10 right" (counts, not percentages, on screen and read aloud;
   VoiceOver says the percentage too). Beating a grown-up shows a short
   burst of stars once and "You beat Dad!" (a still trophy with Reduce
-  Motion); behind says "Mom is 3 points ahead. Try the next one!", with no
+  Motion); behind says "Mom is 3 points ahead. Try to beat them next quiz!", with no
   red. Read aloud with the rest of the end screen.
 - **Board:** a "Me vs. grown-ups" tile with the latest quiz a grown-up
   played too, and "You've beaten a grown-up on 3 quizzes!" (hidden at 0).
@@ -498,7 +498,47 @@ How it works (owner's decisions, Dec 2026; built, `kid_vs_grownups` and
 - Create rewards and their point prices.
 - Choose regions or custom country sets for quizzes (via the family quiz
   queue, §5.4).
-- The app suggests areas to practise based on what each child is forgetting.
+- The app suggests areas to practise based on what each child is forgetting
+  (below).
+
+**Practice suggestions** (owner's decisions, 28 and 29 Dec 2026;
+`practice_suggestions` in core/src/practice.rs):
+- **Where:** "Practise next", near the top of a kid's page (§5.2), whatever
+  place the page shows. Kids don't see it: to them it's an ordinary quiz
+  called "Practice: Balkans", worth the usual points.
+- **When something is being forgotten:** each question (a country's name,
+  capital, language or flag) goes by its **first try** each time a quiz asked
+  it; a retake comes straight after seeing the answer.
+  - Right: it rests 7 game days, then 14, 28, 56 and at most 112 for each
+    time in a row. Twice in one game day is one time.
+  - Missed, "so close" included: it's due the next game day, or 3 days after
+    the last retake if that put it right. The next right answer starts
+    again at 7.
+  - Example: Serbia's capital, right on 1 March, is due on the 8th. Right on
+    the 10th, it's due on the 24th. Missed on the 25th and right on a
+    retake that day, it's due on the 28th.
+  - Answers dated later than today (the clock was ahead for a while) don't
+    count until that day.
+  - What was never asked isn't suggested: that's new, not forgotten. Answers
+    from quizzes since taken out of the queue still count.
+- **A suggestion is a quiz** for one area, of 3 to 10 countries, the longest
+  overdue first; what's due in areas with fewer than 3 goes into one "From
+  all over", if that makes 3. At most three per kid: the areas with the most
+  to practise first, "From all over" last. Otherwise, "Nothing to practise
+  right now.", and a line saying what it takes for one to appear.
+- **What it asks:** a quiz asks the same of all its countries, so it asks
+  each kind of question due for at least 3 of them, or else only the kind due
+  for the most. Some of what it asks isn't due, and something due may wait:
+  the row says which kinds do, as a country can be listed as missed for one.
+- **Set up quiz** opens the quiz editor filled in; nothing is added until
+  "Add", and then the page says it was. Two switches there are on for
+  suggestions and off otherwise: **Play it next** (right after today's quiz,
+  not at the end) and **Play it once** (§5.4).
+- **No near-copies:** if a quiz in the queue already asks three quarters of
+  the same questions, the row says when it comes up, with "Play it next"
+  instead. With a full queue, that's all a suggestion can offer.
+- Everyone plays the same quiz, so one suggested for one kid is for the
+  whole family; the page says so.
 - Add, edit and archive other parents (§2).
 
 ### 5.1a World map
@@ -510,7 +550,7 @@ Pick a region, see each child's strengths and weaknesses. There are far more
 stats here than in child mode:
 - First-try accuracy per country, split by question type (name/capital/language/flag).
 - Commonly confused pairs (e.g. Niger ↔ Nigeria).
-- Memory strength and decay over time (drives the suggestions).
+- Memory strength and decay over time.
 - Mastery heatmap of the region.
 - Trends: accuracy, streak history, points earned vs. spent.
 - Answer speed — recorded silently, never shown to the child.
@@ -574,8 +614,8 @@ core/src/stats.rs):
   answers say "not recorded", never "no".
 - **Answer speed** keeps being saved, but isn't shown: it includes drawing
   time and any time the iPad was put down.
-- **Later:** week-by-week charts, memory strength and decay, and the practice
-  suggestions it drives (§5.1).
+- **Later:** week-by-week charts, and memory strength and decay over time.
+  The practice suggestions (§5.1) go by when each question is due instead.
 
 ### 5.3 Drawing review
 - Browse every flag drawing with the app's verdict. (Built: parent home →
@@ -619,6 +659,13 @@ So a parent can set up practice ahead of time (e.g. before work travel):
   meet it again the next time the queue wraps around.
 - At the end of the queue it **starts over from the top**. Quizzes added in
   the meantime go on the end, so they're played before it wraps around.
+- **A quiz can be played once** (a switch in the editor, off unless it's a
+  practice suggestion; `queue_step` in core/src/queue.rs). It leaves the queue
+  when the queue moves on from it, so only once a kid has answered in it:
+  **any** kid, as for the queue itself, even if it was suggested for a sibling
+  (owner's decision, 29 Dec 2026). The quiz after it comes up; if it was the
+  only one, there's no quiz until a parent adds one. Its results stay.
+- "Play it next" puts a quiz **right after today's** instead of at the end.
 - **Each time a quiz comes up again it's a fresh start:** attempts reset to
   the 1st, worth full points (§3.4).
 - Parents can add, edit, reorder and remove queued quizzes and see which one
@@ -679,7 +726,7 @@ How the v0.4 features fit the on-device data (SwiftData, versioned schema):
 | Model | Key fields | Notes |
 |---|---|---|
 | `Profile` | role (parent/child), name, avatar, PIN, archivedAt | Already exists; multiple parents need no schema change. |
-| `QuizSet` | id, title, country codes, question types, point values, position, createdBy, removedAt | One quiz in the family queue (max 20), ordered by position. Removing it sets `removedAt` so old attempts can still name it. (Built; there is no separate `QueueEntry`.) |
+| `QuizSet` | id, title, country codes, question types, point values, position, createdBy, removedAt, played once | One quiz in the family queue (max 20), ordered by position. Removing it sets `removedAt` so old attempts can still name it. (Built; there is no separate `QueueEntry`.) |
 | `QueueRecord` | current quiz, position, run number, day last checked, attempted by a kid, started by anyone | Single record mirroring the Rust core's `QueueState`. At a new game day it advances only if at least one kid attempted it; each advance starts a new run. The "today's quiz" rule lives in the Rust core (`core/src/queue.rs`) so it's unit-tested. (Built.) |
 | `QuizAttempt` | id, profileID, role, quizSetID, run number, game day, attempt number, started/finished, questions asked (empty for the whole quiz; the question count and perfect score cover only these), flags whose colours or outline were shown | One quiz sitting by anyone, kid or parent. Attempt numbers count within a run, so they reset when a quiz comes back around. An unfinished sitting is resumed, not replaced. (Built.) |
 | `QuizAnswer` | attemptID, profileID, country, question type, chosen and correct answer, correct, base points, attempt number, multiple choice, flag help shown (outline, colours), points awarded | Scoring inputs stored per answer (§5.3). A kid's first answer marks today's quiz as attempted, which lets the queue move on. (Built.) |

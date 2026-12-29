@@ -61,7 +61,7 @@ private struct VersusChip: View {
 /// The end screen's kid vs. grown-ups block: the scores and a headline.
 /// Beating a grown-up gets a short burst of stars (a still trophy badge
 /// with Reduce Motion); a tie gets warm words; behind points forwards
-/// ("Mom is 3 points ahead. Try the next one!"), with no red. Which one is
+/// ("Mom is 3 points ahead. Try to beat them next quiz!"), with no red. Which one is
 /// the Rust core's `mood`, never a comparison here.
 struct VersusEndBlock: View {
     let quiz: VersusQuiz

@@ -433,10 +433,10 @@ final class VersusTests: XCTestCase {
 
         let ahead = [grownUp("Dad", .grownUpAhead, gap: 9), grownUp("Mom", .grownUpAhead, gap: 3)]
         XCTAssertEqual(VersusWords.headline(compared(ahead, .behind(nearestAhead: "Mom"))),
-                       "Mom is 3 points ahead. Try the next one!")
+                       "Mom is 3 points ahead. Try to beat them next quiz!")
         let close = [grownUp("Mom", .grownUpAhead, gap: 1)]
         XCTAssertEqual(VersusWords.headline(compared(close, .behind(nearestAhead: "Mom"))),
-                       "Mom is 1 point ahead. Try the next one!")
+                       "Mom is 1 point ahead. Try to beat them next quiz!")
     }
 
     func testQuizzesWonWords() {
