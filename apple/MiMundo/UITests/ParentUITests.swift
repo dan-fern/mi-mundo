@@ -102,6 +102,33 @@ extension MiMundoUITests {
         XCTAssertTrue(close.waitForNonExistence(timeout: patient), "The card closes")
     }
 
+    /// A long card at the largest text size, where there's least room: it
+    /// scrolls, and the top bar stays put. About 20–40 s.
+    func testALongCountryCardLeavesTheTopBarAndCloseInReach() {
+        let app = launch(seeded: true, voiceOver: true, textSize: "AccessibilityXXXL")
+        tap(app.buttons["Kit"])
+        let board = app.buttons["boardButton"]
+        XCTAssertTrue(board.waitForExistence(timeout: patient), "Kit's home")
+        // The bar has another size in portrait: measure it after the turn.
+        turn(app, to: .landscapeLeft)
+        let country = app.buttons["Democratic Republic of the Congo"].firstMatch
+        XCTAssertTrue(country.waitForExistence(timeout: patient))
+        let boardBefore = board.frame
+        tap(country)
+        let close = app.buttons["Close"]
+        XCTAssertTrue(close.waitForExistence(timeout: patient), "The card opens")
+        XCTAssertEqual(board.frame, boardBefore, "The card doesn't move the top bar")
+        XCTAssertTrue(board.isHittable && close.isHittable)
+
+        let places = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Garamba'")).firstMatch
+        let card = app.scrollViews.containing(.button, identifier: "Read aloud").firstMatch
+        for _ in 0..<4 where places.frame.maxY > card.frame.maxY { card.swipeUp() }
+        XCTAssertLessThanOrEqual(places.frame.maxY, card.frame.maxY, "The end of the card can be reached")
+        XCTAssertTrue(close.isHittable, "Close stays put while the card scrolls")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: patient), "The card closes")
+    }
+
     /// With no quiz, parent home's empty line opens the editor. About 20 s.
     func testNoQuizTodayOpensTheQuizEditor() {
         let app = launch(seeded: true, noQuiz: true)
